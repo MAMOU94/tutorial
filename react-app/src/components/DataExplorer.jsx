@@ -48,7 +48,7 @@ import { isMissingDataValue } from '../utils/dataQuality';
 const DEFAULT_FLOATING_TOOL_PRESET = { width: 320, minWidth: 320, defaultX: 24, defaultY: 140, minHeight: 220 };
 
 const FLOATING_TOOL_PRESETS = {
-  rows: { width: 1280, minWidth: 520, defaultX: 24, defaultY: 138, minHeight: 320 },
+  rows: { width: 1480, minWidth: 520, defaultX: 24, defaultY: 138, minHeight: 320 },
   select: { width: 720, minWidth: 560, defaultX: 28, defaultY: 240, minHeight: 260 },
   clean: { width: 760, minWidth: 360, defaultX: 372, defaultY: 240, minHeight: 220 },
   columns: { width: 840, minWidth: 480, defaultX: 28, defaultY: 240, minHeight: 360 },
@@ -4344,9 +4344,11 @@ export default function DataExplorer({
     incompleteRowCount: 0,
     incompleteColumnCount: 0,
     missingValueCount: 0,
+    repeatedDataRowCount: 0,
     completeCellCount: 0,
     totalCellCount: 0,
     topMissingCells: [],
+    topRepeatedDataRows: [],
     topIncompleteColumns: [],
     sampleRows: 0,
     totalRows: 0,
@@ -4366,9 +4368,11 @@ export default function DataExplorer({
       incompleteRowCount: 0,
       incompleteColumnCount: 0,
       missingValueCount: 0,
+      repeatedDataRowCount: 0,
       completeCellCount: 0,
       totalCellCount: 0,
       topMissingCells: [],
+      topRepeatedDataRows: [],
       topIncompleteColumns: [],
       sampleRows: 0,
       totalRows: 0,
@@ -4389,9 +4393,14 @@ export default function DataExplorer({
     }
 
     const iterateLimit = hasFilteredSubset ? effectiveFilteredRowIndices.length : fullData.length;
+    const datasetColumns = Array.isArray(columns) ? columns : [];
     const missingByColumn = new Map(activeQualityColumns.map((col) => [col, { missingCount: 0, firstRowIndex: null }]));
     const topMissingCells = [];
+    const topRepeatedDataRows = [];
+    const valueRowsByColumn = new Map(datasetColumns.map((columnName) => [columnName, new Map()]));
+    let candidateIndex = 0;
     let missingValueCount = 0;
+    let repeatedDataRowCount = 0;
     let incompleteRowCount = 0;
     let filledCells = 0;
     let processedRows = 0;
@@ -4429,6 +4438,7 @@ export default function DataExplorer({
         incompleteRowCount,
         incompleteColumnCount: incompleteColumns.length,
         missingValueCount,
+        repeatedDataRowCount,
         completeCellCount: filledCells,
         totalCellCount: totalCells,
         allIncompleteColumns: incompleteColumns.map(([columnName, summary]) => ({
@@ -4440,6 +4450,7 @@ export default function DataExplorer({
           firstMissingRowIndex: summary.firstRowIndex
         })),
         topMissingCells,
+        topRepeatedDataRows: topRepeatedDataRows.map((entry) => ({ ...entry, matchingRowIndices: [...entry.matchingRowIndices] })),
         topIncompleteColumns,
         sampleRows: processedRows,
         totalRows: qualityRowCount,
@@ -4453,6 +4464,27 @@ export default function DataExplorer({
     const scanChunk = () => {
       const startedAt = globalThis.performance?.now?.() ?? Date.now();
       let visitedRows = 0;
+      while (
+        candidateIndex < fullData.length
+        && (globalThis.performance?.now?.() ?? Date.now()) - startedAt < 8
+      ) {
+        const candidateRowIndex = candidateIndex;
+        const candidateRow = fullData[candidateRowIndex] || {};
+        candidateIndex += 1;
+        datasetColumns.forEach((columnName) => {
+          const value = candidateRow?.[columnName];
+          if (isMissingDataValue(value)) return;
+          const valueKey = `${typeof value}:${String(value)}`;
+          const rowsByValue = valueRowsByColumn.get(columnName);
+          const matchingRows = rowsByValue?.get(valueKey) || [];
+          matchingRows.push(candidateRowIndex);
+          rowsByValue?.set(valueKey, matchingRows);
+        });
+      }
+      if (candidateIndex < fullData.length) {
+        timer = setTimeout(scanChunk, 0);
+        return;
+      }
       while (
         visibleIndex < iterateLimit
         && processedRows < qualityRowCount
@@ -4480,6 +4512,40 @@ export default function DataExplorer({
             if (columnSummary.firstRowIndex === null) columnSummary.firstRowIndex = rowIndex;
           }
         });
+        const availableValues = datasetColumns
+          .map((columnName) => ({ columnName, value: row?.[columnName] }))
+          .filter(({ value }) => !isMissingDataValue(value))
+          .map(({ columnName, value }) => ({ columnName, valueKey: `${typeof value}:${String(value)}` }));
+        if (availableValues.length >= 2) {
+          const candidates = availableValues
+            .map(({ columnName, valueKey }) => valueRowsByColumn.get(columnName)?.get(valueKey) || [])
+            .sort((a, b) => a.length - b.length)[0] || [];
+          const matchingRowIndices = [];
+          let matchingRowCount = 0;
+          candidates.forEach((candidateRowIndex) => {
+            if (candidateRowIndex === rowIndex) return;
+            const matchesAllAvailableValues = availableValues.every(({ columnName, valueKey }) => {
+              const candidateValue = fullData[candidateRowIndex]?.[columnName];
+              return !isMissingDataValue(candidateValue)
+                && `${typeof candidateValue}:${String(candidateValue)}` === valueKey;
+            });
+            if (!matchesAllAvailableValues) return;
+            matchingRowCount += 1;
+            if (matchingRowIndices.length < 5) matchingRowIndices.push(candidateRowIndex);
+          });
+          if (matchingRowCount > 0) {
+            repeatedDataRowCount += 1;
+            if (topRepeatedDataRows.length < 30) {
+              topRepeatedDataRows.push({
+                rowIndex,
+                variableCount: availableValues.length,
+                incomplete: availableValues.length < datasetColumns.length,
+                matchingRowCount,
+                matchingRowIndices
+              });
+            }
+          }
+        }
         if (rowMissingCount > 0) incompleteRowCount += 1;
         processedRows += 1;
       }
@@ -4498,7 +4564,7 @@ export default function DataExplorer({
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [activeQualityColumns, effectiveFilteredRowIndices, floatingTools.rows?.open, fullData, hasFilteredSubset, isRowChecked, selectedRowCountLive, totalVisibleRows]);
+  }, [activeQualityColumns, columns, effectiveFilteredRowIndices, floatingTools.rows?.open, fullData, hasFilteredSubset, isRowChecked, selectedRowCountLive, totalVisibleRows]);
   const completeness = rowQualitySummary.completePct;
   const openStudioPanelsCount = useMemo(
     () => Object.values(studioPanels).filter(Boolean).length,
@@ -6830,7 +6896,8 @@ export default function DataExplorer({
                 </div>
               </div>
 
-              <div className="toolbar-menu-section toolbar-quality-panel rows-missing-section">
+              <div className="rows-quality-scans-grid">
+                <div className="toolbar-menu-section toolbar-quality-panel rows-quality-scan-section">
                 <span className="toolbar-menu-label">Missing Values</span>
                 {rowQualitySummary.topMissingCells.length > 0 ? (
                   <div className="toolbar-quality-list toolbar-quality-list-horizontal-flow">
@@ -6861,6 +6928,45 @@ export default function DataExplorer({
                         : 'No missing values found in the selected rows.'}
                   </div>
                 )}
+                </div>
+
+                <div className="toolbar-menu-section toolbar-quality-panel rows-quality-scan-section">
+                  <span className="toolbar-menu-label">Duplicated Values</span>
+                  <p className="toolbar-menu-copy">
+                    {rowQualitySummary.repeatedDataRowCount.toLocaleString()} row(s) match another dataset row. Complete rows require an exact full-row match; incomplete rows match all available values in the same variables. Each row in scope is compared against every dataset row.
+                  </p>
+                  {rowQualitySummary.topRepeatedDataRows.length > 0 ? (
+                    <div className="toolbar-quality-list toolbar-quality-list-horizontal-flow">
+                      {rowQualitySummary.topRepeatedDataRows.map(({ rowIndex, variableCount, incomplete, matchingRowCount, matchingRowIndices }) => (
+                        <div key={`quality-repeated-data-row-${rowIndex}`} className="toolbar-quality-item">
+                          <div className="toolbar-quality-copy">
+                            <strong>Row {rowIndex + 1}</strong>
+                            <span>
+                              {incomplete ? 'Incomplete row: ' : 'Complete row: '}matches {matchingRowCount} dataset row(s) on all {variableCount} {incomplete ? 'available variables' : 'variables'}; examples: {matchingRowIndices.map((matchIndex) => matchIndex + 1).join(', ')}{matchingRowCount > matchingRowIndices.length ? `, and ${matchingRowCount - matchingRowIndices.length} more` : ''}.
+                            </span>
+                          </div>
+                          <div className="toolbar-quality-actions">
+                            <button
+                              type="button"
+                              className="toolbar-quality-jump"
+                              onClick={() => jumpToMissingCell(rowIndex, columns[0])}
+                            >
+                              Go to row
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="toolbar-quality-empty">
+                      {rowQualitySummary.scanning
+                        ? 'Scanning rows for repeated data…'
+                        : rowQualitySummary.totalRows === 0
+                          ? 'No selected rows to evaluate.'
+                          : 'No repeated data found in the selected rows.'}
+                    </div>
+                  )}
+                </div>
               </div>
             </FloatingToolWindow>
 
@@ -9841,10 +9947,18 @@ export default function DataExplorer({
           grid-area: quality;
           align-self: start;
         }
-        .floating-tool-window-rows .rows-missing-section {
+        .floating-tool-window-rows .rows-quality-scans-grid {
           grid-area: missing;
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 0.72rem;
+          min-width: 0;
           min-height: 0;
-          height: 100%;
+        }
+        .floating-tool-window-rows .rows-quality-scan-section {
+          min-height: 0;
+          min-width: 0;
+          height: auto;
         }
         .floating-tool-window-clean .floating-tool-window-body {
           display: grid;
