@@ -2625,6 +2625,11 @@ app.whenReady().then(async () => {
     try { return await databaseConnector.executeSql(payload || {}); }
     catch (error) { return { success: false, error: error?.message || 'Could not execute the SQL statement.' }; }
   });
+  ipcMain.handle('database-execute-dem-sql', async (event, payload) => {
+    if (!isTrustedDatabaseSender(event)) return deniedDatabaseRequest;
+    try { return await databaseConnector.executeDataExplorerSql(payload || {}); }
+    catch (error) { return { success: false, error: error?.message || 'Could not execute the Data Explorer SQL edit.' }; }
+  });
   ipcMain.handle('database-apply-cell-edits', async (event, payload) => {
     if (!isTrustedDatabaseSender(event)) return deniedDatabaseRequest;
     try { return await databaseConnector.applyCellEdits(payload || {}); }
@@ -6584,9 +6589,10 @@ app.whenReady().then(async () => {
     });
   }));
 
-  let openCodeActiveProcess = null;
+  const openCodeActiveProcesses = new Map();
   ipcMain.handle('opencode-chat-request', async (event, payload = {}) => {
-    if (openCodeActiveProcess) return { success: false, error: 'An OpenCode request is already running.' };
+    const requestKey = String(payload?.requestKey || crypto.randomUUID());
+    if (openCodeActiveProcesses.has(requestKey)) return { success: false, error: 'This OpenCode request is already running.' };
     const prompt = String(payload?.prompt || '').trim();
     if (!prompt) return { success: false, error: 'OpenCode received an empty prompt.' };
     const requestedDirectory = String(payload?.cwd || '').trim();
@@ -6605,7 +6611,7 @@ app.whenReady().then(async () => {
         env: getOpenCodeEnv(),
         stdio: ['ignore', 'pipe', 'pipe']
       });
-      openCodeActiveProcess = child;
+      openCodeActiveProcesses.set(requestKey, child);
       let stdout = '';
       let stderr = '';
       let streamBuffer = '';
@@ -6619,7 +6625,7 @@ app.whenReady().then(async () => {
           if (typeof partText === 'string' && partText) {
             streamedText += partText;
             if (event.sender && !event.sender.isDestroyed()) {
-              event.sender.send('opencode-response-chunk', { text: streamedText, done: false });
+              event.sender.send('opencode-response-chunk', { requestKey, text: streamedText, done: false });
             }
           }
         } catch (_) { /* Wait for the complete JSON line. */ }
@@ -6633,11 +6639,11 @@ app.whenReady().then(async () => {
       });
       child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
       child.on('error', (error) => {
-        openCodeActiveProcess = null;
+        if (openCodeActiveProcesses.get(requestKey) === child) openCodeActiveProcesses.delete(requestKey);
         resolve({ success: false, error: error.code === 'ENOENT' ? 'OpenCode is not available on PATH.' : error.message });
       });
       child.on('close', (code) => {
-        openCodeActiveProcess = null;
+        if (openCodeActiveProcesses.get(requestKey) === child) openCodeActiveProcesses.delete(requestKey);
         const events = stdout.split(/\r?\n/).map((line) => {
           try { return JSON.parse(line); } catch (_) { return null; }
         }).filter(Boolean);
@@ -6659,18 +6665,26 @@ app.whenReady().then(async () => {
         events.forEach(visit);
         const text = [...new Set(textParts)].join('');
         if (event.sender && !event.sender.isDestroyed() && text.trim()) {
-          event.sender.send('opencode-response-chunk', { text: text.trim(), done: true });
+          event.sender.send('opencode-response-chunk', { requestKey, text: text.trim(), done: true });
         }
-        if (code === 0 && text.trim()) return resolve({ success: true, text: text.trim(), sessionId: returnedSessionId || sessionId });
+        if (code === 0 && text.trim()) return resolve({ success: true, text: text.trim(), sessionId: returnedSessionId || sessionId, requestKey });
         resolve({ success: false, error: (stderr || text || `OpenCode exited with code ${code ?? 1}`).trim() });
       });
     });
   });
 
-  ipcMain.handle('opencode-cancel-request', async () => {
-    if (!openCodeActiveProcess) return { success: false, error: 'No active OpenCode request.' };
-    try { openCodeActiveProcess.kill('SIGTERM'); } catch (_) { }
-    openCodeActiveProcess = null;
+  ipcMain.handle('opencode-cancel-request', async (_event, requestKeyValue = '') => {
+    const requestKey = String(requestKeyValue?.requestKey || requestKeyValue || '').trim();
+    const activeProcess = requestKey
+      ? openCodeActiveProcesses.get(requestKey)
+      : openCodeActiveProcesses.values().next().value;
+    if (!activeProcess) return { success: false, error: 'No active OpenCode request.' };
+    try { activeProcess.kill('SIGTERM'); } catch (_) { }
+    if (requestKey) openCodeActiveProcesses.delete(requestKey);
+    else {
+      const entry = Array.from(openCodeActiveProcesses.entries()).find(([, child]) => child === activeProcess);
+      if (entry) openCodeActiveProcesses.delete(entry[0]);
+    }
     return { success: true };
   });
 
@@ -7671,7 +7685,7 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
       const numPredict = isDiscussionMode || isFreeMode
         ? 768
         : (mode === 'editor'
-          ? (expectsPatchBlocks ? 256 : (isRewriteIntent ? 640 : 360))
+          ? (language === 'sql' ? 1024 : (expectsPatchBlocks ? 256 : (isRewriteIntent ? 640 : 360)))
           : 240);
       const imageAttachments = (Array.isArray(payload?.attachments) ? payload.attachments : [])
         .filter((attachment) => attachment?.kind === 'image' && String(attachment.dataUrl || '').startsWith('data:image/'))
@@ -8739,7 +8753,7 @@ Requirements:
   // This path never forwards Anthropic API keys to the request process.
   // ══════════════════════════════════════════════════════════════════════════
 
-  let claudeCodeActiveProcess = null;
+  const claudeCodeActiveProcesses = new Map();
   let claudeCodeLoginProcess = null;
 
   const getClaudeCodeBinary = () => {
@@ -8811,10 +8825,19 @@ Requirements:
     }
   };
 
-  const stopClaudeCodeProcess = () => {
-    if (!claudeCodeActiveProcess) return;
-    try { claudeCodeActiveProcess.kill(); } catch (_) { }
-    claudeCodeActiveProcess = null;
+  const stopClaudeCodeProcess = (requestKey = '') => {
+    if (requestKey) {
+      const process = claudeCodeActiveProcesses.get(requestKey);
+      if (!process) return false;
+      try { process.kill(); } catch (_) { }
+      claudeCodeActiveProcesses.delete(requestKey);
+      return true;
+    }
+    claudeCodeActiveProcesses.forEach((process) => {
+      try { process.kill(); } catch (_) { }
+    });
+    claudeCodeActiveProcesses.clear();
+    return true;
   };
 
   const parseClaudeCodeResponse = (stdout) => {
@@ -8876,7 +8899,8 @@ Requirements:
   });
 
   ipcMain.handle('claude-code-chat-request', async (event, payload = {}) => {
-    if (claudeCodeActiveProcess) return { success: false, error: 'A Claude Code request is already running.' };
+    const requestKey = String(payload?.requestKey || crypto.randomUUID());
+    if (claudeCodeActiveProcesses.has(requestKey)) return { success: false, error: 'This Claude Code request is already running.' };
     const auth = await readClaudeCodeAuth();
     if (!auth.subscription) {
       return { success: false, error: auth.message || 'Sign in with a Claude subscription first.' };
@@ -8899,7 +8923,7 @@ Requirements:
         env: getClaudeCodeEnv(),
         stdio: ['pipe', 'pipe', 'pipe']
       });
-      claudeCodeActiveProcess = child;
+      claudeCodeActiveProcesses.set(requestKey, child);
 
       const result = await new Promise((resolve, reject) => {
         let stdout = '';
@@ -8915,7 +8939,7 @@ Requirements:
               const eventData = JSON.parse(line);
               const delta = String(eventData?.event?.delta?.text || eventData?.delta?.text || '');
               if (delta && event.sender && !event.sender.isDestroyed()) {
-                event.sender.send('claude-response-chunk', { text: delta, done: false });
+                event.sender.send('claude-response-chunk', { requestKey, text: delta, done: false });
               }
             } catch (_) { /* Ignore non-JSON Claude diagnostics. */ }
           });
@@ -8923,27 +8947,29 @@ Requirements:
         child.stderr.on('data', (chunk) => { stderr += String(chunk); });
         child.once('error', reject);
         child.once('close', (code) => {
-          if (event.sender && !event.sender.isDestroyed()) event.sender.send('claude-response-chunk', { text: '', done: true });
+          if (event.sender && !event.sender.isDestroyed()) event.sender.send('claude-response-chunk', { requestKey, text: '', done: true });
           resolve({ code, stdout, stderr });
         });
         child.stdin.end(prompt);
       });
 
-      if (claudeCodeActiveProcess === child) claudeCodeActiveProcess = null;
+      if (claudeCodeActiveProcesses.get(requestKey) === child) claudeCodeActiveProcesses.delete(requestKey);
       if (result.code !== 0) {
         throw new Error(String(result.stderr || '').trim() || `Claude Code exited with code ${result.code}.`);
       }
-      return { success: true, text: parseClaudeCodeResponse(result.stdout), model: 'Claude subscription' };
+      return { success: true, text: parseClaudeCodeResponse(result.stdout), model: 'Claude subscription', requestKey };
     } catch (error) {
-      if (claudeCodeActiveProcess) claudeCodeActiveProcess = null;
+      claudeCodeActiveProcesses.delete(requestKey);
       console.error('[Claude Code] request error:', error.message);
       return { success: false, error: error.message || 'Claude Code request failed.' };
     }
   });
 
-  ipcMain.handle('claude-code-cancel-request', async () => {
-    if (!claudeCodeActiveProcess) return { success: false, error: 'No active Claude Code request.' };
-    stopClaudeCodeProcess();
+  ipcMain.handle('claude-code-cancel-request', async (_event, requestKeyValue = '') => {
+    const requestKey = String(requestKeyValue?.requestKey || requestKeyValue || '').trim();
+    const targetKey = requestKey || claudeCodeActiveProcesses.keys().next().value;
+    if (!targetKey || !claudeCodeActiveProcesses.has(targetKey)) return { success: false, error: 'No active Claude Code request.' };
+    stopClaudeCodeProcess(targetKey);
     return { success: true };
   });
 
@@ -8958,7 +8984,9 @@ Requirements:
   let codexRpcNextId = 1;
   let codexRpcPending = new Map();
   let codexRpcBuffer = '';
-  let codexActiveTurn = null;
+  const codexActiveTurns = new Map();
+  const codexThreadRequestKeys = new Map();
+  const codexTurnRequestKeys = new Map();
   let codexLoginProcess = null;
 
   const CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT = `You are Codex, an expert AI assistant for R, Python, statistics, data science, scientific visualization, and bioinformatics inside the NGR Statistical Analysis App.
@@ -9110,21 +9138,29 @@ Use all provided context to give accurate, grounded responses.`;
     }
 
     const params = message?.params || {};
+    const eventThreadId = String(params.threadId || params.thread_id || '').trim();
+    const eventTurnId = String(params.turnId || params.turn?.id || '').trim();
+    const eventRequestKey = codexThreadRequestKeys.get(eventThreadId) || codexTurnRequestKeys.get(eventTurnId);
+    const activeTurn = eventRequestKey
+      ? codexActiveTurns.get(eventRequestKey)
+      : (codexActiveTurns.size === 1 ? codexActiveTurns.values().next().value : null);
     if (message?.method === 'item/agentMessage/delta') {
       const delta = String(params.delta || '');
-      if (codexActiveTurn) {
-        codexActiveTurn.text += delta;
-        if (delta && codexActiveTurn.sender && !codexActiveTurn.sender.isDestroyed()) {
-          codexActiveTurn.sender.send('codex-response-chunk', { text: delta, done: false });
+      if (activeTurn) {
+        activeTurn.text += delta;
+        if (delta && activeTurn.sender && !activeTurn.sender.isDestroyed()) {
+          activeTurn.sender.send('codex-response-chunk', { requestKey: activeTurn.requestKey, text: delta, done: false });
         }
       }
-    } else if (message?.method === 'item/completed' && params.item?.type === 'agentMessage' && codexActiveTurn && !codexActiveTurn.text) {
-      codexActiveTurn.text = String(params.item.text || '');
-    } else if (message?.method === 'turn/completed' && codexActiveTurn) {
-      const active = codexActiveTurn;
+    } else if (message?.method === 'item/completed' && params.item?.type === 'agentMessage' && activeTurn && !activeTurn.text) {
+      activeTurn.text = String(params.item.text || '');
+    } else if (message?.method === 'turn/completed' && activeTurn) {
+      const active = activeTurn;
       active.turn = params.turn || active.turn;
-      codexActiveTurn = null;
-      if (active.sender && !active.sender.isDestroyed()) active.sender.send('codex-response-chunk', { text: '', done: true });
+      codexActiveTurns.delete(active.requestKey);
+      codexThreadRequestKeys.delete(active.threadId);
+      if (active.turnId) codexTurnRequestKeys.delete(active.turnId);
+      if (active.sender && !active.sender.isDestroyed()) active.sender.send('codex-response-chunk', { requestKey: active.requestKey, text: '', done: true });
       if (active.turn?.status === 'failed' || active.turn?.status === 'interrupted') {
         active.reject(new Error(active.turn.error?.message || `Codex turn ${active.turn.status}.`));
       } else {
@@ -9139,10 +9175,10 @@ Use all provided context to give accurate, grounded responses.`;
     codexAppServer = null;
     try { child.kill(); } catch (_) { }
     rejectCodexRpc(new Error('Codex app-server stopped.'));
-    if (codexActiveTurn) {
-      codexActiveTurn.reject(new Error('Codex request cancelled.'));
-      codexActiveTurn = null;
-    }
+    codexActiveTurns.forEach((active) => active.reject(new Error('Codex request cancelled.')));
+    codexActiveTurns.clear();
+    codexThreadRequestKeys.clear();
+    codexTurnRequestKeys.clear();
   };
 
   const ensureCodexAppServer = async () => {
@@ -9219,12 +9255,16 @@ Use all provided context to give accurate, grounded responses.`;
     });
   };
 
+  const CODEX_SQL_EXPERT_SYSTEM_PROMPT = 'You are Codex, an expert SQL database assistant inside the NGR Statistical Analysis App. Generate clean, valid SQL matching the connected database dialect and supplied schema. Do not emit R or Python code, do not modify workspace files, and do not claim a query ran unless executed by the app.';
+
   const buildCodexPrompt = (payload) => {
-    const language = String(payload?.language || 'r').trim().toLowerCase() === 'python' ? 'Python' : 'R';
+    const rawLang = String(payload?.language || 'r').trim().toLowerCase();
+    const language = rawLang === 'sql' ? 'SQL' : (rawLang === 'python' ? 'Python' : 'R');
+    const codeFence = rawLang === 'sql' ? 'sql' : (rawLang === 'python' ? 'python' : 'r');
     const code = String(payload?.editorCode || '').trim();
     const compactCode = code.length <= 18000
       ? code
-      : `${code.slice(0, 9000)}\n# ... editor context trimmed for speed ...\n${code.slice(-9000)}`;
+      : `${code.slice(0, 9000)}\n${rawLang === 'sql' ? '--' : '#'} ... editor context trimmed for speed ...\n${code.slice(-9000)}`;
     const datasetContext = String(payload?.datasetContext || '').trim();
     const compactDatasetContext = datasetContext.length <= 9000
       ? datasetContext
@@ -9235,13 +9275,14 @@ Use all provided context to give accurate, grounded responses.`;
       .slice(-4)
       .map((message) => `${message.role.toUpperCase()}: ${String(message.text || message.content || '').slice(0, 1800)}`)
       .join('\n\n');
-    return `${CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT}
-
-The current editor language is ${language}. Work inside the existing R Agent flow. Do not edit files directly and do not run commands without approval. Return the requested ${language} code in one markdown code block and keep explanations outside the block brief.
+    const systemPrefix = rawLang === 'sql'
+      ? `${CODEX_SQL_EXPERT_SYSTEM_PROMPT}\n\nThe current editor language is SQL. Return the requested SQL statement in one \`\`\`sql code block and keep explanations outside the block brief.`
+      : `${CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT}\n\nThe current editor language is ${language}. Work inside the existing R Agent flow. Do not edit files directly and do not run commands without approval. Return the requested ${language} code in one markdown code block and keep explanations outside the block brief.`;
+    return `${systemPrefix}
 
 CURRENT_EDITOR_CODE (${language}):
-\`\`\`${language.toLowerCase()}
-${compactCode || '# empty script'}
+\`\`\`${codeFence}
+${compactCode || (rawLang === 'sql' ? '-- empty SQL script' : '# empty script')}
 \`\`\`
 ${compactDatasetContext ? `\nDATASET_CONTEXT:\n${compactDatasetContext}` : ''}
 ${history ? `\nRECENT_CONVERSATION:\n${history}` : ''}
@@ -9323,8 +9364,9 @@ ${String(payload?.instruction || '').trim()}`;
   });
 
   ipcMain.handle('codex-chat-request', async (event, payload = {}) => {
+    const requestKey = String(payload?.requestKey || crypto.randomUUID());
     try {
-      if (codexActiveTurn) throw new Error('A Codex request is already running.');
+      if (codexActiveTurns.has(requestKey)) throw new Error('This Codex request is already running.');
       const model = String(payload?.model || '').trim() || null;
       const requestedReasoningEffort = String(payload?.reasoningEffort || '').trim().toLowerCase();
       const reasoningEffort = ['low', 'medium', 'high'].includes(requestedReasoningEffort)
@@ -9332,12 +9374,13 @@ ${String(payload?.instruction || '').trim()}`;
         : null;
       const isDataAgentRequest = payload?.mode === 'data-agent';
       const isFreeMode = payload?.mode === 'free';
+      const isSqlLanguage = String(payload?.language || '').trim().toLowerCase() === 'sql';
       const requestPrompt = String(payload?.prompt || '').trim() || buildCodexPrompt(payload);
       const baseInstructions = isFreeMode
         ? 'You are a general-purpose AI assistant. Respond naturally to the user\'s actual request without assuming R, Python, data science, datasets, or editor changes. If code is requested, provide it conversationally and do not modify files.'
         : isDataAgentRequest
         ? 'You are a data manipulation agent inside a statistical analysis application. Follow the DATA_ACTION contract in the provided prompt exactly. Do not edit files or run commands. Preserve the dataset context and return concise natural language plus valid DATA_ACTION blocks when an operation is requested.'
-        : CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT;
+        : (isSqlLanguage ? CODEX_SQL_EXPERT_SYSTEM_PROMPT : CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT);
       const thread = await codexRpcRequest('thread/start', {
         cwd: getWorkspaceRoot(),
         model,
@@ -9350,7 +9393,9 @@ ${String(payload?.instruction || '').trim()}`;
       if (!threadId) throw new Error('Codex did not return a thread id.');
 
       const result = await new Promise((resolve, reject) => {
-        codexActiveTurn = { resolve, reject, sender: event.sender, text: '', turn: null, threadId };
+        const active = { requestKey, resolve, reject, sender: event.sender, text: '', turn: null, threadId };
+        codexActiveTurns.set(requestKey, active);
+        codexThreadRequestKeys.set(threadId, requestKey);
         codexRpcRequest('turn/start', {
           threadId,
           input: [{ type: 'text', text: requestPrompt }],
@@ -9359,31 +9404,48 @@ ${String(payload?.instruction || '').trim()}`;
           approvalPolicy: 'never',
           sandboxPolicy: { type: 'readOnly', networkAccess: true }
         }).then((turn) => {
-          if (codexActiveTurn) codexActiveTurn.turn = turn?.turn || turn;
+          if (codexActiveTurns.get(requestKey) === active) {
+            active.turn = turn?.turn || turn;
+            active.turnId = String(active.turn?.id || '').trim();
+            if (active.turnId) codexTurnRequestKeys.set(active.turnId, requestKey);
+          }
         }).catch((error) => {
-          if (codexActiveTurn) {
-            const active = codexActiveTurn;
-            codexActiveTurn = null;
+          if (codexActiveTurns.get(requestKey) === active) {
+            codexActiveTurns.delete(requestKey);
+            codexThreadRequestKeys.delete(threadId);
+            if (active.turnId) codexTurnRequestKeys.delete(active.turnId);
             active.reject(error);
           } else reject(error);
         });
       });
-      return { success: true, text: result, model: model || 'Codex' };
+      return { success: true, text: result, model: model || 'Codex', requestKey };
     } catch (error) {
+      const active = codexActiveTurns.get(requestKey);
+      if (active) {
+        codexActiveTurns.delete(requestKey);
+        codexThreadRequestKeys.delete(active.threadId);
+        if (active.turnId) codexTurnRequestKeys.delete(active.turnId);
+      }
       console.error('[Codex] app-server request error:', error.message);
       return { success: false, error: error.message || 'Codex request failed.' };
     }
   });
 
-  ipcMain.handle('codex-cancel-request', async () => {
-    if (!codexActiveTurn) return { success: false, error: 'No active Codex request.' };
+  ipcMain.handle('codex-cancel-request', async (_event, requestKeyValue = '') => {
+    const requestKey = String(requestKeyValue?.requestKey || requestKeyValue || '').trim();
+    const active = requestKey
+      ? codexActiveTurns.get(requestKey)
+      : codexActiveTurns.values().next().value;
+    if (!active) return { success: false, error: 'No active Codex request.' };
     try {
-      const threadId = codexActiveTurn.threadId;
+      const threadId = active.threadId;
       if (threadId) await codexRpcRequest('turn/interrupt', { threadId });
     } catch (_) { }
-    if (codexActiveTurn) {
-      codexActiveTurn.reject(new Error('Request cancelled.'));
-      codexActiveTurn = null;
+    if (codexActiveTurns.get(active.requestKey) === active) {
+      codexActiveTurns.delete(active.requestKey);
+      codexThreadRequestKeys.delete(active.threadId);
+      if (active.turnId) codexTurnRequestKeys.delete(active.turnId);
+      active.reject(new Error('Request cancelled.'));
     }
     return { success: true };
   });
@@ -9393,7 +9455,7 @@ ${String(payload?.instruction || '').trim()}`;
   // ── Antigravity Integration Service ─────────────────────────────────────
   // Uses the locally authenticated `agy` headless stream-json bridge. This
   // reuses the desktop/CLI account session and never handles an API key.
-  let antigravityActiveProcess = null;
+  const antigravityActiveProcesses = new Map();
   let antigravityAuthProcess = null;
 
   const getAntigravityBinary = () => {
@@ -9469,7 +9531,8 @@ ${String(payload?.instruction || '').trim()}`;
   });
 
   ipcMain.handle('antigravity-chat-request', async (event, payload = {}) => {
-    if (antigravityActiveProcess) return { success: false, error: 'An Antigravity request is already running.' };
+    const requestKey = String(payload?.requestKey || crypto.randomUUID());
+    if (antigravityActiveProcesses.has(requestKey)) return { success: false, error: 'This Antigravity request is already running.' };
     const model = String(payload.model || '').trim();
     const effort = String(payload.effort || '').trim();
     const effortConflict = /conflicts with --effort\b|--effort is not supported for model\b/i;
@@ -9490,7 +9553,7 @@ ${String(payload?.instruction || '').trim()}`;
         env: { ...process.env, NO_COLOR: '1' },
         stdio: ['pipe', 'pipe', 'pipe']
       });
-      antigravityActiveProcess = child;
+      antigravityActiveProcesses.set(requestKey, child);
       let fullText = '';
       let stdoutBuffer = '';
       let stderr = '';
@@ -9498,7 +9561,7 @@ ${String(payload?.instruction || '').trim()}`;
       const finish = (result) => {
         if (settled) return;
         settled = true;
-        if (antigravityActiveProcess === child) antigravityActiveProcess = null;
+        if (antigravityActiveProcesses.get(requestKey) === child) antigravityActiveProcesses.delete(requestKey);
         resolve(result);
       };
       child.stdout.on('data', (chunk) => {
@@ -9512,14 +9575,14 @@ ${String(payload?.instruction || '').trim()}`;
             const delta = step?.step_type === 'agent_response' ? String(step.text_delta || '') : '';
             if (delta) {
               fullText += delta;
-              if (!event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { text: delta, done: false });
+              if (!event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { requestKey, text: delta, done: false });
             }
             if (eventData?.event === 'result') {
               const result = eventData.result || {};
               const responseText = String(result.response || fullText || '');
               if (result.status === 'SUCCESS') {
-                if (!fullText && responseText && !event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { text: responseText, done: false });
-                finish({ success: true, text: responseText, model: model || 'Antigravity' });
+                if (!fullText && responseText && !event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { requestKey, text: responseText, done: false });
+                finish({ success: true, text: responseText, model: model || 'Antigravity', requestKey });
               } else {
                 const error = result.error || 'Antigravity request failed.';
                 finish(withEffort && effortConflict.test(error)
@@ -9549,14 +9612,17 @@ ${String(payload?.instruction || '').trim()}`;
     });
     let result = await runAntigravityAttempt(Boolean(effort));
     if (result.retryWithoutEffort) result = await runAntigravityAttempt(false);
-    if (!event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { text: '', done: true });
+    if (!event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { requestKey, text: '', done: true });
     return result;
   });
 
-  ipcMain.handle('antigravity-cancel-request', async () => {
-    if (!antigravityActiveProcess) return { success: false, error: 'No active Antigravity request.' };
-    antigravityActiveProcess.kill('SIGTERM');
-    antigravityActiveProcess = null;
+  ipcMain.handle('antigravity-cancel-request', async (_event, requestKeyValue = '') => {
+    const requestKey = String(requestKeyValue?.requestKey || requestKeyValue || '').trim();
+    const targetKey = requestKey || antigravityActiveProcesses.keys().next().value;
+    const activeProcess = targetKey ? antigravityActiveProcesses.get(targetKey) : null;
+    if (!activeProcess) return { success: false, error: 'No active Antigravity request.' };
+    activeProcess.kill('SIGTERM');
+    antigravityActiveProcesses.delete(targetKey);
     return { success: true };
   });
 

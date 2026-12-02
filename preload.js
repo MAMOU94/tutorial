@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   listDatabaseTables: (connectionId) => ipcRenderer.invoke('database-list-tables', connectionId),
   readDatabaseTable: (target) => ipcRenderer.invoke('database-read-table', target),
   executeDatabaseSql: (payload) => ipcRenderer.invoke('database-execute-sql', payload),
+  executeDataExplorerSql: (payload) => ipcRenderer.invoke('database-execute-dem-sql', payload),
   applyDatabaseCellEdits: (payload) => ipcRenderer.invoke('database-apply-cell-edits', payload),
   applyDatabaseChanges: (payload) => ipcRenderer.invoke('database-apply-changes', payload),
   saveDatasetToDatabase: (payload) => ipcRenderer.invoke('database-save-dataset', payload),
@@ -147,7 +148,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   getClaudeAgentSpec: () => ipcRenderer.invoke('get-claude-agent-spec'),
   claudeCodeChatRequest: (payload) => ipcRenderer.invoke('claude-code-chat-request', payload),
-  claudeCodeCancelRequest: () => ipcRenderer.invoke('claude-code-cancel-request'),
+  claudeCodeCancelRequest: (requestKey) => ipcRenderer.invoke('claude-code-cancel-request', requestKey),
   onClaudeResponseChunk: (callback) => {
     const listener = (event, data) => callback(data);
     ipcRenderer.on('claude-response-chunk', listener);
@@ -162,7 +163,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getOpenCodeModels: (cwd) => ipcRenderer.invoke('get-opencode-models', cwd),
   getOpenCodeAuthStatus: () => ipcRenderer.invoke('get-opencode-auth-status'),
   openCodeChatRequest: (payload) => ipcRenderer.invoke('opencode-chat-request', payload),
-  openCodeCancelRequest: () => ipcRenderer.invoke('opencode-cancel-request'),
+  openCodeCancelRequest: (requestKey) => ipcRenderer.invoke('opencode-cancel-request', requestKey),
   onOpenCodeResponseChunk: (callback) => {
     const listener = (event, data) => callback(data);
     ipcRenderer.on('opencode-response-chunk', listener);
@@ -178,7 +179,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Codex Integration
   codexChatRequest: (payload) => ipcRenderer.invoke('codex-chat-request', payload),
-  codexCancelRequest: () => ipcRenderer.invoke('codex-cancel-request'),
+  codexCancelRequest: (requestKey) => ipcRenderer.invoke('codex-cancel-request', requestKey),
   codexAuthStatus: () => ipcRenderer.invoke('codex-auth-status'),
   codexLogin: () => ipcRenderer.invoke('codex-login'),
   codexLogout: () => ipcRenderer.invoke('codex-logout'),
@@ -192,7 +193,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Antigravity account integration through the authenticated agy headless bridge
   antigravityChatRequest: (payload) => ipcRenderer.invoke('antigravity-chat-request', payload),
-  antigravityCancelRequest: () => ipcRenderer.invoke('antigravity-cancel-request'),
+  antigravityCancelRequest: (requestKey) => ipcRenderer.invoke('antigravity-cancel-request', requestKey),
   antigravityAuthStatus: () => ipcRenderer.invoke('antigravity-auth-status'),
   antigravityLogin: () => ipcRenderer.invoke('antigravity-login'),
   antigravityLogout: () => ipcRenderer.invoke('antigravity-logout'),
