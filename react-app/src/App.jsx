@@ -16652,7 +16652,7 @@ ${historyContext || '(none)'}`;
     };
 
     const includeDataExplorerContext = options?.includeDataExplorerContext === true
-      || (options?.includeDataExplorerContext !== false && isDataExplorerConnected);
+      || (options?.includeDataExplorerContext !== false && (isDataExplorerConnected || Boolean(file?.path || databaseSource?.target)));
     const datasetColumns = includeDataExplorerContext && Array.isArray(columns)
       ? columns.map((columnName) => String(columnName || '').trim()).filter(Boolean)
       : [];
@@ -16748,6 +16748,12 @@ ${historyContext || '(none)'}`;
         `source_file_name: ${sourceDataExplorerFileName || '(created/in-memory Data Explorer dataset)'}`,
         `source_file_path: ${sourceDatabaseTable ? '(not applicable; this table has no local file path)' : (sourceDataExplorerFilePath || '(not available)')}`,
         `preferred_r_dataframe_name: ${preferredDataFrameName || 'dataset'}`,
+        `preferred_dataset_object_name: ${preferredDataFrameName || 'dataset'}`,
+        `data_access_continuity_rule: ${sourceDatabaseTable
+          ? `The active DEM source remains database table ${sourceDatabaseTable}; it is not a local file and has no filesystem path. Preserve the active dataset object name ${preferredDataFrameName || 'dataset'} and database table/key identity. Reuse an object already available in the target runtime, but do not assume an R object is present in Python or invent a connection string, file path, or replacement table.`
+          : (sourceDataExplorerFilePath
+            ? `The active DEM source file is ${sourceDataExplorerFilePath}. Preserve this exact path if the workflow needs to load or reload the source; otherwise reuse the already loaded object ${preferredDataFrameName || 'dataset'}. Do not substitute a temporary path, another working directory, or a guessed filename.`
+            : `The active DEM dataset object is ${preferredDataFrameName || 'dataset'}. Reuse it when available and preserve the source identity; do not invent a file path or replacement dataset.`)}`,
         `data_explorer_code_rule: when using connected Data Explorer data, reuse the active sheet as the dataframe object named ${preferredDataFrameName || 'dataset'}; do not invent a generic df/data name. The active sheet name is a worksheet label, not proof that an R object already exists. ${sourceDatabaseTable
           ? `The active dataset is database table ${sourceDatabaseTable}, already loaded in Data Explorer and synced into .GlobalEnv when the Data Explorer connection is enabled; it is not a local file. Use the R object ${preferredDataFrameName || 'dataset'} directly and edit it in place. Never pass the table name to read.csv/read_excel or invent a file path, and do not emit exists() checks or stop() guards before the requested code. Preserve columns, rows, and primary keys for database write-back; adding/removing rows or columns only changes the in-memory dataframe.`
           : `If upload/import/reload is explicitly requested, use source_file_path/source_file_name and select active_sheet_name when the source is an Excel workbook, then assign it to ${preferredDataFrameName || 'dataset'} before transforming it.`} Do not solve an import request with only exists("${preferredDataFrameName || 'dataset'}").`,
@@ -18112,6 +18118,19 @@ ${historyContext || '(none)'}`;
     const pendingHandoff = pendingLanguageHandoffRef.current?.targetLanguage === requestLanguage
       ? pendingLanguageHandoffRef.current
       : null;
+    const activeDemSheetName = String(activeSheetNameRef.current || activeSheetName || '').trim();
+    const activeDemDatabaseTable = databaseSource?.target
+      ? [databaseSource.target.catalog, databaseSource.target.schema, databaseSource.target.table].filter(Boolean).join('.')
+      : '';
+    const activeDemLocalFilePath = activeDemDatabaseTable ? '' : String(file?.path || '').trim();
+    const activeDemObjectName = sanitizeRIdentifier(activeDemSheetName || file?.name || 'dataset', 'dataset');
+    const demDataAccessContext = activeDemDatabaseTable
+      ? `DEM DATA ACCESS: The active source is database table ${activeDemDatabaseTable}${databaseSource?.primaryKeys?.length ? ` (primary keys: ${databaseSource.primaryKeys.join(', ')})` : ''}. It has no local file path. Preserve this table/source identity and the active DEM dataset object name ${activeDemObjectName} when translating or continuing. Reuse the current session object when available; do not treat the table name as a filesystem path, invent a CSV path, or replace it with a different dataset. Keep row keys and columns intact unless the request changes them.`
+      : (activeDemLocalFilePath
+        ? `DEM DATA ACCESS: The active local source is ${activeDemLocalFilePath}. Preserve and reuse this exact path whenever the translated workflow loads or reloads this source. Keep the active DEM dataset/object name ${activeDemObjectName}; do not substitute a temporary path, another working directory, or a guessed filename.`
+        : (activeDemSheetName
+          ? `DEM DATA ACCESS: The active DEM sheet is ${activeDemSheetName}, available to the current workflow as ${activeDemObjectName}. Reuse the current session object when available and preserve this dataset identity while translating; do not invent a replacement file path.`
+          : 'DEM DATA ACCESS: Preserve the data source and object names established in the complete source script. Do not invent a file path or replacement dataset.'));
     const sourceLanguages = pendingHandoff
       ? [[pendingHandoff.sourceLanguage, languageWorkspaces[pendingHandoff.sourceLanguage]]]
       : Object.entries(languageWorkspaces).filter(([language]) => language !== requestLanguage);
@@ -18142,7 +18161,7 @@ ${historyContext || '(none)'}`;
       .join('\n\n---\n\n');
     if (pendingHandoff) pendingLanguageHandoffRef.current = null;
     const handoffPromptContext = crossLanguageHandoffContext
-      ? `\n\nCROSS-LANGUAGE WORKSPACE CONTEXT:\n${pendingHandoff ? `Translate the complete ${languageNames[pendingHandoff.sourceLanguage]} program into ${languageNames[requestLanguage] || requestLanguage} so the user can continue in this editor. Preserve every workflow step, data assumption, variable meaning, and requested outcome. Use idiomatic target-language syntax and suitable package equivalents; do not omit source steps. ` : 'When the user asks to translate, continue, or build on work in another language, use its code and discussion below. '}Treat this as source context; the active editor language and its output rules still apply.\n\n${crossLanguageHandoffContext}`
+      ? `\n\nCROSS-LANGUAGE WORKSPACE CONTEXT:\n${pendingHandoff ? `Translate the complete ${languageNames[pendingHandoff.sourceLanguage]} program into ${languageNames[requestLanguage] || requestLanguage} so the user can continue in this editor. Preserve every workflow step, data assumption, variable meaning, and requested outcome. Use idiomatic target-language syntax and suitable package equivalents; do not omit source steps. ` : 'When the user asks to translate, continue, or build on work in another language, use its code and discussion below. '}Treat this as source context; the active editor language and its output rules still apply.\n${demDataAccessContext}\n\n${crossLanguageHandoffContext}`
       : '';
     const nextRequestId = () => {
       rIdeChatRequestIdRef.current[requestLanguage] = (rIdeChatRequestIdRef.current[requestLanguage] || 0) + 1;
@@ -18540,11 +18559,16 @@ ${groundedExecutionClause}`)));
         const contextPayload = localRequestBundle.contextPayload || {};
         const sourceDatabaseTable = String(contextPayload.sourceDatabaseTable || '').trim();
         const preferredDataFrameName = String(contextPayload.preferredDataFrameName || '').trim();
+        const sourceDataFilePath = String(contextPayload.sourceDataExplorerFilePath || file?.path || '').trim();
         const databaseTableInstruction = editorLanguage === 'sql' && canSelectSqlEditor
           ? `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. ${SQL_DATA_MANIPULATION_GUIDANCE} Return one statement for the user to review and run; use supplied schema details when available and do not invent table or column names.`
-          : (editorLanguage === 'r' && sourceDatabaseTable
+          : (sourceDatabaseTable && editorLanguage === 'r'
             ? `DATABASE TABLE RULE: The selected database table ${sourceDatabaseTable} is already synced into the R workspace as ${preferredDataFrameName || 'the active dataframe'}. Use that dataframe object directly and edit it in place. It is not a file: do not use a file path, read.csv(), read_excel(), file.exists(), exists(), or a stop() guard to load/check it. For database write-back, preserve its existing columns, rows, and primary keys; adding/removing rows or columns only changes the in-memory dataframe and cannot be applied to the database.`
-            : '');
+            : (sourceDatabaseTable && editorLanguage === 'python'
+              ? `DATABASE TABLE RULE: The active DEM source is database table ${sourceDatabaseTable}, with dataset object name ${preferredDataFrameName || 'the active dataframe'}. Preserve this table and key identity. Reuse that named object if it is available in the Python session; do not assume an R object exists in Python, treat the table name as a file path, invent a CSV path, or invent connection details. Preserve columns, rows, and primary keys unless requested otherwise.`
+              : (sourceDataFilePath && editorLanguage !== 'sql'
+                ? `LOCAL DEM FILE RULE: The active DEM source file is ${sourceDataFilePath}. Preserve and reuse this exact path if the workflow needs to load or reload the file; otherwise reuse the already loaded dataset object. Do not substitute a temporary path, different working directory, or guessed filename.`
+                : '')));
         const datasetContextMeta = String(contextPayload.datasetContextMeta || '').trim();
         const datasetSchema = String(contextPayload.datasetSchema || '').trim();
         const datasetPreview = String(contextPayload.datasetPreview || '').trim();
