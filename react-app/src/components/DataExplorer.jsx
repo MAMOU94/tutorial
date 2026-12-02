@@ -4566,6 +4566,24 @@ export default function DataExplorer({
     };
   }, [activeQualityColumns, columns, effectiveFilteredRowIndices, floatingTools.rows?.open, fullData, hasFilteredSubset, isRowChecked, selectedRowCountLive, totalVisibleRows]);
   const completeness = rowQualitySummary.completePct;
+  const duplicateRowGroups = useMemo(() => {
+    const groups = new Map();
+    rowQualitySummary.topRepeatedDataRows.forEach(({ rowIndex, matchingRowIndices }) => {
+      const relatedRows = [rowIndex, ...matchingRowIndices];
+      const referenceRowIndex = Math.min(...relatedRows);
+      if (!groups.has(referenceRowIndex)) groups.set(referenceRowIndex, new Set());
+      const duplicateRows = groups.get(referenceRowIndex);
+      relatedRows.forEach((relatedRowIndex) => {
+        if (relatedRowIndex !== referenceRowIndex) duplicateRows.add(relatedRowIndex);
+      });
+    });
+    return Array.from(groups.entries())
+      .map(([referenceRowIndex, duplicateRowIndices]) => ({
+        referenceRowIndex,
+        duplicateRowIndices: Array.from(duplicateRowIndices).sort((a, b) => a - b)
+      }))
+      .sort((a, b) => a.referenceRowIndex - b.referenceRowIndex);
+  }, [rowQualitySummary.topRepeatedDataRows]);
   const openStudioPanelsCount = useMemo(
     () => Object.values(studioPanels).filter(Boolean).length,
     [studioPanels]
@@ -6932,26 +6950,25 @@ export default function DataExplorer({
 
                 <div className="toolbar-menu-section toolbar-quality-panel rows-quality-scan-section">
                   <span className="toolbar-menu-label">Duplicated Values</span>
-                  <p className="toolbar-menu-copy">
-                    {rowQualitySummary.repeatedDataRowCount.toLocaleString()} row(s) match another dataset row. Complete rows require an exact full-row match; incomplete rows match all available values in the same variables. Each row in scope is compared against every dataset row.
-                  </p>
-                  {rowQualitySummary.topRepeatedDataRows.length > 0 ? (
+                  {duplicateRowGroups.length > 0 ? (
                     <div className="toolbar-quality-list toolbar-quality-list-horizontal-flow">
-                      {rowQualitySummary.topRepeatedDataRows.map(({ rowIndex, variableCount, incomplete, matchingRowCount, matchingRowIndices }) => (
-                        <div key={`quality-repeated-data-row-${rowIndex}`} className="toolbar-quality-item">
+                      {duplicateRowGroups.map(({ referenceRowIndex, duplicateRowIndices }) => (
+                        <div key={`quality-duplicate-group-${referenceRowIndex}`} className="toolbar-quality-item">
                           <div className="toolbar-quality-copy">
-                            <strong>Row {rowIndex + 1}</strong>
-                            <span>
-                              {incomplete ? 'Incomplete row: ' : 'Complete row: '}matches {matchingRowCount} dataset row(s) on all {variableCount} {incomplete ? 'available variables' : 'variables'}; examples: {matchingRowIndices.map((matchIndex) => matchIndex + 1).join(', ')}{matchingRowCount > matchingRowIndices.length ? `, and ${matchingRowCount - matchingRowIndices.length} more` : ''}.
-                            </span>
+                            <strong>Reference row {referenceRowIndex + 1}</strong>
+                            {duplicateRowIndices.map((duplicateRowIndex) => (
+                              <span key={`quality-duplicate-row-${duplicateRowIndex}`}>
+                                Duplicate row {duplicateRowIndex + 1}
+                              </span>
+                            ))}
                           </div>
                           <div className="toolbar-quality-actions">
                             <button
                               type="button"
                               className="toolbar-quality-jump"
-                              onClick={() => jumpToMissingCell(rowIndex, columns[0])}
+                              onClick={() => jumpToMissingCell(referenceRowIndex, columns[0])}
                             >
-                              Go to row
+                              Go to reference
                             </button>
                           </div>
                         </div>
