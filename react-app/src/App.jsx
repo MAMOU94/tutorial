@@ -36156,8 +36156,8 @@ except Exception as _ngr_error:
                       setFileReaderSaveStatus('');
                     } : undefined}
                     height="100%"
-                    theme={activeCodeMirrorTheme}
-                    extensions={[shellEditorLanguage, shellSyntaxHighlighting]}
+                    theme={[activeCodeMirrorTheme, shellSyntaxHighlighting]}
+                    extensions={[shellEditorLanguage]}
                     readOnly={!fileReaderEditing}
                     basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: fileReaderEditing }}
                     className="file-reader-content h-full w-full overflow-auto font-mono text-[13px] leading-6"
