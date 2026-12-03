@@ -58,8 +58,6 @@ import ipynbFileIcon from './assets/ipynb-file-icon.svg';
 import sqlFileIcon from './assets/sql-database-generic.svg';
 
 const SQL_KEYWORDS = new Set('add all alter and as asc begin between by case cast check column commit constraint create cross current_date current_time database default delete desc distinct drop else end except exists fetch from full function grant group having in index inner insert intersect into is join left like limit matched merge not null offset on or order outer primary procedure references revoke right rollback row select set table then top transaction union unique update using values view when where'.split(' '));
-const SQL_DATA_MANIPULATION_GUIDANCE = 'For data manipulation, support INSERT, UPDATE, DELETE, UPSERT, and dialect-supported MERGE, including combining rows across tables. When adding and populating a target column from another table, assign each target row the value from its matching source row using the join key; never repeat one sample or first-row value across all target rows unless the user explicitly asks for a constant. Check that the source key identifies at most one source row per target; if it does not, ask how duplicates should be handled. For a table merge, distinguish an upsert by key from appending rows or joining columns; use the connected dialect and the supplied table/column schema. Preserve unrelated data, use explicit target columns and key predicates, and never invent source tables, target tables, or join keys. If a merge has no explicitly supplied or unambiguous shared key, ask which column links rows in the named tables (for example, "Which column should link the rows in source_table to target_table?") and wait for the answer before generating a modifying query.';
-const SQL_CODE_GENERATION_CONTRACT = 'Understand ordinary-language requests the way an R/Python code-generation agent does, then translate the requested intent into SQL using the connected database dialect, schema, and DEM context. Treat every user request in SQL Code Gen mode as a SQL-generation task: requests to show or list data should produce SELECT queries, questions asking how many should produce COUNT queries, filter requests should produce WHERE clauses, and grouping or summaries should use the matching SQL operations. For requests to list database tables or schema objects, query the active dialect\'s system catalog or information schema; for requests about table rows, use the named table or the active DEM table when no table is named. Apply INSERT, UPDATE, DELETE, or DDL only when the user explicitly requests a database change. Never answer in prose. Return only SQL code inside one ```sql code block, with no preamble, explanations, or text outside the block. Do not invent table names, columns, or join keys; if a required identifier or relationship is missing, ask a concise clarification instead of generating a guess. Preserve unrelated data and limit changes to the requested operation. When asked to reorder physical table columns, generate only syntax supported by the active dialect, using the existing column definitions and requested order. Do not treat a DEM display reorder as a database change unless the user asks to persist that order; never use a destructive table rebuild as a guess.';
 const sqlEditorLanguage = StreamLanguage.define({
   startState: () => ({ inBlockComment: false }),
   token(stream, state) {
@@ -89,6 +87,63 @@ const sqlEditorLanguage = StreamLanguage.define({
     return null;
   }
 });
+
+const SHELL_KEYWORDS = new Set('if then elif else fi case esac for while until select do done in function time coproc local export readonly declare typeset unset set shift return exit break continue'.split(' '));
+const SHELL_BUILTINS = new Set('alias bg bind builtin caller command compgen complete compopt dirs disown enable eval exec fc fg getopts hash help history jobs kill let mapfile popd printf pushd pwd read readarray source suspend test times trap type ulimit umask unalias wait'.split(' '));
+const shellEditorLanguage = StreamLanguage.define({
+  startState: () => ({ quote: '' }),
+  token(stream, state) {
+    if (state.quote) {
+      const quote = state.quote;
+      while (!stream.eol()) {
+        const char = stream.next();
+        if (char === '\\' && quote === '"' && !stream.eol()) stream.next();
+        else if (char === quote) {
+          state.quote = '';
+          break;
+        }
+      }
+      return 'string';
+    }
+    if (stream.eatSpace()) return null;
+    if (stream.sol() && stream.match(/#!.*$/)) return 'meta';
+    if (stream.match(/#.*$/)) return 'comment';
+    if (stream.match(/'(?:[^']*)'?/)) return 'string';
+    if (stream.eat('"')) {
+      state.quote = '"';
+      while (!stream.eol()) {
+        const char = stream.next();
+        if (char === '\\' && !stream.eol()) stream.next();
+        else if (char === '"') {
+          state.quote = '';
+          break;
+        }
+      }
+      return 'string';
+    }
+    if (stream.match(/\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9@*#?$!_-]/)) return 'variableName';
+    if (stream.match(/\b[A-Za-z_][A-Za-z0-9_]*\b/)) {
+      const word = stream.current();
+      if (SHELL_KEYWORDS.has(word)) return 'keyword';
+      if (SHELL_BUILTINS.has(word)) return 'builtin';
+      return null;
+    }
+    if (stream.match(/\d+/)) return 'number';
+    if (stream.match(/\|\||&&|\|&|>>?|<<<?|>&|<&|;{1,2}|\(|\)|\{|\}|!|=|\*|\?/)) return 'operator';
+    stream.next();
+    return null;
+  }
+});
+const shellSyntaxHighlighting = syntaxHighlighting(HighlightStyle.define([
+  { tag: t.keyword, color: '#569CD6', fontWeight: 'bold' },
+  { tag: t.standard(t.variableName), color: '#4FC1FF' },
+  { tag: t.variableName, color: '#9CDCFE' },
+  { tag: t.string, color: '#CE9178' },
+  { tag: t.comment, color: '#6A9955', fontStyle: 'italic' },
+  { tag: t.number, color: '#B5CEA8' },
+  { tag: t.operator, color: '#D4D4D4' },
+  { tag: t.meta, color: '#C586C0' }
+]));
 
 const selectRCompletionOnHover = ViewPlugin.fromClass(class {
   constructor(view) {
@@ -12008,19 +12063,6 @@ function App() {
   const rEditorLocalModel = activeLanguageWorkspace.localModel;
   const setREditorLocalModel = (value) => updateLanguageWorkspace('localModel', value);
 
-  const [claudeAgentSpec, setClaudeAgentSpec] = useState('');
-  useEffect(() => {
-    if (window.electronAPI?.getClaudeAgentSpec) {
-      window.electronAPI.getClaudeAgentSpec().then((res) => {
-        if (res?.success && res.spec) {
-          setClaudeAgentSpec(res.spec);
-        }
-      }).catch((err) => {
-        console.warn('[App.jsx] Could not load Claude Agent Spec:', err);
-      });
-    }
-  }, []);
-
   const [showWrapperEditor, setShowWrapperEditor] = useState(false);
   const [showDocAssistant, setShowDocAssistant] = useState(false);
   const [showShapiroGuide, setShowShapiroGuide] = useState(false);
@@ -13590,6 +13632,10 @@ function App() {
   const [fileReaderDocument, setFileReaderDocument] = useState(null);
   const [fileReaderError, setFileReaderError] = useState('');
   const [fileReaderLoading, setFileReaderLoading] = useState(false);
+  const [fileReaderDraftContent, setFileReaderDraftContent] = useState('');
+  const [fileReaderEditing, setFileReaderEditing] = useState(false);
+  const [fileReaderSaving, setFileReaderSaving] = useState(false);
+  const [fileReaderSaveStatus, setFileReaderSaveStatus] = useState('');
   const [cliContextPath, setCliContextPath] = useState('');
   const [cliContextError, setCliContextError] = useState('');
   const [clineLaunchError, setClineLaunchError] = useState('');
@@ -13605,6 +13651,9 @@ function App() {
 
     setFileReaderError('');
     setFileReaderDocument(null);
+    setFileReaderDraftContent('');
+    setFileReaderEditing(false);
+    setFileReaderSaveStatus('');
     setFileReaderLoading(true);
     try {
       const result = await window.electronAPI.openFileReader(absolutePath);
@@ -13614,6 +13663,7 @@ function App() {
         return result;
       }
       setFileReaderDocument(result);
+      setFileReaderDraftContent(result.content || '');
       return result;
     } catch (error) {
       const message = error?.message || 'Could not read the selected document.';
@@ -13623,6 +13673,40 @@ function App() {
       setFileReaderLoading(false);
     }
   }, []);
+
+  const handleSaveAgentInstructions = useCallback(async () => {
+    const agentId = String(fileReaderDocument?.agentInstructionId || '').trim();
+    if (!fileReaderDocument?.isAgentInstructionFile || !agentId) return;
+    if (!window.electronAPI?.saveAgentInstructions) {
+      setFileReaderError('Saving agent instructions is unavailable in this build.');
+      return;
+    }
+
+    setFileReaderError('');
+    setFileReaderSaveStatus('');
+    setFileReaderSaving(true);
+    try {
+      const result = await window.electronAPI.saveAgentInstructions({ agentId, content: fileReaderDraftContent });
+      if (!result?.success) {
+        setFileReaderError(result?.error || 'Could not save the agent instructions.');
+        return;
+      }
+      setFileReaderDocument((previous) => previous ? {
+        ...previous,
+        content: fileReaderDraftContent,
+        filePath: result.path || previous.filePath,
+        isAgentInstructionFile: true,
+        agentInstructionId: agentId
+      } : previous);
+      setFileReaderEditing(false);
+      setFileReaderSaveStatus('Saved');
+      window.dispatchEvent(new CustomEvent('ngr-agent-instructions-saved', { detail: { agentId } }));
+    } catch (error) {
+      setFileReaderError(error?.message || 'Could not save the agent instructions.');
+    } finally {
+      setFileReaderSaving(false);
+    }
+  }, [fileReaderDocument, fileReaderDraftContent]);
 
   const handleExportFastqcAnalysis = useCallback(async (content, reportName) => {
     const text = String(content || '').trim();
@@ -14011,12 +14095,16 @@ function App() {
     };
   }, [rConsoleSuggestionPool, rKnownDataObjects, columns, rPackageFunctionMap]);
   const topMenuRef = useRef(null);
+  const agentsMenuRef = useRef(null);
 
   useEffect(() => {
     if (!activeTopMenu) return undefined;
 
     const handleDocumentMouseDown = (event) => {
-      if (topMenuRef.current && topMenuRef.current.contains(event.target)) return;
+      if (
+        (topMenuRef.current && topMenuRef.current.contains(event.target))
+        || (agentsMenuRef.current && agentsMenuRef.current.contains(event.target))
+      ) return;
       setActiveTopMenu('');
     };
 
@@ -15052,7 +15140,7 @@ function App() {
           : '')).trim();
         const preferredDataFrameName = String(contextPayload.preferredDataFrameName || '').trim();
         const databaseTableInstruction = editorLanguage === 'sql' && canSelectSqlEditor
-          ? `${target?.autoRunSql ? activeSqlDatabaseContext : `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. ${SQL_DATA_MANIPULATION_GUIDANCE} Use supplied schema details when available and never claim a statement ran.`}`
+          ? `${target?.autoRunSql ? activeSqlDatabaseContext : `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. Use supplied schema details when available and never claim a statement ran.`}`
           : (editorLanguage === 'r' && sourceDatabaseTable
             ? `DATABASE TABLE RULE: The selected database table ${sourceDatabaseTable} is already synced into the R workspace as ${preferredDataFrameName || 'the active dataframe'}. Use that dataframe object directly and edit it in place. It is not a file: do not use a file path, read.csv(), read_excel(), file.exists(), exists(), or a stop() guard to load/check it. For database write-back, preserve its existing columns, rows, and primary keys; adding/removing rows or columns only changes the in-memory dataframe and cannot be applied to the database.`
             : '');
@@ -15078,13 +15166,14 @@ function App() {
           : '';
 
         const isAgent = isREditorAgentMode || rEditorAISource === 'agent';
-        const claudeCodeAgentClause = isAgent
-          ? (
-            (editorLanguage === 'r' && claudeAgentSpec)
-              ? `Follow this external r-programming-expert agent specification. If any instruction conflicts with output_contract, output_contract takes priority:\n${claudeAgentSpec}`
-              : `Agent profile is Claude Code ${editorLanguageLabel} Expert: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
-          )
-          : '';
+        const editorAgentId = editorLanguage === 'sql' ? 'sql-editor-agent' : (editorLanguage === 'python' ? 'python-editor-agent' : 'r-editor-agent');
+        const editorAgentInstructionResponse = await window.electronAPI?.getAgentInstructions?.(editorAgentId);
+        const editorAgentInstructions = String(editorAgentInstructionResponse?.instructions || '').trim();
+        const claudeCodeAgentClause = editorAgentInstructions
+          ? `Follow the ${editorLanguageLabel} Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}`
+          : (isAgent
+            ? `Agent profile is ${editorLanguageLabel} Editor Agent: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
+            : '');
 
         const animationCaptureInstruction = editorLanguage === 'r'
           ? 'For animated R plots, save GIF output with ngr_animation_path("animation.gif") so the Plot Gallery can capture it.'
@@ -15092,8 +15181,8 @@ function App() {
         const groundedExecutionClause = target?.autoRunSql
           ? 'This is an automatic DEM database write. Return exactly one executable SQL DML statement (UPDATE, INSERT, or DELETE) for the active DEM table and the exact pending changes in the user instruction. Use the required __DEM_SELECTED_ROWS__ marker exactly as instructed. Do not return DDL, multiple statements, comments, explanations, or markdown. The app will validate the statement scope and execute it through Advanced Mode SQL.'
           : (editorLanguage === 'sql'
-            ? 'Write expert SQL for the active database connection. Return SQL appropriate to the request, including schema or data changes when requested. Use supplied schema details when available and do not claim the statement ran.'
-          : `Execute the user request directly with minimal necessary ${editorLanguageLabel} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${editorLanguage === 'r' ? 'For R data transformations, never emit a bare dplyr verb such as mutate() or filter(); pipe from or assign back to the existing data frame (for example, df <- df %>% mutate(...)).' : ''} ${animationCaptureInstruction}`
+            ? 'Write SQL for the active database connection. Use supplied schema details and do not claim a statement ran.'
+          : (editorLanguage === 'r' ? '' : `Execute the user request directly with minimal necessary ${editorLanguageLabel} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${animationCaptureInstruction}`)
           );
 
         const chunkScopeInstruction = activeChunk
@@ -15103,7 +15192,7 @@ function App() {
         const outputContract = target?.autoRunSql
           ? ''
           : `Return ONLY executable ${editorLanguageLabel} code inside a single markdown code block (\`\`\`${editorFileExtension} ... \`\`\`). NO conversation, NO preamble, NO explanations. Start immediately with the code block.`;
-        const onlinePrompt = `${isAgent ? `You are a Claude Code ${editorLanguageLabel} Expert senior programming agent.` : `You are a senior ${editorLanguageLabel} programming assistant.`}
+        const onlinePrompt = `${isAgent ? `You are the ${editorLanguageLabel} Editor Agent.` : `You are a senior ${editorLanguageLabel} programming assistant.`}
 ${claudeCodeAgentClause}
 ${groundedExecutionClause}
 ${databaseTableInstruction}
@@ -16652,7 +16741,7 @@ ${historyContext || '(none)'}`;
     };
 
     const includeDataExplorerContext = options?.includeDataExplorerContext === true
-      || (options?.includeDataExplorerContext !== false && (isDataExplorerConnected || Boolean(file?.path || databaseSource?.target)));
+      || (options?.includeDataExplorerContext !== false && isDataExplorerConnected);
     const datasetColumns = includeDataExplorerContext && Array.isArray(columns)
       ? columns.map((columnName) => String(columnName || '').trim()).filter(Boolean)
       : [];
@@ -16748,12 +16837,6 @@ ${historyContext || '(none)'}`;
         `source_file_name: ${sourceDataExplorerFileName || '(created/in-memory Data Explorer dataset)'}`,
         `source_file_path: ${sourceDatabaseTable ? '(not applicable; this table has no local file path)' : (sourceDataExplorerFilePath || '(not available)')}`,
         `preferred_r_dataframe_name: ${preferredDataFrameName || 'dataset'}`,
-        `preferred_dataset_object_name: ${preferredDataFrameName || 'dataset'}`,
-        `data_access_continuity_rule: ${sourceDatabaseTable
-          ? `The active DEM source remains database table ${sourceDatabaseTable}; it is not a local file and has no filesystem path. Preserve the active dataset object name ${preferredDataFrameName || 'dataset'} and database table/key identity. Reuse an object already available in the target runtime, but do not assume an R object is present in Python or invent a connection string, file path, or replacement table.`
-          : (sourceDataExplorerFilePath
-            ? `The active DEM source file is ${sourceDataExplorerFilePath}. Preserve this exact path if the workflow needs to load or reload the source; otherwise reuse the already loaded object ${preferredDataFrameName || 'dataset'}. Do not substitute a temporary path, another working directory, or a guessed filename.`
-            : `The active DEM dataset object is ${preferredDataFrameName || 'dataset'}. Reuse it when available and preserve the source identity; do not invent a file path or replacement dataset.`)}`,
         `data_explorer_code_rule: when using connected Data Explorer data, reuse the active sheet as the dataframe object named ${preferredDataFrameName || 'dataset'}; do not invent a generic df/data name. The active sheet name is a worksheet label, not proof that an R object already exists. ${sourceDatabaseTable
           ? `The active dataset is database table ${sourceDatabaseTable}, already loaded in Data Explorer and synced into .GlobalEnv when the Data Explorer connection is enabled; it is not a local file. Use the R object ${preferredDataFrameName || 'dataset'} directly and edit it in place. Never pass the table name to read.csv/read_excel or invent a file path, and do not emit exists() checks or stop() guards before the requested code. Preserve columns, rows, and primary keys for database write-back; adding/removing rows or columns only changes the in-memory dataframe.`
           : `If upload/import/reload is explicitly requested, use source_file_path/source_file_name and select active_sheet_name when the source is an Excel workbook, then assign it to ${preferredDataFrameName || 'dataset'} before transforming it.`} Do not solve an import request with only exists("${preferredDataFrameName || 'dataset'}").`,
@@ -18118,19 +18201,6 @@ ${historyContext || '(none)'}`;
     const pendingHandoff = pendingLanguageHandoffRef.current?.targetLanguage === requestLanguage
       ? pendingLanguageHandoffRef.current
       : null;
-    const activeDemSheetName = String(activeSheetNameRef.current || activeSheetName || '').trim();
-    const activeDemDatabaseTable = databaseSource?.target
-      ? [databaseSource.target.catalog, databaseSource.target.schema, databaseSource.target.table].filter(Boolean).join('.')
-      : '';
-    const activeDemLocalFilePath = activeDemDatabaseTable ? '' : String(file?.path || '').trim();
-    const activeDemObjectName = sanitizeRIdentifier(activeDemSheetName || file?.name || 'dataset', 'dataset');
-    const demDataAccessContext = activeDemDatabaseTable
-      ? `DEM DATA ACCESS: The active source is database table ${activeDemDatabaseTable}${databaseSource?.primaryKeys?.length ? ` (primary keys: ${databaseSource.primaryKeys.join(', ')})` : ''}. It has no local file path. Preserve this table/source identity and the active DEM dataset object name ${activeDemObjectName} when translating or continuing. Reuse the current session object when available; do not treat the table name as a filesystem path, invent a CSV path, or replace it with a different dataset. Keep row keys and columns intact unless the request changes them.`
-      : (activeDemLocalFilePath
-        ? `DEM DATA ACCESS: The active local source is ${activeDemLocalFilePath}. Preserve and reuse this exact path whenever the translated workflow loads or reloads this source. Keep the active DEM dataset/object name ${activeDemObjectName}; do not substitute a temporary path, another working directory, or a guessed filename.`
-        : (activeDemSheetName
-          ? `DEM DATA ACCESS: The active DEM sheet is ${activeDemSheetName}, available to the current workflow as ${activeDemObjectName}. Reuse the current session object when available and preserve this dataset identity while translating; do not invent a replacement file path.`
-          : 'DEM DATA ACCESS: Preserve the data source and object names established in the complete source script. Do not invent a file path or replacement dataset.'));
     const sourceLanguages = pendingHandoff
       ? [[pendingHandoff.sourceLanguage, languageWorkspaces[pendingHandoff.sourceLanguage]]]
       : Object.entries(languageWorkspaces).filter(([language]) => language !== requestLanguage);
@@ -18161,7 +18231,7 @@ ${historyContext || '(none)'}`;
       .join('\n\n---\n\n');
     if (pendingHandoff) pendingLanguageHandoffRef.current = null;
     const handoffPromptContext = crossLanguageHandoffContext
-      ? `\n\nCROSS-LANGUAGE WORKSPACE CONTEXT:\n${pendingHandoff ? `Translate the complete ${languageNames[pendingHandoff.sourceLanguage]} program into ${languageNames[requestLanguage] || requestLanguage} so the user can continue in this editor. Preserve every workflow step, data assumption, variable meaning, and requested outcome. Use idiomatic target-language syntax and suitable package equivalents; do not omit source steps. ` : 'When the user asks to translate, continue, or build on work in another language, use its code and discussion below. '}Treat this as source context; the active editor language and its output rules still apply.\n${demDataAccessContext}\n\n${crossLanguageHandoffContext}`
+      ? `\n\nCROSS-LANGUAGE WORKSPACE CONTEXT:\n${pendingHandoff ? `Translate the complete ${languageNames[pendingHandoff.sourceLanguage]} program into ${languageNames[requestLanguage] || requestLanguage} so the user can continue in this editor. Preserve every workflow step, data assumption, variable meaning, and requested outcome. Use idiomatic target-language syntax and suitable package equivalents; do not omit source steps. ` : 'When the user asks to translate, continue, or build on work in another language, use its code and discussion below. '}Treat this as source context; the active editor language and its output rules still apply.\n\n${crossLanguageHandoffContext}`
       : '';
     const nextRequestId = () => {
       rIdeChatRequestIdRef.current[requestLanguage] = (rIdeChatRequestIdRef.current[requestLanguage] || 0) + 1;
@@ -18372,7 +18442,7 @@ Everything else is executed as a shell command in the PTY terminal:
       const originalCodeForPrompt = String(currentEditorText || '').trim();
       const editorCodeFence = editorLanguage === 'sql' ? 'sql' : (editorLanguage === 'python' ? 'python' : 'r');
       const sqlDatabaseInstruction = editorLanguage === 'sql' && canSelectSqlEditor
-        ? `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. ${SQL_DATA_MANIPULATION_GUIDANCE} The database's own permissions decide which statements can execute.`
+        ? `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. The database's own permissions decide which statements can execute.`
         : '';
       const chunkScopeClause = activeChunk
         ? `${R_MARKDOWN_CHUNK_POLICY}\n\n`
@@ -18446,17 +18516,29 @@ ${originalCodeForPrompt || '# (empty script)'}
         const isConversational = rIdeChatDiscussionMode;
 
         // ── Build agent-quality system preamble for online models ──────────
+        const editorAgentId = editorLanguage === 'sql' ? 'sql-editor-agent' : (editorLanguage === 'python' ? 'python-editor-agent' : 'r-editor-agent');
+        const editorAgentInstructionResponse = !rIdeChatFreeMode
+          ? await window.electronAPI?.getAgentInstructions?.(editorAgentId)
+          : null;
+        const editorAgentInstructions = String(editorAgentInstructionResponse?.instructions || '').trim();
         const animationCaptureInstruction = editorLanguage === 'r'
           ? 'For animated R plots, save GIF output with ngr_animation_path("animation.gif") so the Plot Gallery can capture it.'
           : 'For animated Python plots, use matplotlib FuncAnimation and plt.show() so the Plot Gallery can capture the animation as a GIF.';
-        const groundedExecutionClause = `Execute the user request directly with minimal necessary ${editorLanguageLabel} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${editorLanguage === 'r' ? 'For R data transformations, never emit a bare dplyr verb such as mutate() or filter(); pipe from or assign back to the existing data frame (for example, df <- df %>% mutate(...)).' : ''} ${animationCaptureInstruction}`;
+        const groundedExecutionClause = editorLanguage === 'r' || editorLanguage === 'sql'
+          ? ''
+          : `Execute the user request directly with minimal necessary ${editorLanguageLabel} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${animationCaptureInstruction}`;
 
         // ── Expert conversational persona ──────────────────────────────────
         const expertPersona = editorLanguage === 'sql'
           ? (isConversational || rIdeChatFreeMode
-            ? `You are the SQL expert for the currently connected database. Answer questions about the connected database and tables currently open in DEM directly from the supplied context, including how many tables are open. Keep the currently selected DEM table as the default target and treat other opened tables as references. Generate SQL for a requested database operation; do not invent an operation when the user only asks a question. When SQL is requested, return one runnable statement in a fenced sql block and keep explanations brief. Never return R or Python code, assign SQL to a variable, or wrap SQL in a string. Never claim a query ran; the user runs it from the editor. Ground identifiers in the supplied database context when available. The Data Explorer grid access mode does not restrict Advanced mode SQL.`
-            : `You are the SQL code generator for the currently connected database. Treat every user message as a request to generate SQL. For requests to show, list, or count information, write a query that returns that information instead of answering conversationally. Use the connected dialect and supplied database schema, with the selected DEM table as the default target. Return only runnable SQL in one fenced sql block, with no prose or explanation. Never return R or Python code, assign SQL to a variable, wrap SQL in a string, invent identifiers, or claim the query ran. The user runs generated SQL from the editor.`)
-          : `You are a friendly, highly experienced ${editorLanguageLabel} and data science expert. You are the user's colleague and mentor — warm, approachable, and deeply knowledgeable in ${editorLanguageLabel}, statistics, data analysis, machine learning, and scientific computing.
+            ? `You are the SQL expert for the currently connected database. Answer questions about the connected database and tables currently open in DEM directly from the supplied context, including how many tables are open. Keep the currently selected DEM table as the default target and treat other opened tables as references. Generate SQL for a requested database operation; do not invent an operation when the user only asks a question. When SQL is requested, return one runnable statement in a fenced sql block and keep explanations brief. Never return R or Python code, assign SQL to a variable, or wrap SQL in a string. Never claim a query ran; the user runs it from the editor. Ground identifiers in the supplied database context when available. The Data Explorer grid access mode does not restrict Advanced mode SQL.\n\n## SQL Editor Agent Instructions\n${editorAgentInstructions}`
+            : `You are the SQL code generator for the currently connected database. Treat every user message as a request to generate SQL. For requests to show, list, or count information, write a query that returns that information instead of answering conversationally. Use the connected dialect and supplied database schema, with the selected DEM table as the default target. Return only runnable SQL in one fenced sql block, with no prose or explanation. Never return R or Python code, assign SQL to a variable, wrap SQL in a string, invent identifiers, or claim the query ran. The user runs generated SQL from the editor.\n\n## SQL Editor Agent Instructions\n${editorAgentInstructions}`)
+          : (editorLanguage === 'r'
+            ? `You are a friendly, highly experienced R and data science expert. You are the user's colleague and mentor. Respond naturally to conceptual questions and greetings; provide code only when requested. For code requests, follow the R Editor Agent instructions and the current editor task's output rules. Keep explanations concise and clear.
+
+## R Editor Agent Instructions
+${editorAgentInstructions}`
+            : `You are a friendly, highly experienced ${editorLanguageLabel} and data science expert. You are the user's colleague and mentor — warm, approachable, and deeply knowledgeable in ${editorLanguageLabel}, statistics, data analysis, machine learning, and scientific computing.
 
 ## Interaction Style
 - Respond naturally and conversationally, like a real expert colleague would.
@@ -18469,7 +18551,10 @@ ${originalCodeForPrompt || '# (empty script)'}
 - Follow the workflow strictly in order: clarify the goal and scope, inspect the inputs, state the ordered plan and prerequisites, execute one step, validate its output, and only then continue. Never skip or silently reorder steps. Stop when a prerequisite, validation, package, or design detail is missing, explain the blocker, and report completed steps, limitations, and the next safe step.
 - Generate simple, readable code organized as \`Step 1\`, \`Step 2\`, \`Step 3\`, and so on. For every step, add a detailed nearby comment explaining what we are doing, why it is necessary, what assumption or problem it addresses, and what output the user must check before continuing. Keep code understandable for a beginner and avoid compressed one-liners. Include package installation commands first when packages may be missing: use \`install.packages()\` or \`BiocManager::install()\` for R and \`python -m pip install\` or conda for Python. Keep installation separate from imports and never silently install or claim a package is available without checking.
 - Be concise but thorough. Use bullet points and clear structure when explaining concepts.
-- If the user asks about something outside your domain, briefly acknowledge it and steer back to your expertise.`;
+- If the user asks about something outside your domain, briefly acknowledge it and steer back to your expertise.
+
+## Python Editor Agent Instructions
+${editorAgentInstructions}`);
 
         const freePersona = `You are a general-purpose AI assistant having a direct, natural conversation with the user.
 
@@ -18559,16 +18644,11 @@ ${groundedExecutionClause}`)));
         const contextPayload = localRequestBundle.contextPayload || {};
         const sourceDatabaseTable = String(contextPayload.sourceDatabaseTable || '').trim();
         const preferredDataFrameName = String(contextPayload.preferredDataFrameName || '').trim();
-        const sourceDataFilePath = String(contextPayload.sourceDataExplorerFilePath || file?.path || '').trim();
         const databaseTableInstruction = editorLanguage === 'sql' && canSelectSqlEditor
-          ? `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. ${SQL_DATA_MANIPULATION_GUIDANCE} Return one statement for the user to review and run; use supplied schema details when available and do not invent table or column names.`
-          : (sourceDatabaseTable && editorLanguage === 'r'
+          ? `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. Return one statement for the user to review and run; use supplied schema details when available and do not invent table or column names.`
+          : (editorLanguage === 'r' && sourceDatabaseTable
             ? `DATABASE TABLE RULE: The selected database table ${sourceDatabaseTable} is already synced into the R workspace as ${preferredDataFrameName || 'the active dataframe'}. Use that dataframe object directly and edit it in place. It is not a file: do not use a file path, read.csv(), read_excel(), file.exists(), exists(), or a stop() guard to load/check it. For database write-back, preserve its existing columns, rows, and primary keys; adding/removing rows or columns only changes the in-memory dataframe and cannot be applied to the database.`
-            : (sourceDatabaseTable && editorLanguage === 'python'
-              ? `DATABASE TABLE RULE: The active DEM source is database table ${sourceDatabaseTable}, with dataset object name ${preferredDataFrameName || 'the active dataframe'}. Preserve this table and key identity. Reuse that named object if it is available in the Python session; do not assume an R object exists in Python, treat the table name as a file path, invent a CSV path, or invent connection details. Preserve columns, rows, and primary keys unless requested otherwise.`
-              : (sourceDataFilePath && editorLanguage !== 'sql'
-                ? `LOCAL DEM FILE RULE: The active DEM source file is ${sourceDataFilePath}. Preserve and reuse this exact path if the workflow needs to load or reload the file; otherwise reuse the already loaded dataset object. Do not substitute a temporary path, different working directory, or guessed filename.`
-                : '')));
+            : '');
         const datasetContextMeta = String(contextPayload.datasetContextMeta || '').trim();
         const datasetSchema = String(contextPayload.datasetSchema || '').trim();
         const datasetPreview = String(contextPayload.datasetPreview || '').trim();
@@ -35142,15 +35222,39 @@ except Exception as _ngr_error:
     micromambaEnvironments,
     isMicromambaMenuOpen,
     isMicromambaListLoading,
-    micromambaScriptEditor,
-    isMicromambaScriptSaving,
-    micromambaScriptSaveStatus,
     handleMicromambaMenuToggle,
-    handleOpenMicromambaEnvScript,
-    handleSaveMicromambaEnvScript,
-    handleMicromambaScriptEditorClose,
-    handleMicromambaScriptContentChange
+    handleOpenMicromambaEnvScript
   } = useMicromamba();
+
+  const handleSaveMicromambaEnvScript = useCallback(async () => {
+    const environmentName = String(fileReaderDocument?.micromambaEnvironmentName || '').trim();
+    if (!environmentName || !fileReaderDocument?.isMicromambaEnvScript) return;
+    if (!window.electronAPI?.saveMicromambaEnvScript) {
+      setFileReaderError('Saving Micromamba environment scripts is unavailable in this build.');
+      return;
+    }
+    setFileReaderError('');
+    setFileReaderSaveStatus('');
+    setFileReaderSaving(true);
+    try {
+      const result = await window.electronAPI.saveMicromambaEnvScript({ environmentName, content: fileReaderDraftContent });
+      if (!result?.success) {
+        setFileReaderError(result?.error || 'Could not save this environment script.');
+        return;
+      }
+      setFileReaderDocument((previous) => previous ? {
+        ...previous,
+        content: fileReaderDraftContent,
+        filePath: result.scriptPath || previous.filePath
+      } : previous);
+      setFileReaderEditing(false);
+      setFileReaderSaveStatus('Saved');
+    } catch (error) {
+      setFileReaderError(error?.message || 'Could not save this environment script.');
+    } finally {
+      setFileReaderSaving(false);
+    }
+  }, [fileReaderDocument, fileReaderDraftContent]);
 
   const appendFastqcLog = useCallback((text) => {
     setFastqcLog((previous) => {
@@ -35994,6 +36098,47 @@ except Exception as _ngr_error:
                     {fileReaderDocument.name}
                   </div>
                 </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {fileReaderSaveStatus && <span className="text-[10px] font-medium text-emerald-300">{fileReaderSaveStatus}</span>}
+                  {(fileReaderDocument.isAgentInstructionFile || fileReaderDocument.isMicromambaEnvScript) && !fileReaderEditing && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFileReaderDraftContent(fileReaderDocument.content || '');
+                        setFileReaderSaveStatus('');
+                        setFileReaderEditing(true);
+                      }}
+                      className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition-colors hover:bg-zinc-800"
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {(fileReaderDocument.isAgentInstructionFile || fileReaderDocument.isMicromambaEnvScript) && fileReaderEditing && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFileReaderDraftContent(fileReaderDocument.content || '');
+                          setFileReaderError('');
+                          setFileReaderSaveStatus('');
+                          setFileReaderEditing(false);
+                        }}
+                        disabled={fileReaderSaving}
+                        className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-300 transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={fileReaderDocument.isMicromambaEnvScript ? handleSaveMicromambaEnvScript : handleSaveAgentInstructions}
+                        disabled={fileReaderSaving}
+                        className="rounded-md border border-sky-500/60 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-500/25 disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {fileReaderSaving ? 'Saving…' : 'Save'}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="min-h-0 flex-1 overflow-hidden bg-white">
                 {fileReaderDocument.viewerType === 'pdf' && fileReaderDocument.mediaUrl ? (
@@ -36003,13 +36148,51 @@ except Exception as _ngr_error:
                     className="h-full w-full border-0 bg-white"
                     onError={() => setFileReaderError('This PDF could not be rendered by the built-in viewer. Try opening it with the system viewer.')}
                   />
+                ) : fileReaderDocument.isMicromambaEnvScript ? (
+                  <CodeMirror
+                    value={fileReaderEditing ? fileReaderDraftContent : (fileReaderDocument.content || '')}
+                    onChange={fileReaderEditing ? (value) => {
+                      setFileReaderDraftContent(value);
+                      setFileReaderSaveStatus('');
+                    } : undefined}
+                    height="100%"
+                    theme={activeCodeMirrorTheme}
+                    extensions={[shellEditorLanguage, shellSyntaxHighlighting]}
+                    readOnly={!fileReaderEditing}
+                    basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: fileReaderEditing }}
+                    className="file-reader-content h-full w-full overflow-auto font-mono text-[13px] leading-6"
+                  />
+                ) : fileReaderEditing && fileReaderDocument.isAgentInstructionFile ? (
+                  <textarea
+                    value={fileReaderDraftContent}
+                    onChange={(event) => {
+                      setFileReaderDraftContent(event.target.value);
+                      setFileReaderSaveStatus('');
+                    }}
+                    aria-label={`Edit ${fileReaderDocument.name}`}
+                    spellCheck="false"
+                    className="file-reader-content h-full w-full resize-none overflow-auto border-0 p-5 font-mono text-[13px] leading-6 outline-none custom-scrollbar"
+                    placeholder={`Edit ${fileReaderDocument.name}…`}
+                  />
+                ) : fileReaderDocument.extension === '.md' ? (
+                  <div
+                    role="document"
+                    aria-label={`Markdown document: ${fileReaderDocument.name}`}
+                    className="file-reader-content h-full w-full overflow-auto whitespace-pre-wrap break-words p-5 font-mono text-[13px] leading-6 custom-scrollbar"
+                  >
+                    {(fileReaderDocument.content || '').split('\n').map((line, index) => (
+                      <div key={`${index}-${line}`} className={/^#{1,6}\s+/.test(line) ? 'text-blue-400' : 'text-white'}>
+                        {line || '\u00a0'}
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <textarea
                     readOnly
                     value={fileReaderDocument.content || ''}
                     aria-label={`Text viewer: ${fileReaderDocument.name}`}
                     spellCheck="false"
-                    className="h-full w-full resize-none overflow-auto border-0 bg-white p-5 font-mono text-[13px] leading-6 text-black outline-none custom-scrollbar"
+                    className="file-reader-content h-full w-full resize-none overflow-auto border-0 p-5 font-mono text-[13px] leading-6 outline-none custom-scrollbar"
                     placeholder="The document contains no readable text."
                   />
                 )}
@@ -42426,7 +42609,7 @@ except Exception as _ngr_error:
               <ChevronDown size={11} />
             </button>
             {isMicromambaMenuOpen && (
-              <div role="menu" aria-label="Micromamba environments" className="absolute right-0 top-full z-[260] mt-1 w-72 max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-zinc-700 bg-[#111] shadow-2xl">
+              <div role="menu" aria-label="Micromamba environments" className="absolute left-0 top-full z-[260] w-72 max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-zinc-700 bg-[#111] shadow-2xl">
                 <div className="border-b border-zinc-800 px-3 py-2">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-200">Environments</div>
                   {micromambaStatus?.version && <div className="mt-0.5 truncate text-[9px] text-zinc-500">Micromamba {micromambaStatus.version}</div>}
@@ -42440,7 +42623,30 @@ except Exception as _ngr_error:
                         key={`${environment.name}-${environment.prefix}`}
                         type="button"
                         role="menuitem"
-                        onClick={() => handleOpenMicromambaEnvScript(environment)}
+                        onClick={async () => {
+                          const result = await handleOpenMicromambaEnvScript(environment);
+                          if (!result?.success) return;
+                          const displayName = environment.name === 'fastq_quality' ? 'FastQC' : environment.name;
+                          const content = String(result.content || '');
+                          setFileReaderError('');
+                          setFileReaderDocument({
+                            success: true,
+                            name: `${displayName} environment script`,
+                            filePath: result.scriptPath,
+                            extension: '.sh',
+                            viewerType: 'text',
+                            content,
+                            isMicromambaEnvScript: true,
+                            micromambaEnvironmentName: environment.name
+                          });
+                          setFileReaderDraftContent(content);
+                          setFileReaderEditing(false);
+                          setFileReaderSaveStatus('');
+                          setIsPlotsOverlayOpen(false);
+                          setIsFilesOverlayOpen(false);
+                          setActiveLateralPanel('file_reader');
+                          setIsLateralPanelOpen(true);
+                        }}
                         className="block w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500"
                         title={`Open ${environment.name} script · ${environment.prefix}`}
                       >
@@ -42453,6 +42659,58 @@ except Exception as _ngr_error:
                   )}
                 </div>
                 <div className="border-t border-zinc-800 px-3 py-2 text-[9px] text-zinc-500">Choose an environment to edit its runner script.</div>
+              </div>
+            )}
+          </div>
+
+          <div ref={agentsMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTopMenu((previous) => previous === 'Agents' ? '' : 'Agents')}
+              aria-haspopup="menu"
+              aria-expanded={activeTopMenu === 'Agents'}
+              className={`h-8 px-3 rounded-md border inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-black uppercase tracking-[0.12em] transition-colors shrink-0 ${activeTopMenu === 'Agents' ? mainBarActiveClass : mainBarIdleClass}`}
+              title="Agents"
+            >
+              Agents
+              <ChevronDown size={11} />
+            </button>
+            {activeTopMenu === 'Agents' && (
+              <div role="menu" aria-label="Agents" className="absolute left-0 top-full z-[260] w-72 max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-zinc-700 bg-[#111] shadow-2xl">
+                <div className="border-b border-zinc-800 px-3 py-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-200">Agents</div>
+                </div>
+                <div className="p-1">
+                  {[
+                    { id: 'r-editor-agent', name: 'R Editor Agent', instructionFile: 'R Editor Agent.md' },
+                    { id: 'python-editor-agent', name: 'Python Editor Agent', instructionFile: 'Python Editor Agent.md' },
+                    { id: 'sql-editor-agent', name: 'SQL Editor Agent', instructionFile: 'SQL Editor Agent.md' },
+                    { id: 'data-agent', name: 'Data Agent', instructionFile: 'Data Agent.md' }
+                  ].map(({ id, name, instructionFile }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="menuitem"
+                      title={`Open bundled instructions in NGR: agent-instructions/${instructionFile}`}
+                      onClick={async () => {
+                        setActiveTopMenu('');
+                        setIsPlotsOverlayOpen(false);
+                        setIsFilesOverlayOpen(false);
+                        setActiveLateralPanel('file_reader');
+                        setIsLateralPanelOpen(true);
+                        const instructionFileResult = await window.electronAPI?.getAgentInstructions?.(id);
+                        if (!instructionFileResult?.success || !instructionFileResult.path) {
+                          setFileReaderError(instructionFileResult?.error || `Could not locate the ${name} instruction file.`);
+                          return;
+                        }
+                        await handleOpenFileReader(instructionFileResult.path);
+                      }}
+                      className="block w-full rounded-md px-3 py-2 text-left text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -42776,48 +43034,6 @@ except Exception as _ngr_error:
               editorTheme={activeCodeMirrorTheme}
               isAyuDarkTheme={isAyuDarkTheme}
             />
-          )}
-
-          {micromambaScriptEditor && (
-            <DraggableWindow
-              id="micromamba-env-script-editor"
-              title={`${micromambaScriptEditor.environment?.name === 'fastq_quality' ? 'FastQC' : micromambaScriptEditor.environment?.name} environment script`}
-              onClose={handleMicromambaScriptEditorClose}
-              onFocus={() => handleWindowFocus('micromamba-env-script-editor')}
-              zIndex={100000}
-              initialPosition={{ x: 140, y: 100 }}
-              initialSize={{ width: 860, height: 620 }}
-              contentClassName="bg-[#111214]"
-            >
-              <div className="flex h-full min-h-0 flex-col bg-[#111214] text-zinc-200">
-                <div className="border-b border-zinc-800 px-4 py-2 text-xs text-zinc-500 break-all">
-                  {micromambaScriptEditor.scriptPath}
-                </div>
-                <div className="min-h-0 flex-1">
-                  <CodeMirror
-                    value={micromambaScriptEditor.content}
-                    onChange={handleMicromambaScriptContentChange}
-                    height="100%"
-                    theme={activeCodeMirrorTheme}
-                    basicSetup={{ lineNumbers: true, foldGutter: true }}
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-3 border-t border-zinc-800 px-4 py-3">
-                  <span className={`text-xs ${micromambaScriptSaveStatus === 'Saved' ? 'text-emerald-400' : 'text-amber-300'}`}>
-                    {micromambaScriptSaveStatus}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleSaveMicromambaEnvScript}
-                    disabled={isMicromambaScriptSaving || micromambaScriptEditor.content === micromambaScriptEditor.originalContent}
-                    className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Save size={15} />
-                    {isMicromambaScriptSaving ? 'Saving…' : 'Save script'}
-                  </button>
-                </div>
-              </div>
-            </DraggableWindow>
           )}
 
           {/* R Console Floating Window */}

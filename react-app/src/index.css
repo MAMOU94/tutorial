@@ -3988,6 +3988,14 @@
   background: rgba(0, 0, 0, 0.8) !important;
 }
 
+.lateral-option-panel-theme.file-reader-panel-theme .file-reader-content {
+  background: #242424 !important;
+  background-color: #242424 !important;
+  background-image: none !important;
+  color: #f4f4f5 !important;
+  box-shadow: none !important;
+}
+
 .plot-gallery-root {
   background:
     radial-gradient(130% 86% at 92% 4%, rgba(56, 189, 248, 0.06), transparent 58%),

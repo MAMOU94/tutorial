@@ -146,7 +146,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('local-ai-response-chunk', listener);
     return () => ipcRenderer.removeListener('local-ai-response-chunk', listener);
   },
-  getClaudeAgentSpec: () => ipcRenderer.invoke('get-claude-agent-spec'),
+  getAgentInstructions: (agentId) => ipcRenderer.invoke('get-agent-instructions', agentId),
+  saveAgentInstructions: (payload) => ipcRenderer.invoke('save-agent-instructions', payload),
   claudeCodeChatRequest: (payload) => ipcRenderer.invoke('claude-code-chat-request', payload),
   claudeCodeCancelRequest: (requestKey) => ipcRenderer.invoke('claude-code-cancel-request', requestKey),
   onClaudeResponseChunk: (callback) => {

@@ -552,12 +552,26 @@ const R_FENCED_BLOCK_REGEX = /```(?:r|R)?\s*([\s\S]*?)```/;
 const DATAFRAME_CREATION_INTENT_REGEX = /\b(?:create|generate|build|make)\b[\s\S]{0,120}\b(?:data\s*frame|dataset|table)\b|\b(?:data\s*frame|dataset|table)\b[\s\S]{0,120}\b(?:create|generate|build|make)\b/i;
 const EMPTY_VECTOR_CONSTRUCTOR_REGEX = /=\s*(?:character|numeric|integer|logical|double|complex|vector|list)\s*\(\s*\)/gi;
 const POPULATED_COLUMN_PATTERN_REGEX = /=\s*(?:c\s*\(\s*[^)\s][\s\S]*?\)|seq(?:_along|_len)?\s*\(|sample\s*\(|rep\s*\()/i;
-const CLAUDE_AGENT_SPEC_PATH = path.join(os.homedir(), '.claude', 'agents', 'r-programming-expert.md');
-const CLAUDE_AGENT_SPEC_MAX_CHARS = 14000;
-const CLAUDE_AGENT_MEMORY_SECTION_REGEX = /\n#\s*Persistent Agent Memory\b[\s\S]*$/i;
-let cachedClaudeRAgentSpec = '';
-let cachedClaudeRAgentSpecMtimeMs = 0;
-let warnedClaudeRAgentSpecMissing = false;
+const AGENT_INSTRUCTION_FILES = {
+  'r-editor-agent': 'R Editor Agent.md',
+  'python-editor-agent': 'Python Editor Agent.md',
+  'sql-editor-agent': 'SQL Editor Agent.md',
+  'data-agent': 'Data Agent.md'
+};
+const AGENT_INSTRUCTIONS_MAX_CHARS = 40000;
+const warnedAgentInstructions = new Set();
+
+const getAgentInstructionBundledPath = (agentId) => path.join(__dirname, 'agent-instructions', AGENT_INSTRUCTION_FILES[agentId]);
+const getAgentInstructionUserPath = (agentId) => path.join(app.getPath('userData'), 'agent-instructions', AGENT_INSTRUCTION_FILES[agentId]);
+const getAgentInstructionPath = (agentId) => {
+  const userPath = getAgentInstructionUserPath(agentId);
+  return fs.existsSync(userPath) ? userPath : getAgentInstructionBundledPath(agentId);
+};
+const getAgentIdForInstructionPath = (filePath) => Object.keys(AGENT_INSTRUCTION_FILES).find((agentId) => {
+  const resolvedPath = path.resolve(filePath);
+  return resolvedPath === path.resolve(getAgentInstructionBundledPath(agentId))
+    || resolvedPath === path.resolve(getAgentInstructionUserPath(agentId));
+}) || '';
 
 const stripMarkdownFrontmatter = (rawText) => {
   const normalized = String(rawText || '').replace(/\r\n/g, '\n');
@@ -567,31 +581,22 @@ const stripMarkdownFrontmatter = (rawText) => {
   return normalized.slice(closingFenceIndex + 5).trim();
 };
 
-const getClaudeRAgentSpecification = () => {
+const getAgentInstructions = (agentId) => {
+  if (!Object.hasOwn(AGENT_INSTRUCTION_FILES, agentId)) return '';
+  const instructionsPath = getAgentInstructionPath(agentId);
   try {
-    const stats = fs.statSync(CLAUDE_AGENT_SPEC_PATH);
-    const currentMtimeMs = Number(stats?.mtimeMs || 0);
-    if (cachedClaudeRAgentSpec && currentMtimeMs > 0 && currentMtimeMs === cachedClaudeRAgentSpecMtimeMs) {
-      return cachedClaudeRAgentSpec;
+    let instructions = stripMarkdownFrontmatter(fs.readFileSync(instructionsPath, 'utf8')).trim();
+
+    if (instructions.length > AGENT_INSTRUCTIONS_MAX_CHARS) {
+      instructions = `${instructions.slice(0, AGENT_INSTRUCTIONS_MAX_CHARS).trim()}\n\n[Truncated for prompt size.]`;
     }
 
-    const rawSpec = fs.readFileSync(CLAUDE_AGENT_SPEC_PATH, 'utf8');
-    let specBody = stripMarkdownFrontmatter(rawSpec)
-      .replace(CLAUDE_AGENT_MEMORY_SECTION_REGEX, '')
-      .trim();
-
-    if (specBody.length > CLAUDE_AGENT_SPEC_MAX_CHARS) {
-      specBody = `${specBody.slice(0, CLAUDE_AGENT_SPEC_MAX_CHARS).trim()}\n\n[Truncated for prompt size.]`;
-    }
-
-    cachedClaudeRAgentSpec = specBody;
-    cachedClaudeRAgentSpecMtimeMs = currentMtimeMs;
-    warnedClaudeRAgentSpecMissing = false;
-    return cachedClaudeRAgentSpec;
+    warnedAgentInstructions.delete(agentId);
+    return instructions;
   } catch (error) {
-    if (!warnedClaudeRAgentSpecMissing) {
-      console.warn(`[AgentSpec] Could not load ${CLAUDE_AGENT_SPEC_PATH}: ${error?.message || error}`);
-      warnedClaudeRAgentSpecMissing = true;
+    if (!warnedAgentInstructions.has(agentId)) {
+      console.warn(`[AgentInstructions] Could not load ${instructionsPath}: ${error?.message || error}`);
+      warnedAgentInstructions.add(agentId);
     }
     return '';
   }
@@ -4496,7 +4501,9 @@ app.whenReady().then(async () => {
 
       filePath = path.resolve(filePath);
       const workspacePath = path.resolve(getWorkspaceRoot());
-      if (filePath !== workspacePath && !filePath.startsWith(`${workspacePath}${path.sep}`)) {
+      const agentInstructionId = getAgentIdForInstructionPath(filePath);
+      const isAgentInstructionFile = Boolean(agentInstructionId);
+      if (!isAgentInstructionFile && filePath !== workspacePath && !filePath.startsWith(`${workspacePath}${path.sep}`)) {
         return { success: false, error: 'File Reader can only open documents inside the workspace.' };
       }
 
@@ -4586,6 +4593,8 @@ app.whenReady().then(async () => {
         name: path.basename(filePath),
         extension,
         content,
+        isAgentInstructionFile,
+        agentInstructionId,
         extractionMethod,
         mediaData,
         mediaUrl,
@@ -7477,12 +7486,36 @@ if (isTRUE(res$ok)) {
     }
   });
 
-  ipcMain.handle('get-claude-agent-spec', async () => {
+  ipcMain.handle('get-agent-instructions', async (event, rawAgentId = '') => {
     try {
-      const spec = getClaudeRAgentSpecification();
-      return { success: true, spec: spec || '' };
+      const agentId = String(rawAgentId || '').trim().toLowerCase();
+      if (!Object.hasOwn(AGENT_INSTRUCTION_FILES, agentId)) throw new Error('Unknown agent instruction set.');
+      const instructions = getAgentInstructions(agentId);
+      return { success: true, agentId, instructions, path: getAgentInstructionPath(agentId) };
     } catch (error) {
-      return { success: false, spec: '', error: error?.message };
+      return { success: false, instructions: '', error: error?.message };
+    }
+  });
+
+  ipcMain.handle('save-agent-instructions', async (event, payload = {}) => {
+    try {
+      const agentId = String(payload?.agentId || '').trim().toLowerCase();
+      if (!Object.hasOwn(AGENT_INSTRUCTION_FILES, agentId)) throw new Error('Unknown agent instruction set.');
+      const rawContent = payload?.content;
+      if (typeof rawContent !== 'string') throw new Error('Instruction content must be text.');
+      if (rawContent.length > AGENT_INSTRUCTIONS_MAX_CHARS) {
+        throw new Error(`Instructions must be ${AGENT_INSTRUCTIONS_MAX_CHARS.toLocaleString()} characters or fewer.`);
+      }
+
+      const targetPath = app.isPackaged
+        ? getAgentInstructionUserPath(agentId)
+        : getAgentInstructionPath(agentId);
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+      fs.writeFileSync(targetPath, rawContent.replace(/\r\n/g, '\n'), 'utf8');
+      warnedAgentInstructions.delete(agentId);
+      return { success: true, agentId, path: targetPath };
+    } catch (error) {
+      return { success: false, error: error?.message || 'Could not save agent instructions.' };
     }
   });
 
@@ -7496,6 +7529,8 @@ if (isTRUE(res$ok)) {
       const language = ['r', 'python', 'sql'].includes(requestedLanguage) ? requestedLanguage : 'r';
       const languageName = language === 'sql' ? 'SQL' : (language === 'python' ? 'Python' : 'R');
       const codeFence = language === 'sql' ? 'sql' : (language === 'python' ? 'python' : 'r');
+      const editorAgentId = language === 'sql' ? 'sql-editor-agent' : (language === 'python' ? 'python-editor-agent' : 'r-editor-agent');
+      const editorAgentInstructions = mode === 'editor' ? getAgentInstructions(editorAgentId) : '';
       const instruction = String(payload?.instruction || '').trim();
       if (!instruction) {
         return { success: false, error: 'No instruction provided' };
@@ -7566,23 +7601,20 @@ if (isTRUE(res$ok)) {
       const applyMode = String(contextPayload?.applyMode || '').trim().toLowerCase();
       const agentProfile = String(payload?.agentProfile || '').trim().toLowerCase();
       const isClaudeCodeAgent = agentProfile === 'claude-r-expert' || agentProfile === 'claude-python-expert' || agentProfile === 'claude-sql-expert';
-      const isClaudeCodeRAgent = agentProfile === 'claude-r-expert';
-      const claudeCodeAgentSpec = isClaudeCodeRAgent ? getClaudeRAgentSpecification() : '';
       const expectsPatchBlocks = mode === 'editor' && applyMode === 'patch';
       const isReplaceMode = mode === 'editor' && applyMode === 'replace';
       const isAppendMode = mode === 'editor' && applyMode === 'append';
-      const omicsGuidance = language === 'sql' ? '' : (language === 'python'
-        ? 'For omics use pandas/numpy/scipy/statsmodels, Biopython, Scanpy/anndata, scvi-tools, scrublet, celltypist, muon/MuData, episcanpy, pycisTopic, pybedtools, pyranges, pysam, matplotlib, and seaborn as appropriate.'
-        : 'For omics use Bioconductor and R packages such as SummarizedExperiment, SingleCellExperiment, scater, scran, scuttle, DropletUtils, scDblFinder, SingleR/celldex, Seurat, Signac, ArchR, chromVAR, GenomicRanges, edgeR, DESeq2, limma, muscat, SpatialExperiment, minfi, and sesame as appropriate.');
       const groundedExecutionClause = language === 'sql'
-        ? `Write expert SQL for the active database connection, including schema design, DDL, queries, or data changes as requested. The Data Explorer grid access mode does not restrict Advanced mode SQL; the connected database account enforces its own permissions. Use supplied schema context when available and do not claim a statement ran. ${databaseTableInstruction}`
-        : `Execute the user request directly with minimal necessary ${languageName} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Use CURRENT_EDITOR_CODE, TARGET_BLOCK, RELATED_BLOCKS, RECENT_HISTORY, DATASET_CONTEXT_META, DATASET_SCHEMA, and DATASET_PREVIEW_ROWS as grounding truth. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${databaseTableInstruction} Support bulk and single-cell RNA-seq, ATAC-seq, multiome, ChIP-seq, methylation, spatial, proteomics, metagenomics, and related omics workflows. Follow the workflow in strict order: clarify the goal and scope, inspect inputs and metadata, state prerequisites and the ordered plan, execute one step, validate its output, then continue. Never skip or silently reorder steps. Stop at the first missing input, failed validation, unavailable package, incompatible matrix, or ambiguous design and explain the blocker. Separate QC, normalization, integration, dimensionality reduction, clustering, annotation, differential testing, enrichment, and visualization. Preserve sparse matrices, check package availability and versions, track parameters and random seeds when relevant, and never claim biological results without evidence. ${omicsGuidance}`;
+        ? (mode === 'editor'
+          ? `Follow the SQL Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${databaseTableInstruction}`
+          : `Write expert SQL for the active database connection, including schema design, DDL, queries, or data changes as requested. The Data Explorer grid access mode does not restrict Advanced mode SQL; the connected database account enforces its own permissions. Use supplied schema context when available and do not claim a statement ran. ${databaseTableInstruction}`)
+        : (language === 'r' && mode === 'editor'
+          ? `Follow the R Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}`
+          : (language === 'python' && mode === 'editor'
+            ? `Follow the Python Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}`
+            : `Execute the user request directly with minimal necessary ${languageName} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Use CURRENT_EDITOR_CODE, TARGET_BLOCK, RELATED_BLOCKS, RECENT_HISTORY, DATASET_CONTEXT_META, DATASET_SCHEMA, and DATASET_PREVIEW_ROWS as grounding truth. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${databaseTableInstruction} Support bulk and single-cell RNA-seq, ATAC-seq, multiome, ChIP-seq, methylation, spatial, proteomics, metagenomics, and related omics workflows. Follow the workflow in strict order: clarify the goal and scope, inspect inputs and metadata, state prerequisites and the ordered plan, execute one step, validate its output, then continue. Never skip or silently reorder steps. Stop at the first missing input, failed validation, unavailable package, incompatible matrix, or ambiguous design and explain the blocker. Separate QC, normalization, integration, dimensionality reduction, clustering, annotation, differential testing, enrichment, and visualization. Preserve sparse matrices, check package availability and versions, track parameters and random seeds when relevant, and never claim biological results without evidence.`));
       const claudeCodeAgentClause = isClaudeCodeAgent
-        ? (
-          claudeCodeAgentSpec
-            ? `Follow this external r-programming-expert agent specification. If any instruction conflicts with output_contract, output_contract takes priority:\n${claudeCodeAgentSpec}`
-            : `Agent profile is Claude Code ${languageName} Expert: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
-        )
+        ? `Agent profile is Claude Code ${languageName} Expert: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
         : '';
       const toToonValue = (value) => {
         const raw = String(value ?? '')
@@ -7649,7 +7681,7 @@ ${groundedExecutionClause}`
         dataset_preview_rows: datasetPreview || '(none)',
         selected_dataset_columns: datasetSelectedColumns || '(none)',
         agent_profile: agentProfile || 'default',
-        agent_spec_loaded: isClaudeCodeAgent ? (claudeCodeAgentSpec ? 'true' : 'false') : 'n/a',
+        editor_agent_instructions_loaded: mode === 'editor' ? (editorAgentInstructions ? 'true' : 'false') : 'n/a',
         recent_history: compactHistory || '(none)',
         chat_conversation_history: compactChatHistory || '(none)',
         output_contract: outputContract
@@ -9260,6 +9292,8 @@ Use all provided context to give accurate, grounded responses.`;
   const buildCodexPrompt = (payload) => {
     const rawLang = String(payload?.language || 'r').trim().toLowerCase();
     const language = rawLang === 'sql' ? 'SQL' : (rawLang === 'python' ? 'Python' : 'R');
+    const agentId = rawLang === 'sql' ? 'sql-editor-agent' : (rawLang === 'python' ? 'python-editor-agent' : 'r-editor-agent');
+    const editorInstructions = getAgentInstructions(agentId);
     const codeFence = rawLang === 'sql' ? 'sql' : (rawLang === 'python' ? 'python' : 'r');
     const code = String(payload?.editorCode || '').trim();
     const compactCode = code.length <= 18000
@@ -9276,8 +9310,8 @@ Use all provided context to give accurate, grounded responses.`;
       .map((message) => `${message.role.toUpperCase()}: ${String(message.text || message.content || '').slice(0, 1800)}`)
       .join('\n\n');
     const systemPrefix = rawLang === 'sql'
-      ? `${CODEX_SQL_EXPERT_SYSTEM_PROMPT}\n\nThe current editor language is SQL. Return the requested SQL statement in one \`\`\`sql code block and keep explanations outside the block brief.`
-      : `${CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT}\n\nThe current editor language is ${language}. Work inside the existing R Agent flow. Do not edit files directly and do not run commands without approval. Return the requested ${language} code in one markdown code block and keep explanations outside the block brief.`;
+      ? `${CODEX_SQL_EXPERT_SYSTEM_PROMPT}\n\n## SQL Editor Agent Instructions\n${editorInstructions}\n\nThe current editor language is SQL. Return the requested SQL statement in one \`\`\`sql code block and keep explanations outside the block brief.`
+      : `${CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT}\n\n## ${language} Editor Agent Instructions\n${editorInstructions}\n\nThe current editor language is ${language}. Work inside the existing editor flow. Do not edit files directly and do not run commands without approval. Return the requested ${language} code in one markdown code block and keep explanations outside the block brief.`;
     return `${systemPrefix}
 
 CURRENT_EDITOR_CODE (${language}):
