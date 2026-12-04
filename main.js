@@ -7759,6 +7759,13 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
                 stop: ['<|file_separator|>']
               }
             };
+          const extractResponseText = (json) => String(
+            json?.response
+            || json?.message?.content
+            || json?.choices?.[0]?.message?.content
+            || json?.choices?.[0]?.text
+            || ''
+          );
           const response = await fetch(apiUrl, {
             method: 'POST',
             headers: buildOllamaHeaders({ includeJson: true }),
@@ -7775,7 +7782,7 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
           const reader = response.body?.getReader();
           if (!reader) {
             const json = await response.json();
-            return String(json.response || json.message?.content || json.choices?.[0]?.message?.content || json.choices?.[0]?.text || '');
+            return extractResponseText(json);
           }
           const decoder = new TextDecoder();
           let buffer = '';
@@ -7813,6 +7820,19 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
             if (done) break;
           }
           if (buffer.trim()) consumeLine(buffer);
+          if (!fullText.trim()) {
+            console.warn('[local-r-code] Ollama stream returned no text; retrying once without streaming.');
+            const fallbackResponse = await fetch(apiUrl, {
+              method: 'POST',
+              headers: buildOllamaHeaders({ includeJson: true }),
+              body: JSON.stringify({ ...body, stream: false })
+            });
+            if (!fallbackResponse.ok) {
+              const detail = await fallbackResponse.text().catch(() => '');
+              throw new Error(`Ollama fallback request failed (${fallbackResponse.status}): ${detail.slice(0, 180) || fallbackResponse.statusText}`);
+            }
+            fullText = extractResponseText(await fallbackResponse.json());
+          }
           emit(true);
           return fullText;
         };
