@@ -7725,10 +7725,27 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
 
       const requestLocalCode = async (promptText, temperature = 0.08) => {
         const issueRequest = async () => {
-          const response = await fetch(getActiveApiUrl(), {
-            method: 'POST',
-            headers: buildOllamaHeaders({ includeJson: true }),
-            body: JSON.stringify({
+          const apiUrl = getActiveApiUrl();
+          const isOllamaChatEndpoint = /\/api\/chat$/i.test(apiUrl);
+          const isOpenAIChatEndpoint = /\/v1\/chat\/completions$/i.test(apiUrl);
+          const messages = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: promptText }
+          ];
+          const body = isOllamaChatEndpoint || isOpenAIChatEndpoint
+            ? {
+              model: modelName,
+              messages,
+              stream: true,
+              options: isOllamaChatEndpoint ? {
+                temperature,
+                top_p: 0.85,
+                repeat_penalty: 1.05,
+                num_predict: numPredict,
+                stop: ['<|file_separator|>']
+              } : undefined
+            }
+            : {
               model: modelName,
               system: systemPrompt,
               prompt: promptText,
@@ -7741,7 +7758,11 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
                 num_predict: numPredict,
                 stop: ['<|file_separator|>']
               }
-            })
+            };
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: buildOllamaHeaders({ includeJson: true }),
+            body: JSON.stringify(body)
           });
 
           if (!response.ok) {
@@ -7754,7 +7775,7 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
           const reader = response.body?.getReader();
           if (!reader) {
             const json = await response.json();
-            return String(json.response || '');
+            return String(json.response || json.message?.content || json.choices?.[0]?.message?.content || json.choices?.[0]?.text || '');
           }
           const decoder = new TextDecoder();
           let buffer = '';
@@ -7767,9 +7788,18 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
           const consumeLine = (line) => {
             if (!line.trim()) return;
             try {
-              const item = JSON.parse(line);
-              if (item.response) {
-                fullText += String(item.response);
+              const normalizedLine = line.replace(/^data:\s*/, '').trim();
+              if (!normalizedLine || normalizedLine === '[DONE]') return;
+              const item = JSON.parse(normalizedLine);
+              const text = item.response
+                ?? item.message?.content
+                ?? item.choices?.[0]?.delta?.content
+                ?? item.choices?.[0]?.message?.content
+                ?? item.choices?.[0]?.text
+                ?? item.delta?.text
+                ?? '';
+              if (text) {
+                fullText += String(text);
                 emit(false);
               }
             } catch (_) { /* Ignore incomplete stream lines. */ }
@@ -7902,14 +7932,17 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
       }
 
       if (!responseText) {
+        const rawPreview = String(rawResponseText || '').replace(/\s+/g, ' ').trim().slice(0, 400);
         console.warn('[local-r-code] Empty response after cleanup', {
           model: modelName,
           mode,
-          rawPreview: rawResponseText.slice(0, 400)
+          rawPreview
         });
         return {
           success: false,
-          error: 'Model returned non-executable output. Please request a concrete code change with exact variable names and expected output.'
+          error: rawPreview
+            ? `Ollama replied, but its output was not valid ${languageName} code: “${rawPreview}”`
+            : 'Ollama returned an empty response. Check that the selected model is available and the local API endpoint is correct.'
         };
       }
 
