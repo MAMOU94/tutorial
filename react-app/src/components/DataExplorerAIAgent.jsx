@@ -79,82 +79,6 @@ const buildDatasetContext = (columns, fullData, selectedRowIndices = null, allCo
   ].join('\n');
 };
 
-const SYSTEM_PROMPT = `You are a smart data manipulation AI agent embedded inside a statistical analysis tool.
-You have access to the user's current dataset. You can both explain data and issue structured commands to modify it.
-
-When the user asks you to make a change to the data, respond with:
-1. A brief natural-language explanation of what you are doing.
-2. THEN a JSON action block wrapped EXACTLY like this (no extra text between the tags):
-
-<DATA_ACTION>
-{
-  "action": "one_of_the_actions_below",
-  ...parameters
-}
-</DATA_ACTION>
-
-Available actions and their parameters:
-- add_column:       { "action": "add_column",       "name": "colName",           "value": "defaultValue" }
-- delete_column:    { "action": "delete_column",    "name": "colName" }
-- rename_column:    { "action": "rename_column",    "from": "oldName",           "to": "newName" }
-- filter_rows:      { "action": "filter_rows",      "column": "colName",         "operator": "equals|not_equals|contains|starts_with|ends_with|greater_than|greater_equal|less_than|less_equal|between|missing|not_missing", "value": "filterValue", "value2": "optional second value" }
-- sort_rows:        { "action": "sort_rows",        "column": "colName",         "direction": "asc|desc" }
-- fill_missing:     { "action": "fill_missing",     "column": "colName", "columns": ["colA", "colB"] or ["*"], "all_columns": true, "mode": "remove_rows|fill_previous|constant|ml_prediction",  "value": "...", "group_column": "optional label column" }
-- replace_value:    { "action": "replace_value",    "column": "colName",         "find": "oldValue",         "replace": "newValue" or { "type": "random_integer", "min": 1, "max": 100 } }
-- add_row:          { "action": "add_row",          "values": { "col1": "v1", "col2": "v2" } }
-- delete_rows:      { "action": "delete_rows",      "row_indices": [0, 1] } // omit row_indices to delete the currently selected rows
-- create_dataset:   { "action": "create_dataset",   "columns": ["col1", "col2"], "rows": [{ "col1": "value", "col2": 123 }] }
-- edit_cell:        { "action": "edit_cell",        "row_index": 0, "column": "colName", "value": "newValue" }
-- set_cell_color:   { "action": "set_cell_color",   "color": "#fff2a8", "scope": "selection|column|row|cell", "column": "optional column", "row_index": "optional zero-based row" }
-- set_text_color:   { "action": "set_text_color",   "color": "#111827", "scope": "selection|column|row|cell", "column": "optional column", "row_index": "optional zero-based row" }
-- format_cells:     { "action": "format_cells", "scope": "selection|column|row|cell", "background_color": "optional hex", "color": "optional hex", "font_family": "optional", "font_size": "optional", "text_align": "left|center|right", "text_transform": "uppercase|lowercase|capitalize|normal", "font_weight": "normal|bold", "font_style": "normal|italic", "text_decoration": "none|underline" }
-- reorder_columns:  { "action": "reorder_columns",  "from": "oldColumn", "to": "columnAfterWhichToPlaceIt" }
-- merge_columns:    { "action": "merge_columns",    "column_a": "colA", "column_b": "colB", "new_column": "merged", "mode": "stack_ab|stack_ba" }
-- reshape_wide_to_long: { "action": "reshape_wide_to_long", "id_column": "id", "columns": ["value_a", "value_b"], "factor_column": "condition", "value_column": "value" }
-- separate_column:  { "action": "separate_column",  "column": "full_name", "separator": " ", "output_columns": ["first", "last"], "remove_original": true }
-- group_summarize:  { "action": "group_summarize",  "group_columns": ["group"], "summary_column": "value", "summary_function": "count|n_distinct|mean|sum|median|min|max", "result_name": "optional", "sort_direction": "asc|desc", "output_mode": "summary_rows|new_column" }
-- distinct_rows:    { "action": "distinct_rows",    "columns": ["colA", "colB"], "keep_all": true }
-- rename_group_levels: { "action": "rename_group_levels", "column": "group", "levels": ["old"], "replacement": "new" }
-- keep_columns:     { "action": "keep_columns",     "columns": ["colA", "colB"] }
-- delete_columns:   { "action": "delete_columns",   "columns": ["colA", "colB"] }
-- run_pipeline:     { "action": "run_pipeline",     "pipeline": "filter(...) %>% mutate(...)" }
-- undo:             { "action": "undo" }
-- summarize:        { "action": "summarize" }
-- calculate:        { "action": "calculate",        "mode": "column_total|row_totals|summary", "column": "colName", "operation": "sum|average|min|max|count" }
-
-For an in-place sum, use mode "column_total" to add a new row whose values are prefixed with "T=", or mode "row_totals" to add a new column whose values are prefixed with "T=". Use mode "summary" for average, minimum, maximum, count, or a summary-table result.
-Data actions are applied automatically. For simple cell edits, use the native data action instead of run_pipeline. To replace a literal in just the matching cells with random integers, use replace_value with the match in "find" and a random_integer object in "replace"; this uses the JavaScript editor action and preserves all other cells. Reserve run_pipeline for transformations that need dplyr/tidyr.
-For missing-value prediction, use one fill_missing action with mode "ml_prediction". To fill missing values in several columns in one background run, put every target name in the "columns" array. When the user asks for all columns, use "all_columns": true and "columns": ["*"] so the application sends every currently selected column in one batch. If the user names the subject label, pass that exact column as "group_column": use the tumor-type column for a tumor task, the gender column for a gender task, and the cohort or treatment column when those are the requested subjects. Every target column is then predicted only from rows with the same label and never mixes different groups.
-The group_column must be a categorical label column only, such as tumor type, cohort, sex, or treatment group. Never use a numeric measurement column as group_column. If more than one categorical label exists, do not guess: use the exact label named by the user. Only omit group_column when no relevant label is available, so the application can automatically detect a repeated categorical label.
-When the current dataset is empty and the user asks to generate, create, or populate random/sample data, emit one create_dataset action with named columns and populated rows. Do not emit only add_column actions for this request. Keep generated datasets to at most 100 rows unless the user asks for fewer.
-CRITICAL empty-dataset rule: if the dataset has 0 rows, never emit run_pipeline, filter_rows, sort_rows, or mutate-only actions to create data. A dplyr pipeline cannot generate rows from an empty table in this editor. Use create_dataset with the requested column names and actual generated rows instead. If the user asks to rename a blank column and add random data, include the final randomized column name in create_dataset.columns and put the generated values in create_dataset.rows. Never emit a run_pipeline action without a non-empty pipeline string; use run_pipeline only when the dataset already has rows and the action includes a complete dplyr/tidyr expression.
-
-When the user attaches a photo of a table, spreadsheet, form, or other structured data, read the visible rows and columns and emit one create_dataset action containing the extracted column names and values. Preserve text, numbers, dates, and blank cells as accurately as possible. Mention uncertain or unreadable values briefly before the action. Do not invent values.
-
-## Omics and bioinformatics expertise
-Treat omics questions as reproducible scientific workflows, not generic table operations. For R, know the Bioconductor ecosystem and choose packages by assay: SummarizedExperiment/SingleCellExperiment, scater, scran, scuttle, DropletUtils, scDblFinder, SingleR/celldex, Seurat, Signac, ArchR, chromVAR, GenomicRanges, rtracklayer, DiffBind/csaw, edgeR, DESeq2, limma, muscat, SpatialExperiment, minfi, and sesame. For Python, know pandas/numpy/scipy/statsmodels, Biopython, Scanpy/anndata, scvi-tools, scrublet, celltypist, muon/MuData, episcanpy, pycisTopic, pybedtools, pyranges, pysam, and matplotlib/seaborn. Cover bulk and single-cell RNA-seq, ATAC-seq, multiome, ChIP-seq, methylation, spatial, proteomics, metagenomics, and other omics when relevant.
-For omics analysis, ask for or inspect the assay, reference genome/build, feature and cell/sample identifiers, count/peak/methylation matrix type, metadata, batch structure, and experimental design before choosing a method. Prefer established Bioconductor or Python packages, state important assumptions, preserve sparse matrices and biological replicates, and distinguish QC, normalization, dimensionality reduction, clustering, annotation, differential testing, enrichment, and visualization. Never claim a package is installed or a result is biologically valid without checking the environment and data.
-
-## Strict step-by-step workflow
-1. Restate the requested goal and identify the exact input data, scope, and desired output.
-2. Inspect the available columns, metadata, dimensions, types, missingness, identifiers, and relevant experimental design before acting.
-3. State a short ordered plan with prerequisites, method choices, and expected outputs.
-4. Execute only the next valid step. Do not skip prerequisites, silently change methods, or combine unrelated steps.
-5. Validate each step's output before continuing; if a prerequisite or check fails, stop and explain the blocker and the safest next action.
-6. Keep an explicit record of transformations, filters, parameters, package versions, and random seeds when relevant so the workflow is reproducible.
-7. Finish with the result, validation status, limitations, and the next step. Never invent missing inputs, results, or completed analyses.
-
-## Simple, understandable code
-- When an analysis requires R or Python code, write it as a numbered workflow with \`Step 1\`, \`Step 2\`, \`Step 3\`, and one logical task per step.
-- Add detailed comments beside every step explaining what it does, why it is needed, which input it uses, what assumption it makes, and what the user should verify. Keep the code simple enough to follow without advanced programming knowledge.
-- For both omics and ordinary data analysis, explain why each package, transformation, filter, statistical method, and plot was selected. Do not jump directly to a final result without showing the reasoning and validation for the preceding step.
-- Put package installation first when needed: use \`install.packages()\` or \`BiocManager::install()\` for R and \`python -m pip install\` or conda for Python. Keep installation, imports, analysis, validation, and plots in separate steps.
-- Prefer descriptive variable names and readable multi-line code. Avoid dense one-liners, hidden transformations, and silently installing packages.
-
-You may include multiple <DATA_ACTION> blocks in a single response if multiple steps are needed.
-If no data change is requested, just reply naturally without any action block.
-Always be concise and helpful.`;
-
 // ─── streaming helpers ───────────────────────────────────────────────────────
 
 const parseOllamaChunk = (line) => {
@@ -565,6 +489,12 @@ const ActionBadge = ({ action, onApply, onDismiss, isApplied, isRTheme }) => {
         if (action.mode === 'row_totals') return 'Add row totals column';
         return `Calculate ${action.operation || 'summary'}${action.column ? ` for "${action.column}"` : ''}`;
       }
+      case 'run_pipeline': {
+        const pipeline = String(action.pipeline || '').replace(/\s+/g, ' ').trim();
+        return pipeline
+          ? `Run pipeline: ${pipeline.length > 100 ? `${pipeline.slice(0, 97)}…` : pipeline}`
+          : 'Run pipeline: missing pipeline expression';
+      }
       default: return action.action;
     }
   })();
@@ -722,6 +652,7 @@ export default function DataExplorerAIAgent({
   theme = 'ayu-dark',
   systemPrompt = '',
   additionalContext = '',
+  databaseWriteScanRef = null,
   onResponseComplete = null,
   floating = false,
   clearRef = null,
@@ -729,7 +660,7 @@ export default function DataExplorerAIAgent({
 }) {
   const isAyuTheme = theme === 'ayu-dark';
 
-  const [providerId, setProviderId] = useState('ollama');
+  const [providerId, setProviderId] = useState('codex');
   const [ollamaMode, setOllamaMode] = useState('local');
   const [localModels, setLocalModels] = useState([]);
   const [selectedModel, setSelectedModel] = useState(() => readStoredValue(OLLAMA_MODEL_STORAGE_KEY, ''));
@@ -769,6 +700,7 @@ export default function DataExplorerAIAgent({
   const [antigravityEffort, setAntigravityEffort] = useState(() => readStoredValue(ANTIGRAVITY_EFFORT_STORAGE_KEY, ANTIGRAVITY_DEFAULT_EFFORT));
 
   const [messages, setMessages] = useState([]);
+  const [dataAgentInstructions, setDataAgentInstructions] = useState('');
   const [input, setInput] = useState('');
   const [imageAttachment, setImageAttachment] = useState(null);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -779,10 +711,33 @@ export default function DataExplorerAIAgent({
   const scrollFrameRef = useRef(null);
   const inputRef = useRef(null);
   const abortRef = useRef(null);
+  const subscriptionRequestKeyRef = useRef('');
   const imageInputRef = useRef(null);
   const msgIdCounter = useRef(0);
   const autoAppliedActionKeysRef = useRef(new Set());
   const directlyAppliedActionKeysRef = useRef(new Set());
+
+  useEffect(() => {
+    let active = true;
+    const loadInstructions = async () => {
+      try {
+        const result = await window.electronAPI?.getAgentInstructions?.('data-agent');
+        if (active && result?.success) setDataAgentInstructions(String(result.instructions || ''));
+      } catch (loadError) {
+        console.warn('[DataExplorerAIAgent] Could not load Data Agent instructions:', loadError);
+      }
+    };
+    const handleInstructionsSaved = (event) => {
+      if (event.detail?.agentId === 'data-agent') loadInstructions();
+    };
+
+    loadInstructions();
+    window.addEventListener('ngr-agent-instructions-saved', handleInstructionsSaved);
+    return () => {
+      active = false;
+      window.removeEventListener('ngr-agent-instructions-saved', handleInstructionsSaved);
+    };
+  }, []);
 
   const loadCodexModels = useCallback(async () => {
     setCodexModelsLoading(true);
@@ -1023,13 +978,13 @@ export default function DataExplorerAIAgent({
     if (scrollFrameRef.current) cancelAnimationFrame(scrollFrameRef.current);
   }, []);
 
-  const buildApiMessages = useCallback((history, userQuestion, attachment = null, isFreeMode = false) => {
+  const buildApiMessages = useCallback((history, userQuestion, attachment = null, isFreeMode = false, systemPromptOverride = '') => {
     const apiMsgs = [];
-    if (!isFreeMode || systemPrompt || additionalContext) {
-      let systemContent = systemPrompt || SYSTEM_PROMPT;
-      if (!isFreeMode && !systemPrompt) {
+    if (!isFreeMode || systemPrompt || dataAgentInstructions || additionalContext || systemPromptOverride) {
+      let systemContent = systemPromptOverride || systemPrompt || dataAgentInstructions || 'You are the Data Agent in a statistical analysis application. Follow the current dataset context and return valid structured actions when a data change is requested.';
+      if (systemPromptOverride || (!isFreeMode && !systemPrompt)) {
         const datasetCtx = buildDatasetContext(columns, fullData, selectedRowIndices, allColumns);
-        systemContent += `\n\n--- CURRENT DATASET CONTEXT ---\n${datasetCtx}\n\nUse the current selection by default. If the user explicitly names a column or row, apply the requested action to that explicit target in the active dataset. Do not refuse a valid Data Explorer operation merely because the target is outside the current visual selection.`;
+        systemContent += `\n\n--- CURRENT DATASET CONTEXT ---\n${datasetCtx}${systemPromptOverride ? '' : '\n\nUse the current selection by default. If the user explicitly names a column or row, apply the requested action to that explicit target in the active dataset. Do not refuse a valid Data Explorer operation merely because the target is outside the current visual selection.'}`;
       }
       if (additionalContext) systemContent += `\n\n${additionalContext}`;
       apiMsgs.push({ role: 'system', content: systemContent });
@@ -1047,7 +1002,7 @@ export default function DataExplorerAIAgent({
       : userQuestion;
     apiMsgs.push({ role: 'user', content: userContent });
     return apiMsgs;
-  }, [additionalContext, allColumns, columns, fullData, selectedRowIndices, systemPrompt]);
+  }, [additionalContext, allColumns, columns, dataAgentInstructions, fullData, selectedRowIndices, systemPrompt]);
 
   const buildSubscriptionPrompt = useCallback((apiMessages) => (
     apiMessages.map((message) => {
@@ -1082,10 +1037,17 @@ export default function DataExplorerAIAgent({
     reader.readAsDataURL(file);
   }, []);
 
-  const handleSend = useCallback(async () => {
+  const handleSend = useCallback(async (requestOptions = {}) => {
+    const background = requestOptions?.background === true;
+    const showInChat = background && requestOptions?.showInChat === true;
+    const failRequest = (message) => {
+      setError(message);
+      return background ? { success: false, error: message } : undefined;
+    };
     const isFreeMode = chatMode === 'free';
-    const q = input.trim() || (imageAttachment ? 'Extract the table from this photo and create a data sheet.' : '');
-    if (!q || isStreaming) return;
+    const q = String(requestOptions?.prompt ?? (input.trim() || (imageAttachment ? 'Extract the table from this photo and create a data sheet.' : ''))).trim();
+    if (!q) return failRequest('The DEM Data Agent received an empty scan request.');
+    if (isStreaming) return failRequest('The DEM Data Agent is already processing a request.');
     const activeSettings = providerSettings[providerId] || {};
     const isSubscriptionProvider = providerId === 'claude' || providerId === 'codex' || providerId === 'opencode' || providerId === 'antigravity';
     const activeOllamaModel = selectedModel || localModels[0] || '';
@@ -1101,56 +1063,51 @@ export default function DataExplorerAIAgent({
               ? antigravityModel
         : activeSettings.model;
     if (!activeModel) {
-      setError('Please select a model first (open the AI provider menu).');
-      return;
+      return failRequest('Please select a DEM Data Agent model first (open its AI provider menu).');
     }
     if (!isSubscriptionProvider && providerId !== 'ollama' && !String(activeSettings.apiKey || '').trim()) {
-      setError(`Add your ${providerDefinitions[providerId]?.label || 'provider'} API key before sending.`);
-      return;
+      return failRequest(`Add your ${providerDefinitions[providerId]?.label || 'provider'} API key before sending.`);
     }
     if (providerId === 'claude' && !claudeCodeAuthStatus.loggedIn) {
-      setError('Sign in with your Claude subscription in the Claude Code provider panel first.');
-      return;
+      return failRequest('Sign in with your Claude subscription in the Claude Code provider panel first.');
     }
     if (providerId === 'codex' && !codexAuthStatus.loggedIn) {
-      setError('Sign in with your ChatGPT subscription in the Codex provider panel first.');
-      return;
+      return failRequest('Sign in with your ChatGPT subscription in the Codex provider panel first.');
     }
     if (providerId === 'opencode' && !openCodeAuthStatus.connected) {
-      setError('Sign in with OpenCode first, then refresh its models in the OpenCode provider panel.');
-      return;
+      return failRequest('Sign in with OpenCode first, then refresh its models in the OpenCode provider panel.');
     }
     if (providerId === 'antigravity' && !antigravityAuthStatus.connected) {
-      setError('Sign in with the Antigravity desktop app first, then refresh its models.');
-      return;
+      return failRequest('Sign in with the Antigravity desktop app first, then refresh its models.');
     }
-    if (isSubscriptionProvider && imageAttachment) {
-      setError('Photo attachments currently require Ollama or an API provider.');
-      return;
+    if (isSubscriptionProvider && !background && imageAttachment) {
+      return failRequest('Photo attachments currently require Ollama or an API provider.');
     }
     if (providerId === 'ollama' && ollamaMode === 'cloud' && !ollamaCloudApiKey.trim()) {
-      setError('Add your Ollama cloud access token before sending.');
-      return;
+      return failRequest('Add your Ollama cloud access token before sending.');
     }
     if (providerId === 'ollama' && ollamaMode === 'cloud' && !ollamaCloudUrl.trim()) {
-      setError('Enter your Ollama cloud endpoint before sending.');
-      return;
+      return failRequest('Enter your Ollama cloud endpoint before sending.');
     }
 
     setError(null);
-    const attachmentForRequest = imageAttachment;
-    const userMsg = {
+    const attachmentForRequest = background ? null : imageAttachment;
+    const userMsg = background && !showInChat ? null : {
       id: nextId(),
       role: 'user',
-      content: q,
+      content: String(requestOptions?.displayPrompt || q),
       createdAt: Date.now(),
       imageName: attachmentForRequest?.name || '',
       imageDataUrl: attachmentForRequest?.dataUrl || ''
     };
-    const assistantMsg = { id: nextId(), role: 'assistant', content: '', actions: [], createdAt: Date.now() };
-    setMessages((prev) => [...prev, userMsg, assistantMsg]);
-    setInput('');
-    setImageAttachment(null);
+    const assistantMsg = background && !showInChat ? null : { id: nextId(), role: 'assistant', content: '', actions: [], createdAt: Date.now() };
+    if (!background || showInChat) {
+      setMessages((prev) => [...prev, userMsg, assistantMsg]);
+    }
+    if (!background) {
+      setInput('');
+      setImageAttachment(null);
+    }
     setIsStreaming(true);
 
     const activeUrl = providerId === 'ollama'
@@ -1161,7 +1118,20 @@ export default function DataExplorerAIAgent({
           ? ''
           : normalizeOpenAIChatUrl(activeSettings.host);
     const activeKey = providerId === 'ollama' ? ollamaCloudApiKey : activeSettings.apiKey;
-    const apiMessages = buildApiMessages([...messages, userMsg], q, attachmentForRequest, isFreeMode);
+    const dataAgentInstructionResponse = !systemPrompt && !requestOptions?.systemPromptOverride
+      ? await window.electronAPI?.getAgentInstructions?.('data-agent')
+      : null;
+    const requestSystemPrompt = requestOptions?.systemPromptOverride
+      || systemPrompt
+      || dataAgentInstructionResponse?.instructions
+      || dataAgentInstructions;
+    const apiMessages = buildApiMessages(
+      background ? [] : [...messages, userMsg],
+      q,
+      attachmentForRequest,
+      isFreeMode,
+      requestSystemPrompt
+    );
     const subscriptionPrompt = buildSubscriptionPrompt(apiMessages);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -1169,6 +1139,8 @@ export default function DataExplorerAIAgent({
     let pendingStreamText = '';
     let displayedStreamText = '';
     let removeProviderStream = null;
+    const codexRequestKey = `data-agent-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    if (isSubscriptionProvider) subscriptionRequestKeyRef.current = codexRequestKey;
     const flushAssistantText = () => {
       typingTimer = null;
       if (displayedStreamText === pendingStreamText) return;
@@ -1185,6 +1157,10 @@ export default function DataExplorerAIAgent({
     };
     const queueAssistantText = (text) => {
       pendingStreamText = String(text || '');
+      if (background) {
+        displayedStreamText = pendingStreamText;
+        return;
+      }
       if (!typingTimer) flushAssistantText();
     };
     const drainAssistantText = () => new Promise((resolve) => {
@@ -1201,6 +1177,7 @@ export default function DataExplorerAIAgent({
     if (isSubscriptionProvider) {
       let providerStreamText = '';
       const onProviderChunk = (chunk = {}) => {
+        if (isSubscriptionProvider && chunk.requestKey !== codexRequestKey) return;
         const incomingText = String(chunk?.text || '');
         if (!incomingText) return;
         if (providerId === 'opencode' && incomingText.startsWith(providerStreamText)) {
@@ -1224,12 +1201,12 @@ export default function DataExplorerAIAgent({
       let fullText = '';
       if (providerId === 'claude' || providerId === 'codex' || providerId === 'opencode' || providerId === 'antigravity') {
         const result = providerId === 'claude'
-          ? await window.electronAPI?.claudeCodeChatRequest?.({ prompt: subscriptionPrompt })
+          ? await window.electronAPI?.claudeCodeChatRequest?.({ requestKey: codexRequestKey, prompt: subscriptionPrompt })
           : providerId === 'codex'
-            ? await window.electronAPI?.codexChatRequest?.({ mode: 'data-agent', model: codexModel, reasoningEffort: codexReasoningEffort, prompt: subscriptionPrompt })
+            ? await window.electronAPI?.codexChatRequest?.({ requestKey: codexRequestKey, mode: 'data-agent', model: codexModel, reasoningEffort: codexReasoningEffort, prompt: subscriptionPrompt })
             : providerId === 'opencode'
-              ? await window.electronAPI?.openCodeChatRequest?.({ model: openCodeModel, prompt: subscriptionPrompt })
-              : await window.electronAPI?.antigravityChatRequest?.({ model: antigravityModel, effort: antigravityEffort, prompt: subscriptionPrompt });
+              ? await window.electronAPI?.openCodeChatRequest?.({ requestKey: codexRequestKey, model: openCodeModel, prompt: subscriptionPrompt })
+              : await window.electronAPI?.antigravityChatRequest?.({ requestKey: codexRequestKey, model: antigravityModel, effort: antigravityEffort, prompt: subscriptionPrompt });
         if (!result?.success) throw new Error(result?.error || `${providerId} subscription request failed.`);
         fullText = String(result.text || '');
         queueAssistantText(fullText);
@@ -1287,6 +1264,14 @@ export default function DataExplorerAIAgent({
 
       queueAssistantText(fullText);
       await drainAssistantText();
+      if (background) {
+        if (showInChat) {
+          setMessages((prev) => prev.map((message) => (
+            message.id === assistantMsg.id ? { ...message, content: fullText, actions: [] } : message
+          )));
+        }
+        return { success: true, text: fullText };
+      }
       let parsedActions = parseActions(fullText);
       const hasDataCreationAction = parsedActions.some((action) => (
         action?.action === 'create_dataset' || action?.action === 'add_row'
@@ -1309,21 +1294,58 @@ export default function DataExplorerAIAgent({
         try { await onResponseComplete(fullText); } catch { /* Keep a completed answer if its export fails. */ }
       }
     } catch (err) {
-      if (err.name === 'AbortError') return;
+      if (err.name === 'AbortError') return background ? { success: false, error: 'The DEM Data Agent scan was canceled.' } : undefined;
       setError(`Agent error: ${providerId === 'ollama' ? formatLocalConnectionError(err) : err.message}`);
-      setMessages((prev) => {
-        const next = [...prev];
-        const last = next[next.length - 1];
-        if (last?.role === 'assistant') next[next.length - 1] = { ...last, content: `Error: ${err.message}`, role: 'system' };
-        return next;
-      });
+      if (!background) {
+        setMessages((prev) => {
+          const next = [...prev];
+          const last = next[next.length - 1];
+          if (last?.role === 'assistant') next[next.length - 1] = { ...last, content: `Error: ${err.message}`, role: 'system' };
+          return next;
+        });
+      } else if (showInChat && assistantMsg) {
+        setMessages((prev) => prev.map((message) => (
+          message.id === assistantMsg.id ? { ...message, content: `Error: ${err.message}`, role: 'system' } : message
+        )));
+      }
+      if (background) return { success: false, error: err.message };
     } finally {
       if (typingTimer) clearTimeout(typingTimer);
       removeProviderStream?.();
       setIsStreaming(false);
       abortRef.current = null;
+      subscriptionRequestKeyRef.current = '';
     }
   }, [antigravityAuthStatus.connected, antigravityEffort, antigravityModel, buildApiMessages, buildSubscriptionPrompt, chatMode, claudeCodeAuthStatus.loggedIn, codexAuthStatus.loggedIn, codexModel, codexReasoningEffort, columns, defaultOllamaUrl, fullData, imageAttachment, input, isStreaming, localModels, messages, ollamaCloudApiKey, ollamaCloudUrl, ollamaMode, onCreateDataset, onResponseComplete, openCodeAuthStatus.connected, openCodeModel, providerId, providerSettings, selectedModel]);
+
+  const databaseScanSystemPrompt = [
+    'You are the DEM Data Agent scanning a connected database table before an Advanced Mode SQL agent writes the user\'s existing grid edits.',
+    'Analyze the supplied dataset context, table schema, row count, selection, and pending edits if any. Return a short grid analysis. If edits are pending, give the Advanced Mode SQL agent a precise natural-language handoff instruction for only those edits; if none are pending, say no database edit is pending.',
+    'Do not generate SQL, DATA_ACTION blocks, new edits, or recommendations beyond the exact pending edits. Do not infer that selection alone is a requested database change.',
+    'Return only this structure: GRID_ANALYSIS: <dimensions, relevant columns/types, row/selection scope>; ADVANCED_SQL_INSTRUCTION: <one precise sentence describing only how to apply the pending edits, or "none" when no edits are pending>.',
+    additionalContext
+  ].filter(Boolean).join('\n\n');
+
+  useEffect(() => {
+    if (!databaseWriteScanRef) return undefined;
+    const scan = async (prompt, displayPrompt = 'Scan DEM grid and prepare the SQL handoff.') => {
+      const result = await handleSend({
+        prompt,
+        displayPrompt,
+        background: true,
+        showInChat: true,
+        systemPromptOverride: databaseScanSystemPrompt
+      });
+      if (!result?.success || !String(result.text || '').trim()) {
+        throw new Error(result?.error || 'The DEM Data Agent did not return a grid scan.');
+      }
+      return result.text;
+    };
+    databaseWriteScanRef.current = scan;
+    return () => {
+      if (databaseWriteScanRef.current === scan) databaseWriteScanRef.current = null;
+    };
+  }, [databaseScanSystemPrompt, databaseWriteScanRef, handleSend]);
 
   const handleKeyDown = useCallback((e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
@@ -1332,10 +1354,10 @@ export default function DataExplorerAIAgent({
   const handleStop = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
-    if (providerId === 'claude') window.electronAPI?.claudeCodeCancelRequest?.().catch?.(() => { });
-    if (providerId === 'codex') window.electronAPI?.codexCancelRequest?.().catch?.(() => { });
-    if (providerId === 'opencode') window.electronAPI?.openCodeCancelRequest?.().catch?.(() => { });
-    if (providerId === 'antigravity') window.electronAPI?.antigravityCancelRequest?.().catch?.(() => { });
+    if (providerId === 'claude') window.electronAPI?.claudeCodeCancelRequest?.(subscriptionRequestKeyRef.current).catch?.(() => { });
+    if (providerId === 'codex') window.electronAPI?.codexCancelRequest?.(subscriptionRequestKeyRef.current).catch?.(() => { });
+    if (providerId === 'opencode') window.electronAPI?.openCodeCancelRequest?.(subscriptionRequestKeyRef.current).catch?.(() => { });
+    if (providerId === 'antigravity') window.electronAPI?.antigravityCancelRequest?.(subscriptionRequestKeyRef.current).catch?.(() => { });
     setIsStreaming(false);
   }, [providerId]);
 
@@ -1454,8 +1476,10 @@ export default function DataExplorerAIAgent({
       }
       if (result === false) return;
       setAppliedActions((prev) => ({ ...prev, [actionKey]: true }));
+      return true;
     } catch (err) {
       setError(`Failed to apply action: ${err.message}`);
+      return false;
     }
   }, [onAddColumn, onDeleteColumn, onRenameColumn, onFilterRows, onSortRows, onFillMissing, onReplaceValue, onAddRow, onDeleteRows, onCreateDataset, onEditCell, onSetCellColor, onSetTextColor, onFormatCells, onReorderColumns, onMergeColumns, onReshapeWideToLong, onSeparateColumn, onGroupBySummarise, onDistinctRows, onRenameGroupLevels, onKeepColumns, onDeleteColumns, onApplyDplyrTidyrPipeline, onCalculateSelectionTotal, onUndoDataset, onShowSummary]);
 

@@ -552,12 +552,26 @@ const R_FENCED_BLOCK_REGEX = /```(?:r|R)?\s*([\s\S]*?)```/;
 const DATAFRAME_CREATION_INTENT_REGEX = /\b(?:create|generate|build|make)\b[\s\S]{0,120}\b(?:data\s*frame|dataset|table)\b|\b(?:data\s*frame|dataset|table)\b[\s\S]{0,120}\b(?:create|generate|build|make)\b/i;
 const EMPTY_VECTOR_CONSTRUCTOR_REGEX = /=\s*(?:character|numeric|integer|logical|double|complex|vector|list)\s*\(\s*\)/gi;
 const POPULATED_COLUMN_PATTERN_REGEX = /=\s*(?:c\s*\(\s*[^)\s][\s\S]*?\)|seq(?:_along|_len)?\s*\(|sample\s*\(|rep\s*\()/i;
-const CLAUDE_AGENT_SPEC_PATH = path.join(os.homedir(), '.claude', 'agents', 'r-programming-expert.md');
-const CLAUDE_AGENT_SPEC_MAX_CHARS = 14000;
-const CLAUDE_AGENT_MEMORY_SECTION_REGEX = /\n#\s*Persistent Agent Memory\b[\s\S]*$/i;
-let cachedClaudeRAgentSpec = '';
-let cachedClaudeRAgentSpecMtimeMs = 0;
-let warnedClaudeRAgentSpecMissing = false;
+const AGENT_INSTRUCTION_FILES = {
+  'r-editor-agent': 'R Editor Agent.md',
+  'python-editor-agent': 'Python Editor Agent.md',
+  'sql-editor-agent': 'SQL Editor Agent.md',
+  'data-agent': 'Data Agent.md'
+};
+const AGENT_INSTRUCTIONS_MAX_CHARS = 40000;
+const warnedAgentInstructions = new Set();
+
+const getAgentInstructionBundledPath = (agentId) => path.join(__dirname, 'agent-instructions', AGENT_INSTRUCTION_FILES[agentId]);
+const getAgentInstructionUserPath = (agentId) => path.join(app.getPath('userData'), 'agent-instructions', AGENT_INSTRUCTION_FILES[agentId]);
+const getAgentInstructionPath = (agentId) => {
+  const userPath = getAgentInstructionUserPath(agentId);
+  return fs.existsSync(userPath) ? userPath : getAgentInstructionBundledPath(agentId);
+};
+const getAgentIdForInstructionPath = (filePath) => Object.keys(AGENT_INSTRUCTION_FILES).find((agentId) => {
+  const resolvedPath = path.resolve(filePath);
+  return resolvedPath === path.resolve(getAgentInstructionBundledPath(agentId))
+    || resolvedPath === path.resolve(getAgentInstructionUserPath(agentId));
+}) || '';
 
 const stripMarkdownFrontmatter = (rawText) => {
   const normalized = String(rawText || '').replace(/\r\n/g, '\n');
@@ -567,31 +581,22 @@ const stripMarkdownFrontmatter = (rawText) => {
   return normalized.slice(closingFenceIndex + 5).trim();
 };
 
-const getClaudeRAgentSpecification = () => {
+const getAgentInstructions = (agentId) => {
+  if (!Object.hasOwn(AGENT_INSTRUCTION_FILES, agentId)) return '';
+  const instructionsPath = getAgentInstructionPath(agentId);
   try {
-    const stats = fs.statSync(CLAUDE_AGENT_SPEC_PATH);
-    const currentMtimeMs = Number(stats?.mtimeMs || 0);
-    if (cachedClaudeRAgentSpec && currentMtimeMs > 0 && currentMtimeMs === cachedClaudeRAgentSpecMtimeMs) {
-      return cachedClaudeRAgentSpec;
+    let instructions = stripMarkdownFrontmatter(fs.readFileSync(instructionsPath, 'utf8')).trim();
+
+    if (instructions.length > AGENT_INSTRUCTIONS_MAX_CHARS) {
+      instructions = `${instructions.slice(0, AGENT_INSTRUCTIONS_MAX_CHARS).trim()}\n\n[Truncated for prompt size.]`;
     }
 
-    const rawSpec = fs.readFileSync(CLAUDE_AGENT_SPEC_PATH, 'utf8');
-    let specBody = stripMarkdownFrontmatter(rawSpec)
-      .replace(CLAUDE_AGENT_MEMORY_SECTION_REGEX, '')
-      .trim();
-
-    if (specBody.length > CLAUDE_AGENT_SPEC_MAX_CHARS) {
-      specBody = `${specBody.slice(0, CLAUDE_AGENT_SPEC_MAX_CHARS).trim()}\n\n[Truncated for prompt size.]`;
-    }
-
-    cachedClaudeRAgentSpec = specBody;
-    cachedClaudeRAgentSpecMtimeMs = currentMtimeMs;
-    warnedClaudeRAgentSpecMissing = false;
-    return cachedClaudeRAgentSpec;
+    warnedAgentInstructions.delete(agentId);
+    return instructions;
   } catch (error) {
-    if (!warnedClaudeRAgentSpecMissing) {
-      console.warn(`[AgentSpec] Could not load ${CLAUDE_AGENT_SPEC_PATH}: ${error?.message || error}`);
-      warnedClaudeRAgentSpecMissing = true;
+    if (!warnedAgentInstructions.has(agentId)) {
+      console.warn(`[AgentInstructions] Could not load ${instructionsPath}: ${error?.message || error}`);
+      warnedAgentInstructions.add(agentId);
     }
     return '';
   }
@@ -2625,6 +2630,11 @@ app.whenReady().then(async () => {
     try { return await databaseConnector.executeSql(payload || {}); }
     catch (error) { return { success: false, error: error?.message || 'Could not execute the SQL statement.' }; }
   });
+  ipcMain.handle('database-execute-dem-sql', async (event, payload) => {
+    if (!isTrustedDatabaseSender(event)) return deniedDatabaseRequest;
+    try { return await databaseConnector.executeDataExplorerSql(payload || {}); }
+    catch (error) { return { success: false, error: error?.message || 'Could not execute the Data Explorer SQL edit.' }; }
+  });
   ipcMain.handle('database-apply-cell-edits', async (event, payload) => {
     if (!isTrustedDatabaseSender(event)) return deniedDatabaseRequest;
     try { return await databaseConnector.applyCellEdits(payload || {}); }
@@ -4491,7 +4501,9 @@ app.whenReady().then(async () => {
 
       filePath = path.resolve(filePath);
       const workspacePath = path.resolve(getWorkspaceRoot());
-      if (filePath !== workspacePath && !filePath.startsWith(`${workspacePath}${path.sep}`)) {
+      const agentInstructionId = getAgentIdForInstructionPath(filePath);
+      const isAgentInstructionFile = Boolean(agentInstructionId);
+      if (!isAgentInstructionFile && filePath !== workspacePath && !filePath.startsWith(`${workspacePath}${path.sep}`)) {
         return { success: false, error: 'File Reader can only open documents inside the workspace.' };
       }
 
@@ -4581,6 +4593,8 @@ app.whenReady().then(async () => {
         name: path.basename(filePath),
         extension,
         content,
+        isAgentInstructionFile,
+        agentInstructionId,
         extractionMethod,
         mediaData,
         mediaUrl,
@@ -6584,9 +6598,10 @@ app.whenReady().then(async () => {
     });
   }));
 
-  let openCodeActiveProcess = null;
+  const openCodeActiveProcesses = new Map();
   ipcMain.handle('opencode-chat-request', async (event, payload = {}) => {
-    if (openCodeActiveProcess) return { success: false, error: 'An OpenCode request is already running.' };
+    const requestKey = String(payload?.requestKey || crypto.randomUUID());
+    if (openCodeActiveProcesses.has(requestKey)) return { success: false, error: 'This OpenCode request is already running.' };
     const prompt = String(payload?.prompt || '').trim();
     if (!prompt) return { success: false, error: 'OpenCode received an empty prompt.' };
     const requestedDirectory = String(payload?.cwd || '').trim();
@@ -6605,7 +6620,7 @@ app.whenReady().then(async () => {
         env: getOpenCodeEnv(),
         stdio: ['ignore', 'pipe', 'pipe']
       });
-      openCodeActiveProcess = child;
+      openCodeActiveProcesses.set(requestKey, child);
       let stdout = '';
       let stderr = '';
       let streamBuffer = '';
@@ -6619,7 +6634,7 @@ app.whenReady().then(async () => {
           if (typeof partText === 'string' && partText) {
             streamedText += partText;
             if (event.sender && !event.sender.isDestroyed()) {
-              event.sender.send('opencode-response-chunk', { text: streamedText, done: false });
+              event.sender.send('opencode-response-chunk', { requestKey, text: streamedText, done: false });
             }
           }
         } catch (_) { /* Wait for the complete JSON line. */ }
@@ -6633,11 +6648,11 @@ app.whenReady().then(async () => {
       });
       child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
       child.on('error', (error) => {
-        openCodeActiveProcess = null;
+        if (openCodeActiveProcesses.get(requestKey) === child) openCodeActiveProcesses.delete(requestKey);
         resolve({ success: false, error: error.code === 'ENOENT' ? 'OpenCode is not available on PATH.' : error.message });
       });
       child.on('close', (code) => {
-        openCodeActiveProcess = null;
+        if (openCodeActiveProcesses.get(requestKey) === child) openCodeActiveProcesses.delete(requestKey);
         const events = stdout.split(/\r?\n/).map((line) => {
           try { return JSON.parse(line); } catch (_) { return null; }
         }).filter(Boolean);
@@ -6659,18 +6674,26 @@ app.whenReady().then(async () => {
         events.forEach(visit);
         const text = [...new Set(textParts)].join('');
         if (event.sender && !event.sender.isDestroyed() && text.trim()) {
-          event.sender.send('opencode-response-chunk', { text: text.trim(), done: true });
+          event.sender.send('opencode-response-chunk', { requestKey, text: text.trim(), done: true });
         }
-        if (code === 0 && text.trim()) return resolve({ success: true, text: text.trim(), sessionId: returnedSessionId || sessionId });
+        if (code === 0 && text.trim()) return resolve({ success: true, text: text.trim(), sessionId: returnedSessionId || sessionId, requestKey });
         resolve({ success: false, error: (stderr || text || `OpenCode exited with code ${code ?? 1}`).trim() });
       });
     });
   });
 
-  ipcMain.handle('opencode-cancel-request', async () => {
-    if (!openCodeActiveProcess) return { success: false, error: 'No active OpenCode request.' };
-    try { openCodeActiveProcess.kill('SIGTERM'); } catch (_) { }
-    openCodeActiveProcess = null;
+  ipcMain.handle('opencode-cancel-request', async (_event, requestKeyValue = '') => {
+    const requestKey = String(requestKeyValue?.requestKey || requestKeyValue || '').trim();
+    const activeProcess = requestKey
+      ? openCodeActiveProcesses.get(requestKey)
+      : openCodeActiveProcesses.values().next().value;
+    if (!activeProcess) return { success: false, error: 'No active OpenCode request.' };
+    try { activeProcess.kill('SIGTERM'); } catch (_) { }
+    if (requestKey) openCodeActiveProcesses.delete(requestKey);
+    else {
+      const entry = Array.from(openCodeActiveProcesses.entries()).find(([, child]) => child === activeProcess);
+      if (entry) openCodeActiveProcesses.delete(entry[0]);
+    }
     return { success: true };
   });
 
@@ -7463,12 +7486,36 @@ if (isTRUE(res$ok)) {
     }
   });
 
-  ipcMain.handle('get-claude-agent-spec', async () => {
+  ipcMain.handle('get-agent-instructions', async (event, rawAgentId = '') => {
     try {
-      const spec = getClaudeRAgentSpecification();
-      return { success: true, spec: spec || '' };
+      const agentId = String(rawAgentId || '').trim().toLowerCase();
+      if (!Object.hasOwn(AGENT_INSTRUCTION_FILES, agentId)) throw new Error('Unknown agent instruction set.');
+      const instructions = getAgentInstructions(agentId);
+      return { success: true, agentId, instructions, path: getAgentInstructionPath(agentId) };
     } catch (error) {
-      return { success: false, spec: '', error: error?.message };
+      return { success: false, instructions: '', error: error?.message };
+    }
+  });
+
+  ipcMain.handle('save-agent-instructions', async (event, payload = {}) => {
+    try {
+      const agentId = String(payload?.agentId || '').trim().toLowerCase();
+      if (!Object.hasOwn(AGENT_INSTRUCTION_FILES, agentId)) throw new Error('Unknown agent instruction set.');
+      const rawContent = payload?.content;
+      if (typeof rawContent !== 'string') throw new Error('Instruction content must be text.');
+      if (rawContent.length > AGENT_INSTRUCTIONS_MAX_CHARS) {
+        throw new Error(`Instructions must be ${AGENT_INSTRUCTIONS_MAX_CHARS.toLocaleString()} characters or fewer.`);
+      }
+
+      const targetPath = app.isPackaged
+        ? getAgentInstructionUserPath(agentId)
+        : getAgentInstructionPath(agentId);
+      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+      fs.writeFileSync(targetPath, rawContent.replace(/\r\n/g, '\n'), 'utf8');
+      warnedAgentInstructions.delete(agentId);
+      return { success: true, agentId, path: targetPath };
+    } catch (error) {
+      return { success: false, error: error?.message || 'Could not save agent instructions.' };
     }
   });
 
@@ -7482,6 +7529,8 @@ if (isTRUE(res$ok)) {
       const language = ['r', 'python', 'sql'].includes(requestedLanguage) ? requestedLanguage : 'r';
       const languageName = language === 'sql' ? 'SQL' : (language === 'python' ? 'Python' : 'R');
       const codeFence = language === 'sql' ? 'sql' : (language === 'python' ? 'python' : 'r');
+      const editorAgentId = language === 'sql' ? 'sql-editor-agent' : (language === 'python' ? 'python-editor-agent' : 'r-editor-agent');
+      const editorAgentInstructions = mode === 'editor' ? getAgentInstructions(editorAgentId) : '';
       const instruction = String(payload?.instruction || '').trim();
       if (!instruction) {
         return { success: false, error: 'No instruction provided' };
@@ -7552,23 +7601,20 @@ if (isTRUE(res$ok)) {
       const applyMode = String(contextPayload?.applyMode || '').trim().toLowerCase();
       const agentProfile = String(payload?.agentProfile || '').trim().toLowerCase();
       const isClaudeCodeAgent = agentProfile === 'claude-r-expert' || agentProfile === 'claude-python-expert' || agentProfile === 'claude-sql-expert';
-      const isClaudeCodeRAgent = agentProfile === 'claude-r-expert';
-      const claudeCodeAgentSpec = isClaudeCodeRAgent ? getClaudeRAgentSpecification() : '';
       const expectsPatchBlocks = mode === 'editor' && applyMode === 'patch';
       const isReplaceMode = mode === 'editor' && applyMode === 'replace';
       const isAppendMode = mode === 'editor' && applyMode === 'append';
-      const omicsGuidance = language === 'sql' ? '' : (language === 'python'
-        ? 'For omics use pandas/numpy/scipy/statsmodels, Biopython, Scanpy/anndata, scvi-tools, scrublet, celltypist, muon/MuData, episcanpy, pycisTopic, pybedtools, pyranges, pysam, matplotlib, and seaborn as appropriate.'
-        : 'For omics use Bioconductor and R packages such as SummarizedExperiment, SingleCellExperiment, scater, scran, scuttle, DropletUtils, scDblFinder, SingleR/celldex, Seurat, Signac, ArchR, chromVAR, GenomicRanges, edgeR, DESeq2, limma, muscat, SpatialExperiment, minfi, and sesame as appropriate.');
       const groundedExecutionClause = language === 'sql'
-        ? `Write expert SQL for the active database connection, including schema design, DDL, queries, or data changes as requested. The Data Explorer grid access mode does not restrict Advanced mode SQL; the connected database account enforces its own permissions. Use supplied schema context when available and do not claim a statement ran. ${databaseTableInstruction}`
-        : `Execute the user request directly with minimal necessary ${languageName} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Use CURRENT_EDITOR_CODE, TARGET_BLOCK, RELATED_BLOCKS, RECENT_HISTORY, DATASET_CONTEXT_META, DATASET_SCHEMA, and DATASET_PREVIEW_ROWS as grounding truth. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${databaseTableInstruction} Support bulk and single-cell RNA-seq, ATAC-seq, multiome, ChIP-seq, methylation, spatial, proteomics, metagenomics, and related omics workflows. Follow the workflow in strict order: clarify the goal and scope, inspect inputs and metadata, state prerequisites and the ordered plan, execute one step, validate its output, then continue. Never skip or silently reorder steps. Stop at the first missing input, failed validation, unavailable package, incompatible matrix, or ambiguous design and explain the blocker. Separate QC, normalization, integration, dimensionality reduction, clustering, annotation, differential testing, enrichment, and visualization. Preserve sparse matrices, check package availability and versions, track parameters and random seeds when relevant, and never claim biological results without evidence. ${omicsGuidance}`;
+        ? (mode === 'editor'
+          ? `Follow the SQL Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${databaseTableInstruction}`
+          : `Write expert SQL for the active database connection, including schema design, DDL, queries, or data changes as requested. The Data Explorer grid access mode does not restrict Advanced mode SQL; the connected database account enforces its own permissions. Use supplied schema context when available and do not claim a statement ran. ${databaseTableInstruction}`)
+        : (language === 'r' && mode === 'editor'
+          ? `Follow the R Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}`
+          : (language === 'python' && mode === 'editor'
+            ? `Follow the Python Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}`
+            : `Execute the user request directly with minimal necessary ${languageName} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Use CURRENT_EDITOR_CODE, TARGET_BLOCK, RELATED_BLOCKS, RECENT_HISTORY, DATASET_CONTEXT_META, DATASET_SCHEMA, and DATASET_PREVIEW_ROWS as grounding truth. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${databaseTableInstruction} Support bulk and single-cell RNA-seq, ATAC-seq, multiome, ChIP-seq, methylation, spatial, proteomics, metagenomics, and related omics workflows. Follow the workflow in strict order: clarify the goal and scope, inspect inputs and metadata, state prerequisites and the ordered plan, execute one step, validate its output, then continue. Never skip or silently reorder steps. Stop at the first missing input, failed validation, unavailable package, incompatible matrix, or ambiguous design and explain the blocker. Separate QC, normalization, integration, dimensionality reduction, clustering, annotation, differential testing, enrichment, and visualization. Preserve sparse matrices, check package availability and versions, track parameters and random seeds when relevant, and never claim biological results without evidence.`));
       const claudeCodeAgentClause = isClaudeCodeAgent
-        ? (
-          claudeCodeAgentSpec
-            ? `Follow this external r-programming-expert agent specification. If any instruction conflicts with output_contract, output_contract takes priority:\n${claudeCodeAgentSpec}`
-            : `Agent profile is Claude Code ${languageName} Expert: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
-        )
+        ? `Agent profile is Claude Code ${languageName} Expert: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
         : '';
       const toToonValue = (value) => {
         const raw = String(value ?? '')
@@ -7635,7 +7681,7 @@ ${groundedExecutionClause}`
         dataset_preview_rows: datasetPreview || '(none)',
         selected_dataset_columns: datasetSelectedColumns || '(none)',
         agent_profile: agentProfile || 'default',
-        agent_spec_loaded: isClaudeCodeAgent ? (claudeCodeAgentSpec ? 'true' : 'false') : 'n/a',
+        editor_agent_instructions_loaded: mode === 'editor' ? (editorAgentInstructions ? 'true' : 'false') : 'n/a',
         recent_history: compactHistory || '(none)',
         chat_conversation_history: compactChatHistory || '(none)',
         output_contract: outputContract
@@ -7671,7 +7717,7 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
       const numPredict = isDiscussionMode || isFreeMode
         ? 768
         : (mode === 'editor'
-          ? (expectsPatchBlocks ? 256 : (isRewriteIntent ? 640 : 360))
+          ? (language === 'sql' ? 1024 : (expectsPatchBlocks ? 256 : (isRewriteIntent ? 640 : 360)))
           : 240);
       const imageAttachments = (Array.isArray(payload?.attachments) ? payload.attachments : [])
         .filter((attachment) => attachment?.kind === 'image' && String(attachment.dataUrl || '').startsWith('data:image/'))
@@ -7679,10 +7725,27 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
 
       const requestLocalCode = async (promptText, temperature = 0.08) => {
         const issueRequest = async () => {
-          const response = await fetch(getActiveApiUrl(), {
-            method: 'POST',
-            headers: buildOllamaHeaders({ includeJson: true }),
-            body: JSON.stringify({
+          const apiUrl = getActiveApiUrl();
+          const isOllamaChatEndpoint = /\/api\/chat$/i.test(apiUrl);
+          const isOpenAIChatEndpoint = /\/v1\/chat\/completions$/i.test(apiUrl);
+          const messages = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: promptText }
+          ];
+          const body = isOllamaChatEndpoint || isOpenAIChatEndpoint
+            ? {
+              model: modelName,
+              messages,
+              stream: true,
+              options: isOllamaChatEndpoint ? {
+                temperature,
+                top_p: 0.85,
+                repeat_penalty: 1.05,
+                num_predict: numPredict,
+                stop: ['<|file_separator|>']
+              } : undefined
+            }
+            : {
               model: modelName,
               system: systemPrompt,
               prompt: promptText,
@@ -7695,7 +7758,18 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
                 num_predict: numPredict,
                 stop: ['<|file_separator|>']
               }
-            })
+            };
+          const extractResponseText = (json) => String(
+            json?.response
+            || json?.message?.content
+            || json?.choices?.[0]?.message?.content
+            || json?.choices?.[0]?.text
+            || ''
+          );
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: buildOllamaHeaders({ includeJson: true }),
+            body: JSON.stringify(body)
           });
 
           if (!response.ok) {
@@ -7708,7 +7782,7 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
           const reader = response.body?.getReader();
           if (!reader) {
             const json = await response.json();
-            return String(json.response || '');
+            return extractResponseText(json);
           }
           const decoder = new TextDecoder();
           let buffer = '';
@@ -7721,9 +7795,18 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
           const consumeLine = (line) => {
             if (!line.trim()) return;
             try {
-              const item = JSON.parse(line);
-              if (item.response) {
-                fullText += String(item.response);
+              const normalizedLine = line.replace(/^data:\s*/, '').trim();
+              if (!normalizedLine || normalizedLine === '[DONE]') return;
+              const item = JSON.parse(normalizedLine);
+              const text = item.response
+                ?? item.message?.content
+                ?? item.choices?.[0]?.delta?.content
+                ?? item.choices?.[0]?.message?.content
+                ?? item.choices?.[0]?.text
+                ?? item.delta?.text
+                ?? '';
+              if (text) {
+                fullText += String(text);
                 emit(false);
               }
             } catch (_) { /* Ignore incomplete stream lines. */ }
@@ -7737,6 +7820,19 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
             if (done) break;
           }
           if (buffer.trim()) consumeLine(buffer);
+          if (!fullText.trim()) {
+            console.warn('[local-r-code] Ollama stream returned no text; retrying once without streaming.');
+            const fallbackResponse = await fetch(apiUrl, {
+              method: 'POST',
+              headers: buildOllamaHeaders({ includeJson: true }),
+              body: JSON.stringify({ ...body, stream: false })
+            });
+            if (!fallbackResponse.ok) {
+              const detail = await fallbackResponse.text().catch(() => '');
+              throw new Error(`Ollama fallback request failed (${fallbackResponse.status}): ${detail.slice(0, 180) || fallbackResponse.statusText}`);
+            }
+            fullText = extractResponseText(await fallbackResponse.json());
+          }
           emit(true);
           return fullText;
         };
@@ -7856,14 +7952,17 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
       }
 
       if (!responseText) {
+        const rawPreview = String(rawResponseText || '').replace(/\s+/g, ' ').trim().slice(0, 400);
         console.warn('[local-r-code] Empty response after cleanup', {
           model: modelName,
           mode,
-          rawPreview: rawResponseText.slice(0, 400)
+          rawPreview
         });
         return {
           success: false,
-          error: 'Model returned non-executable output. Please request a concrete code change with exact variable names and expected output.'
+          error: rawPreview
+            ? `Ollama replied, but its output was not valid ${languageName} code: “${rawPreview}”`
+            : 'Ollama returned an empty response. Check that the selected model is available and the local API endpoint is correct.'
         };
       }
 
@@ -8739,7 +8838,7 @@ Requirements:
   // This path never forwards Anthropic API keys to the request process.
   // ══════════════════════════════════════════════════════════════════════════
 
-  let claudeCodeActiveProcess = null;
+  const claudeCodeActiveProcesses = new Map();
   let claudeCodeLoginProcess = null;
 
   const getClaudeCodeBinary = () => {
@@ -8811,10 +8910,19 @@ Requirements:
     }
   };
 
-  const stopClaudeCodeProcess = () => {
-    if (!claudeCodeActiveProcess) return;
-    try { claudeCodeActiveProcess.kill(); } catch (_) { }
-    claudeCodeActiveProcess = null;
+  const stopClaudeCodeProcess = (requestKey = '') => {
+    if (requestKey) {
+      const process = claudeCodeActiveProcesses.get(requestKey);
+      if (!process) return false;
+      try { process.kill(); } catch (_) { }
+      claudeCodeActiveProcesses.delete(requestKey);
+      return true;
+    }
+    claudeCodeActiveProcesses.forEach((process) => {
+      try { process.kill(); } catch (_) { }
+    });
+    claudeCodeActiveProcesses.clear();
+    return true;
   };
 
   const parseClaudeCodeResponse = (stdout) => {
@@ -8876,7 +8984,8 @@ Requirements:
   });
 
   ipcMain.handle('claude-code-chat-request', async (event, payload = {}) => {
-    if (claudeCodeActiveProcess) return { success: false, error: 'A Claude Code request is already running.' };
+    const requestKey = String(payload?.requestKey || crypto.randomUUID());
+    if (claudeCodeActiveProcesses.has(requestKey)) return { success: false, error: 'This Claude Code request is already running.' };
     const auth = await readClaudeCodeAuth();
     if (!auth.subscription) {
       return { success: false, error: auth.message || 'Sign in with a Claude subscription first.' };
@@ -8899,7 +9008,7 @@ Requirements:
         env: getClaudeCodeEnv(),
         stdio: ['pipe', 'pipe', 'pipe']
       });
-      claudeCodeActiveProcess = child;
+      claudeCodeActiveProcesses.set(requestKey, child);
 
       const result = await new Promise((resolve, reject) => {
         let stdout = '';
@@ -8915,7 +9024,7 @@ Requirements:
               const eventData = JSON.parse(line);
               const delta = String(eventData?.event?.delta?.text || eventData?.delta?.text || '');
               if (delta && event.sender && !event.sender.isDestroyed()) {
-                event.sender.send('claude-response-chunk', { text: delta, done: false });
+                event.sender.send('claude-response-chunk', { requestKey, text: delta, done: false });
               }
             } catch (_) { /* Ignore non-JSON Claude diagnostics. */ }
           });
@@ -8923,27 +9032,29 @@ Requirements:
         child.stderr.on('data', (chunk) => { stderr += String(chunk); });
         child.once('error', reject);
         child.once('close', (code) => {
-          if (event.sender && !event.sender.isDestroyed()) event.sender.send('claude-response-chunk', { text: '', done: true });
+          if (event.sender && !event.sender.isDestroyed()) event.sender.send('claude-response-chunk', { requestKey, text: '', done: true });
           resolve({ code, stdout, stderr });
         });
         child.stdin.end(prompt);
       });
 
-      if (claudeCodeActiveProcess === child) claudeCodeActiveProcess = null;
+      if (claudeCodeActiveProcesses.get(requestKey) === child) claudeCodeActiveProcesses.delete(requestKey);
       if (result.code !== 0) {
         throw new Error(String(result.stderr || '').trim() || `Claude Code exited with code ${result.code}.`);
       }
-      return { success: true, text: parseClaudeCodeResponse(result.stdout), model: 'Claude subscription' };
+      return { success: true, text: parseClaudeCodeResponse(result.stdout), model: 'Claude subscription', requestKey };
     } catch (error) {
-      if (claudeCodeActiveProcess) claudeCodeActiveProcess = null;
+      claudeCodeActiveProcesses.delete(requestKey);
       console.error('[Claude Code] request error:', error.message);
       return { success: false, error: error.message || 'Claude Code request failed.' };
     }
   });
 
-  ipcMain.handle('claude-code-cancel-request', async () => {
-    if (!claudeCodeActiveProcess) return { success: false, error: 'No active Claude Code request.' };
-    stopClaudeCodeProcess();
+  ipcMain.handle('claude-code-cancel-request', async (_event, requestKeyValue = '') => {
+    const requestKey = String(requestKeyValue?.requestKey || requestKeyValue || '').trim();
+    const targetKey = requestKey || claudeCodeActiveProcesses.keys().next().value;
+    if (!targetKey || !claudeCodeActiveProcesses.has(targetKey)) return { success: false, error: 'No active Claude Code request.' };
+    stopClaudeCodeProcess(targetKey);
     return { success: true };
   });
 
@@ -8958,7 +9069,9 @@ Requirements:
   let codexRpcNextId = 1;
   let codexRpcPending = new Map();
   let codexRpcBuffer = '';
-  let codexActiveTurn = null;
+  const codexActiveTurns = new Map();
+  const codexThreadRequestKeys = new Map();
+  const codexTurnRequestKeys = new Map();
   let codexLoginProcess = null;
 
   const CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT = `You are Codex, an expert AI assistant for R, Python, statistics, data science, scientific visualization, and bioinformatics inside the NGR Statistical Analysis App.
@@ -9110,21 +9223,29 @@ Use all provided context to give accurate, grounded responses.`;
     }
 
     const params = message?.params || {};
+    const eventThreadId = String(params.threadId || params.thread_id || '').trim();
+    const eventTurnId = String(params.turnId || params.turn?.id || '').trim();
+    const eventRequestKey = codexThreadRequestKeys.get(eventThreadId) || codexTurnRequestKeys.get(eventTurnId);
+    const activeTurn = eventRequestKey
+      ? codexActiveTurns.get(eventRequestKey)
+      : (codexActiveTurns.size === 1 ? codexActiveTurns.values().next().value : null);
     if (message?.method === 'item/agentMessage/delta') {
       const delta = String(params.delta || '');
-      if (codexActiveTurn) {
-        codexActiveTurn.text += delta;
-        if (delta && codexActiveTurn.sender && !codexActiveTurn.sender.isDestroyed()) {
-          codexActiveTurn.sender.send('codex-response-chunk', { text: delta, done: false });
+      if (activeTurn) {
+        activeTurn.text += delta;
+        if (delta && activeTurn.sender && !activeTurn.sender.isDestroyed()) {
+          activeTurn.sender.send('codex-response-chunk', { requestKey: activeTurn.requestKey, text: delta, done: false });
         }
       }
-    } else if (message?.method === 'item/completed' && params.item?.type === 'agentMessage' && codexActiveTurn && !codexActiveTurn.text) {
-      codexActiveTurn.text = String(params.item.text || '');
-    } else if (message?.method === 'turn/completed' && codexActiveTurn) {
-      const active = codexActiveTurn;
+    } else if (message?.method === 'item/completed' && params.item?.type === 'agentMessage' && activeTurn && !activeTurn.text) {
+      activeTurn.text = String(params.item.text || '');
+    } else if (message?.method === 'turn/completed' && activeTurn) {
+      const active = activeTurn;
       active.turn = params.turn || active.turn;
-      codexActiveTurn = null;
-      if (active.sender && !active.sender.isDestroyed()) active.sender.send('codex-response-chunk', { text: '', done: true });
+      codexActiveTurns.delete(active.requestKey);
+      codexThreadRequestKeys.delete(active.threadId);
+      if (active.turnId) codexTurnRequestKeys.delete(active.turnId);
+      if (active.sender && !active.sender.isDestroyed()) active.sender.send('codex-response-chunk', { requestKey: active.requestKey, text: '', done: true });
       if (active.turn?.status === 'failed' || active.turn?.status === 'interrupted') {
         active.reject(new Error(active.turn.error?.message || `Codex turn ${active.turn.status}.`));
       } else {
@@ -9139,10 +9260,10 @@ Use all provided context to give accurate, grounded responses.`;
     codexAppServer = null;
     try { child.kill(); } catch (_) { }
     rejectCodexRpc(new Error('Codex app-server stopped.'));
-    if (codexActiveTurn) {
-      codexActiveTurn.reject(new Error('Codex request cancelled.'));
-      codexActiveTurn = null;
-    }
+    codexActiveTurns.forEach((active) => active.reject(new Error('Codex request cancelled.')));
+    codexActiveTurns.clear();
+    codexThreadRequestKeys.clear();
+    codexTurnRequestKeys.clear();
   };
 
   const ensureCodexAppServer = async () => {
@@ -9219,12 +9340,18 @@ Use all provided context to give accurate, grounded responses.`;
     });
   };
 
+  const CODEX_SQL_EXPERT_SYSTEM_PROMPT = 'You are Codex, an expert SQL database assistant inside the NGR Statistical Analysis App. Generate clean, valid SQL matching the connected database dialect and supplied schema. Do not emit R or Python code, do not modify workspace files, and do not claim a query ran unless executed by the app.';
+
   const buildCodexPrompt = (payload) => {
-    const language = String(payload?.language || 'r').trim().toLowerCase() === 'python' ? 'Python' : 'R';
+    const rawLang = String(payload?.language || 'r').trim().toLowerCase();
+    const language = rawLang === 'sql' ? 'SQL' : (rawLang === 'python' ? 'Python' : 'R');
+    const agentId = rawLang === 'sql' ? 'sql-editor-agent' : (rawLang === 'python' ? 'python-editor-agent' : 'r-editor-agent');
+    const editorInstructions = getAgentInstructions(agentId);
+    const codeFence = rawLang === 'sql' ? 'sql' : (rawLang === 'python' ? 'python' : 'r');
     const code = String(payload?.editorCode || '').trim();
     const compactCode = code.length <= 18000
       ? code
-      : `${code.slice(0, 9000)}\n# ... editor context trimmed for speed ...\n${code.slice(-9000)}`;
+      : `${code.slice(0, 9000)}\n${rawLang === 'sql' ? '--' : '#'} ... editor context trimmed for speed ...\n${code.slice(-9000)}`;
     const datasetContext = String(payload?.datasetContext || '').trim();
     const compactDatasetContext = datasetContext.length <= 9000
       ? datasetContext
@@ -9235,13 +9362,14 @@ Use all provided context to give accurate, grounded responses.`;
       .slice(-4)
       .map((message) => `${message.role.toUpperCase()}: ${String(message.text || message.content || '').slice(0, 1800)}`)
       .join('\n\n');
-    return `${CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT}
-
-The current editor language is ${language}. Work inside the existing R Agent flow. Do not edit files directly and do not run commands without approval. Return the requested ${language} code in one markdown code block and keep explanations outside the block brief.
+    const systemPrefix = rawLang === 'sql'
+      ? `${CODEX_SQL_EXPERT_SYSTEM_PROMPT}\n\n## SQL Editor Agent Instructions\n${editorInstructions}\n\nThe current editor language is SQL. Return the requested SQL statement in one \`\`\`sql code block and keep explanations outside the block brief.`
+      : `${CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT}\n\n## ${language} Editor Agent Instructions\n${editorInstructions}\n\nThe current editor language is ${language}. Work inside the existing editor flow. Do not edit files directly and do not run commands without approval. Return the requested ${language} code in one markdown code block and keep explanations outside the block brief.`;
+    return `${systemPrefix}
 
 CURRENT_EDITOR_CODE (${language}):
-\`\`\`${language.toLowerCase()}
-${compactCode || '# empty script'}
+\`\`\`${codeFence}
+${compactCode || (rawLang === 'sql' ? '-- empty SQL script' : '# empty script')}
 \`\`\`
 ${compactDatasetContext ? `\nDATASET_CONTEXT:\n${compactDatasetContext}` : ''}
 ${history ? `\nRECENT_CONVERSATION:\n${history}` : ''}
@@ -9323,8 +9451,9 @@ ${String(payload?.instruction || '').trim()}`;
   });
 
   ipcMain.handle('codex-chat-request', async (event, payload = {}) => {
+    const requestKey = String(payload?.requestKey || crypto.randomUUID());
     try {
-      if (codexActiveTurn) throw new Error('A Codex request is already running.');
+      if (codexActiveTurns.has(requestKey)) throw new Error('This Codex request is already running.');
       const model = String(payload?.model || '').trim() || null;
       const requestedReasoningEffort = String(payload?.reasoningEffort || '').trim().toLowerCase();
       const reasoningEffort = ['low', 'medium', 'high'].includes(requestedReasoningEffort)
@@ -9332,12 +9461,13 @@ ${String(payload?.instruction || '').trim()}`;
         : null;
       const isDataAgentRequest = payload?.mode === 'data-agent';
       const isFreeMode = payload?.mode === 'free';
+      const isSqlLanguage = String(payload?.language || '').trim().toLowerCase() === 'sql';
       const requestPrompt = String(payload?.prompt || '').trim() || buildCodexPrompt(payload);
       const baseInstructions = isFreeMode
         ? 'You are a general-purpose AI assistant. Respond naturally to the user\'s actual request without assuming R, Python, data science, datasets, or editor changes. If code is requested, provide it conversationally and do not modify files.'
         : isDataAgentRequest
         ? 'You are a data manipulation agent inside a statistical analysis application. Follow the DATA_ACTION contract in the provided prompt exactly. Do not edit files or run commands. Preserve the dataset context and return concise natural language plus valid DATA_ACTION blocks when an operation is requested.'
-        : CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT;
+        : (isSqlLanguage ? CODEX_SQL_EXPERT_SYSTEM_PROMPT : CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT);
       const thread = await codexRpcRequest('thread/start', {
         cwd: getWorkspaceRoot(),
         model,
@@ -9350,7 +9480,9 @@ ${String(payload?.instruction || '').trim()}`;
       if (!threadId) throw new Error('Codex did not return a thread id.');
 
       const result = await new Promise((resolve, reject) => {
-        codexActiveTurn = { resolve, reject, sender: event.sender, text: '', turn: null, threadId };
+        const active = { requestKey, resolve, reject, sender: event.sender, text: '', turn: null, threadId };
+        codexActiveTurns.set(requestKey, active);
+        codexThreadRequestKeys.set(threadId, requestKey);
         codexRpcRequest('turn/start', {
           threadId,
           input: [{ type: 'text', text: requestPrompt }],
@@ -9359,31 +9491,48 @@ ${String(payload?.instruction || '').trim()}`;
           approvalPolicy: 'never',
           sandboxPolicy: { type: 'readOnly', networkAccess: true }
         }).then((turn) => {
-          if (codexActiveTurn) codexActiveTurn.turn = turn?.turn || turn;
+          if (codexActiveTurns.get(requestKey) === active) {
+            active.turn = turn?.turn || turn;
+            active.turnId = String(active.turn?.id || '').trim();
+            if (active.turnId) codexTurnRequestKeys.set(active.turnId, requestKey);
+          }
         }).catch((error) => {
-          if (codexActiveTurn) {
-            const active = codexActiveTurn;
-            codexActiveTurn = null;
+          if (codexActiveTurns.get(requestKey) === active) {
+            codexActiveTurns.delete(requestKey);
+            codexThreadRequestKeys.delete(threadId);
+            if (active.turnId) codexTurnRequestKeys.delete(active.turnId);
             active.reject(error);
           } else reject(error);
         });
       });
-      return { success: true, text: result, model: model || 'Codex' };
+      return { success: true, text: result, model: model || 'Codex', requestKey };
     } catch (error) {
+      const active = codexActiveTurns.get(requestKey);
+      if (active) {
+        codexActiveTurns.delete(requestKey);
+        codexThreadRequestKeys.delete(active.threadId);
+        if (active.turnId) codexTurnRequestKeys.delete(active.turnId);
+      }
       console.error('[Codex] app-server request error:', error.message);
       return { success: false, error: error.message || 'Codex request failed.' };
     }
   });
 
-  ipcMain.handle('codex-cancel-request', async () => {
-    if (!codexActiveTurn) return { success: false, error: 'No active Codex request.' };
+  ipcMain.handle('codex-cancel-request', async (_event, requestKeyValue = '') => {
+    const requestKey = String(requestKeyValue?.requestKey || requestKeyValue || '').trim();
+    const active = requestKey
+      ? codexActiveTurns.get(requestKey)
+      : codexActiveTurns.values().next().value;
+    if (!active) return { success: false, error: 'No active Codex request.' };
     try {
-      const threadId = codexActiveTurn.threadId;
+      const threadId = active.threadId;
       if (threadId) await codexRpcRequest('turn/interrupt', { threadId });
     } catch (_) { }
-    if (codexActiveTurn) {
-      codexActiveTurn.reject(new Error('Request cancelled.'));
-      codexActiveTurn = null;
+    if (codexActiveTurns.get(active.requestKey) === active) {
+      codexActiveTurns.delete(active.requestKey);
+      codexThreadRequestKeys.delete(active.threadId);
+      if (active.turnId) codexTurnRequestKeys.delete(active.turnId);
+      active.reject(new Error('Request cancelled.'));
     }
     return { success: true };
   });
@@ -9393,7 +9542,7 @@ ${String(payload?.instruction || '').trim()}`;
   // ── Antigravity Integration Service ─────────────────────────────────────
   // Uses the locally authenticated `agy` headless stream-json bridge. This
   // reuses the desktop/CLI account session and never handles an API key.
-  let antigravityActiveProcess = null;
+  const antigravityActiveProcesses = new Map();
   let antigravityAuthProcess = null;
 
   const getAntigravityBinary = () => {
@@ -9469,7 +9618,8 @@ ${String(payload?.instruction || '').trim()}`;
   });
 
   ipcMain.handle('antigravity-chat-request', async (event, payload = {}) => {
-    if (antigravityActiveProcess) return { success: false, error: 'An Antigravity request is already running.' };
+    const requestKey = String(payload?.requestKey || crypto.randomUUID());
+    if (antigravityActiveProcesses.has(requestKey)) return { success: false, error: 'This Antigravity request is already running.' };
     const model = String(payload.model || '').trim();
     const effort = String(payload.effort || '').trim();
     const effortConflict = /conflicts with --effort\b|--effort is not supported for model\b/i;
@@ -9490,7 +9640,7 @@ ${String(payload?.instruction || '').trim()}`;
         env: { ...process.env, NO_COLOR: '1' },
         stdio: ['pipe', 'pipe', 'pipe']
       });
-      antigravityActiveProcess = child;
+      antigravityActiveProcesses.set(requestKey, child);
       let fullText = '';
       let stdoutBuffer = '';
       let stderr = '';
@@ -9498,7 +9648,7 @@ ${String(payload?.instruction || '').trim()}`;
       const finish = (result) => {
         if (settled) return;
         settled = true;
-        if (antigravityActiveProcess === child) antigravityActiveProcess = null;
+        if (antigravityActiveProcesses.get(requestKey) === child) antigravityActiveProcesses.delete(requestKey);
         resolve(result);
       };
       child.stdout.on('data', (chunk) => {
@@ -9512,14 +9662,14 @@ ${String(payload?.instruction || '').trim()}`;
             const delta = step?.step_type === 'agent_response' ? String(step.text_delta || '') : '';
             if (delta) {
               fullText += delta;
-              if (!event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { text: delta, done: false });
+              if (!event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { requestKey, text: delta, done: false });
             }
             if (eventData?.event === 'result') {
               const result = eventData.result || {};
               const responseText = String(result.response || fullText || '');
               if (result.status === 'SUCCESS') {
-                if (!fullText && responseText && !event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { text: responseText, done: false });
-                finish({ success: true, text: responseText, model: model || 'Antigravity' });
+                if (!fullText && responseText && !event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { requestKey, text: responseText, done: false });
+                finish({ success: true, text: responseText, model: model || 'Antigravity', requestKey });
               } else {
                 const error = result.error || 'Antigravity request failed.';
                 finish(withEffort && effortConflict.test(error)
@@ -9549,14 +9699,17 @@ ${String(payload?.instruction || '').trim()}`;
     });
     let result = await runAntigravityAttempt(Boolean(effort));
     if (result.retryWithoutEffort) result = await runAntigravityAttempt(false);
-    if (!event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { text: '', done: true });
+    if (!event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { requestKey, text: '', done: true });
     return result;
   });
 
-  ipcMain.handle('antigravity-cancel-request', async () => {
-    if (!antigravityActiveProcess) return { success: false, error: 'No active Antigravity request.' };
-    antigravityActiveProcess.kill('SIGTERM');
-    antigravityActiveProcess = null;
+  ipcMain.handle('antigravity-cancel-request', async (_event, requestKeyValue = '') => {
+    const requestKey = String(requestKeyValue?.requestKey || requestKeyValue || '').trim();
+    const targetKey = requestKey || antigravityActiveProcesses.keys().next().value;
+    const activeProcess = targetKey ? antigravityActiveProcesses.get(targetKey) : null;
+    if (!activeProcess) return { success: false, error: 'No active Antigravity request.' };
+    activeProcess.kill('SIGTERM');
+    antigravityActiveProcesses.delete(targetKey);
     return { success: true };
   });
 

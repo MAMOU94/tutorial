@@ -57,7 +57,7 @@ import terminalFileIcon from './assets/terminal-file-icon.svg';
 import ipynbFileIcon from './assets/ipynb-file-icon.svg';
 import sqlFileIcon from './assets/sql-database-generic.svg';
 
-const SQL_KEYWORDS = new Set('add all alter and as asc begin between by case cast check column commit constraint create cross current_date current_time database default delete desc distinct drop else end except exists fetch from full function grant group having in index inner insert intersect into is join left like limit not null offset on or order outer primary procedure references revoke right rollback row select set table then top transaction union unique update values view when where'.split(' '));
+const SQL_KEYWORDS = new Set('add all alter and as asc begin between by case cast check column commit constraint create cross current_date current_time database default delete desc distinct drop else end except exists fetch from full function grant group having in index inner insert intersect into is join left like limit matched merge not null offset on or order outer primary procedure references revoke right rollback row select set table then top transaction union unique update using values view when where'.split(' '));
 const sqlEditorLanguage = StreamLanguage.define({
   startState: () => ({ inBlockComment: false }),
   token(stream, state) {
@@ -87,6 +87,63 @@ const sqlEditorLanguage = StreamLanguage.define({
     return null;
   }
 });
+
+const SHELL_KEYWORDS = new Set('if then elif else fi case esac for while until select do done in function time coproc local export readonly declare typeset unset set shift return exit break continue'.split(' '));
+const SHELL_BUILTINS = new Set('alias bg bind builtin caller command compgen complete compopt dirs disown enable eval exec fc fg getopts hash help history jobs kill let mapfile popd printf pushd pwd read readarray source suspend test times trap type ulimit umask unalias wait'.split(' '));
+const shellEditorLanguage = StreamLanguage.define({
+  startState: () => ({ quote: '' }),
+  token(stream, state) {
+    if (state.quote) {
+      const quote = state.quote;
+      while (!stream.eol()) {
+        const char = stream.next();
+        if (char === '\\' && quote === '"' && !stream.eol()) stream.next();
+        else if (char === quote) {
+          state.quote = '';
+          break;
+        }
+      }
+      return 'string';
+    }
+    if (stream.eatSpace()) return null;
+    if (stream.sol() && stream.match(/#!.*$/)) return 'meta';
+    if (stream.match(/#.*$/)) return 'comment';
+    if (stream.match(/'(?:[^']*)'?/)) return 'string';
+    if (stream.eat('"')) {
+      state.quote = '"';
+      while (!stream.eol()) {
+        const char = stream.next();
+        if (char === '\\' && !stream.eol()) stream.next();
+        else if (char === '"') {
+          state.quote = '';
+          break;
+        }
+      }
+      return 'string';
+    }
+    if (stream.match(/\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9@*#?$!_-]/)) return 'variableName';
+    if (stream.match(/\b[A-Za-z_][A-Za-z0-9_]*\b/)) {
+      const word = stream.current();
+      if (SHELL_KEYWORDS.has(word)) return 'keyword';
+      if (SHELL_BUILTINS.has(word)) return 'builtin';
+      return null;
+    }
+    if (stream.match(/\d+/)) return 'number';
+    if (stream.match(/\|\||&&|\|&|>>?|<<<?|>&|<&|;{1,2}|\(|\)|\{|\}|!|=|\*|\?/)) return 'operator';
+    stream.next();
+    return null;
+  }
+});
+const shellSyntaxHighlighting = syntaxHighlighting(HighlightStyle.define([
+  { tag: t.keyword, color: '#569CD6', fontWeight: 'bold' },
+  { tag: t.standard(t.variableName), color: '#4FC1FF' },
+  { tag: t.variableName, color: '#9CDCFE' },
+  { tag: t.string, color: '#CE9178' },
+  { tag: t.comment, color: '#6A9955', fontStyle: 'italic' },
+  { tag: t.number, color: '#B5CEA8' },
+  { tag: t.operator, color: '#D4D4D4' },
+  { tag: t.meta, color: '#C586C0' }
+]));
 
 const selectRCompletionOnHover = ViewPlugin.fromClass(class {
   constructor(view) {
@@ -7364,6 +7421,12 @@ const renderAIAnswerContent = (text) => {
 function App() {
   const [file, setFile] = useState(null);
   const [databaseSource, setDatabaseSource] = useState(null);
+  const databaseSheetSourcesRef = useRef({});
+  useEffect(() => {
+    if (databaseSource?.target && databaseSource.sheetName) {
+      databaseSheetSourcesRef.current[databaseSource.sheetName] = databaseSource;
+    }
+  }, [databaseSource]);
   const [activeDatabaseConnection, setActiveDatabaseConnection] = useState(null);
   const [databaseRefreshToken, setDatabaseRefreshToken] = useState(0);
   const [databaseAccessMode, setDatabaseAccessMode] = useState('read-only');
@@ -7374,6 +7437,8 @@ function App() {
   const databaseAccessModeRef = useRef('read-only');
   const databaseWriteTimerRef = useRef(null);
   const databaseWriteInFlightRef = useRef(false);
+  const databaseManualAiWriteInFlightRef = useRef(false);
+  const databaseManualAiWriteChangedRef = useRef(false);
   const databaseWriteRunHandledRef = useRef(0);
   const activeDatabaseConnectionId = String(databaseSource?.connectionId || activeDatabaseConnection?.connectionId || '');
   const canSelectSqlEditor = Boolean(activeDatabaseConnectionId);
@@ -11190,6 +11255,49 @@ function App() {
   const sheetDirtyStateRef = useRef({});
   const csvAutoSaveTimerRef = useRef(null);
   const sheetCacheLoadInFlightRef = useRef(new Map());
+  const buildAdvancedSqlDatabaseContext = () => {
+    const activeSheet = String(activeSheetNameRef.current || activeSheetName || '').trim();
+    const sheetNames = normalizeSheetNames(datasetSheetsRef.current);
+    const openedTables = sheetNames.flatMap((sheetName) => {
+      const source = sheetName === activeSheet && databaseSource?.target
+        ? databaseSource
+        : databaseSheetSourcesRef.current[sheetName];
+      if (!source?.target) return [];
+      const cached = sheetName === activeSheet
+        ? { columns, rows: fullData }
+        : sheetDatasetCacheRef.current[sheetName];
+      const tableColumns = Array.isArray(source.databaseColumns) && source.databaseColumns.length > 0
+        ? source.databaseColumns
+        : (cached?.columns || []);
+      const sampleColumns = Array.isArray(cached?.columns) && cached.columns.length > 0
+        ? cached.columns
+        : tableColumns;
+      const tableRows = Array.isArray(cached?.rows) ? cached.rows : [];
+      const sampleRows = tableRows.slice(0, 2).map((row) => Object.fromEntries(
+        sampleColumns.slice(0, 12).map((column) => {
+          const value = row?.[column];
+          const safeValue = typeof value === 'string'
+            ? value.slice(0, 80)
+            : (value == null || typeof value === 'number' || typeof value === 'boolean' ? value : String(value).slice(0, 80));
+          return [column, safeValue];
+        })
+      ));
+      return [{
+        dem_sheet: sheetName,
+        table: [source.target.catalog, source.target.schema, source.target.table].filter(Boolean).join('.'),
+        role: sheetName === activeSheet ? 'active target table' : 'opened reference table',
+        loaded_rows: tableRows.length,
+        preview_truncated: Boolean(source.truncated),
+        primary_keys: source.primaryKeys || [],
+        columns: tableColumns,
+        sample_rows: sampleRows
+      }];
+    });
+    const focusLine = activeSheet
+      ? `The currently selected DEM sheet is "${activeSheet}". Keep it as the target table by default; treat other opened database sheets as reference/source tables unless the user explicitly names another target.`
+      : 'No DEM database sheet is currently selected.';
+    return `OPEN_DATABASE_TABLE_COUNT_IN_DEM: ${openedTables.length}\nOPEN DATABASE TABLES IN DEM: ${JSON.stringify(openedTables)}\n${focusLine} The row samples are previews only. For analysis that needs all rows, use SQL against the connected database tables and do not infer full-table results from these samples.\n\n${activeSqlDatabaseContext}`;
+  };
   const [mergeColumnA, setMergeColumnA] = useState('');
   const [mergeColumnB, setMergeColumnB] = useState('');
   const [mergeColumnName, setMergeColumnName] = useState('');
@@ -11651,6 +11759,20 @@ function App() {
       try {
         const status = await window.electronAPI.codexAuthStatus();
         if (!cancelled) setCodexAuthStatus({ loading: false, ...status });
+        if (!cancelled && status?.loggedIn && window.electronAPI?.codexModels) {
+          const modelsRes = await window.electronAPI.codexModels().catch(() => null);
+          const models = Array.isArray(modelsRes?.models)
+            ? modelsRes.models.map((model) => String(model).trim()).filter(Boolean)
+            : [];
+          if (!cancelled && models.length > 0) {
+            setDetectedProviderModels((prev) => ({ ...prev, codex: models }));
+            setREditorCodexModel((current) => {
+              const next = current && models.includes(current) ? current : models[0];
+              try { window.localStorage.setItem(R_EDITOR_CODEX_MODEL_STORAGE_KEY, next); } catch { /* ignore */ }
+              return next;
+            });
+          }
+        }
       } catch (error) {
         if (!cancelled) setCodexAuthStatus({ loading: false, loggedIn: false, message: error.message || 'Codex sign-in status unavailable.' });
       }
@@ -11887,7 +12009,7 @@ function App() {
   const editorLanguageLabel = editorLanguage === 'sql' ? 'SQL' : (editorLanguage === 'python' ? 'Python' : 'R');
 
   const createLanguageWorkspace = (language) => ({
-    aiSource: 'local',
+    aiSource: 'codex',
     isAgentMode: true,
     localModel: '',
     ideChatInput: '',
@@ -11896,6 +12018,8 @@ function App() {
       role: 'assistant',
       text: `Tell me what to build in ${language === 'sql' ? 'SQL' : (language === 'python' ? 'Python' : 'R')}. I will generate code with your selected AI runtime and write it into the editor.`
     }],
+    ideChatLoading: false,
+    ideChatRequestActive: false,
     idePendingChange: null,
     ollamaMode: 'chat',
     geminiEditorHistory: [],
@@ -11938,19 +12062,6 @@ function App() {
   const setIsREditorAgentMode = (value) => updateLanguageWorkspace('isAgentMode', value);
   const rEditorLocalModel = activeLanguageWorkspace.localModel;
   const setREditorLocalModel = (value) => updateLanguageWorkspace('localModel', value);
-
-  const [claudeAgentSpec, setClaudeAgentSpec] = useState('');
-  useEffect(() => {
-    if (window.electronAPI?.getClaudeAgentSpec) {
-      window.electronAPI.getClaudeAgentSpec().then((res) => {
-        if (res?.success && res.spec) {
-          setClaudeAgentSpec(res.spec);
-        }
-      }).catch((err) => {
-        console.warn('[App.jsx] Could not load Claude Agent Spec:', err);
-      });
-    }
-  }, []);
 
   const [showWrapperEditor, setShowWrapperEditor] = useState(false);
   const [showDocAssistant, setShowDocAssistant] = useState(false);
@@ -12511,9 +12622,12 @@ function App() {
   const [rConsolePanelSizes, setRConsolePanelSizes] = useState([26, 36, 38]);
   const [isAIConsoleLoading, setIsAIConsoleLoading] = useState(false);
   const [isAIEditorLoading, setIsAIEditorLoading] = useState(false);
-  const [isRIdeChatLoading, setIsRIdeChatLoading] = useState(false);
-  const [isRIdeChatRequestActive, setIsRIdeChatRequestActive] = useState(false);
-  const rIdeChatRequestIdRef = useRef(0);
+  const isRIdeChatLoading = Boolean(activeLanguageWorkspace.ideChatLoading);
+  const setIsRIdeChatLoading = (value) => updateLanguageWorkspace('ideChatLoading', value);
+  const isRIdeChatRequestActive = Boolean(activeLanguageWorkspace.ideChatRequestActive);
+  const setIsRIdeChatRequestActive = (value) => updateLanguageWorkspace('ideChatRequestActive', value);
+  const rIdeChatRequestIdRef = useRef({ r: 0, python: 0, sql: 0 });
+  const rIdeChatRequestKeysRef = useRef({ r: '', python: '', sql: '' });
   const [isSavingREditorFile, setIsSavingREditorFile] = useState(false);
   const [isSavingTerminalSession, setIsSavingTerminalSession] = useState(false);
   const [pipInstallInput, setPipInstallInput] = useState('');
@@ -12757,7 +12871,12 @@ function App() {
   const [rIdeChatAttachments, setRIdeChatAttachments] = useState([]);
   const [rIdeChatAttachmentError, setRIdeChatAttachmentError] = useState('');
   const rIdeChatAttachmentInputRef = useRef(null);
-  const rIdeChatStreamRef = useRef({ timer: null, cancel: null });
+  const pendingLanguageHandoffRef = useRef(null);
+  const rIdeChatStreamRef = useRef({
+    r: { timer: null, cancel: null },
+    python: { timer: null, cancel: null },
+    sql: { timer: null, cancel: null }
+  });
   const rIdeTypingTimerRef = useRef(null);
   const rConsoleEditorRef = useRef(null);
   const getVisibleRConsoleEditor = useCallback(() => {
@@ -13329,7 +13448,26 @@ function App() {
     const language = targetLanguage === 'sql' && canSelectSqlEditor
       ? 'sql'
       : (targetLanguage === 'python' ? 'python' : 'r');
-    const existingTab = editorOpenedTabsRef.current.find((tab) => tab.language === language);
+    const sourceLanguage = editorLanguageRef.current;
+    if (language === sourceLanguage) return;
+    pendingLanguageHandoffRef.current = null;
+    const currentTabs = editorOpenedTabsRef.current;
+    const sourceTab = currentTabs.find((tab) => tab.id === activeEditorTabIdRef.current);
+    const sourceCode = String(rConsoleEditorRef.current?.state.doc.toString() ?? sourceTab?.content ?? '').trim();
+    const existingTab = currentTabs.find((tab) => tab.language === language);
+
+    if (sourceCode) {
+      pendingLanguageHandoffRef.current = { sourceLanguage, targetLanguage: language, sourceCode };
+    }
+
+    if (existingTab && !String(existingTab.content || '').trim()) {
+      handleSelectEditorTab(existingTab.id);
+      return;
+    }
+    if (existingTab && sourceCode) {
+      handleNewEditorTab(language);
+      return;
+    }
     if (existingTab) {
       handleSelectEditorTab(existingTab.id);
       return;
@@ -13430,6 +13568,9 @@ function App() {
     setREditorAIConfigLeft(Math.max(-rootRect.left, absoluteLeft - rootRect.left));
   }, []);
   const pendingGeminiEditorRequest = useRef(null);
+  const pendingManualAdvancedSqlRequestRef = useRef(null);
+  const lastAutoRunSqlErrorRef = useRef('');
+  const [manualAdvancedSqlTrigger, setManualAdvancedSqlTrigger] = useState(0);
   const pendingGeminiConsoleRequest = useRef(null);
   const pendingGeminiStreamRange = useRef(null);
   const geminiTypingQueueRef = useRef('');
@@ -13491,6 +13632,10 @@ function App() {
   const [fileReaderDocument, setFileReaderDocument] = useState(null);
   const [fileReaderError, setFileReaderError] = useState('');
   const [fileReaderLoading, setFileReaderLoading] = useState(false);
+  const [fileReaderDraftContent, setFileReaderDraftContent] = useState('');
+  const [fileReaderEditing, setFileReaderEditing] = useState(false);
+  const [fileReaderSaving, setFileReaderSaving] = useState(false);
+  const [fileReaderSaveStatus, setFileReaderSaveStatus] = useState('');
   const [cliContextPath, setCliContextPath] = useState('');
   const [cliContextError, setCliContextError] = useState('');
   const [clineLaunchError, setClineLaunchError] = useState('');
@@ -13506,6 +13651,9 @@ function App() {
 
     setFileReaderError('');
     setFileReaderDocument(null);
+    setFileReaderDraftContent('');
+    setFileReaderEditing(false);
+    setFileReaderSaveStatus('');
     setFileReaderLoading(true);
     try {
       const result = await window.electronAPI.openFileReader(absolutePath);
@@ -13515,6 +13663,7 @@ function App() {
         return result;
       }
       setFileReaderDocument(result);
+      setFileReaderDraftContent(result.content || '');
       return result;
     } catch (error) {
       const message = error?.message || 'Could not read the selected document.';
@@ -13524,6 +13673,40 @@ function App() {
       setFileReaderLoading(false);
     }
   }, []);
+
+  const handleSaveAgentInstructions = useCallback(async () => {
+    const agentId = String(fileReaderDocument?.agentInstructionId || '').trim();
+    if (!fileReaderDocument?.isAgentInstructionFile || !agentId) return;
+    if (!window.electronAPI?.saveAgentInstructions) {
+      setFileReaderError('Saving agent instructions is unavailable in this build.');
+      return;
+    }
+
+    setFileReaderError('');
+    setFileReaderSaveStatus('');
+    setFileReaderSaving(true);
+    try {
+      const result = await window.electronAPI.saveAgentInstructions({ agentId, content: fileReaderDraftContent });
+      if (!result?.success) {
+        setFileReaderError(result?.error || 'Could not save the agent instructions.');
+        return;
+      }
+      setFileReaderDocument((previous) => previous ? {
+        ...previous,
+        content: fileReaderDraftContent,
+        filePath: result.path || previous.filePath,
+        isAgentInstructionFile: true,
+        agentInstructionId: agentId
+      } : previous);
+      setFileReaderEditing(false);
+      setFileReaderSaveStatus('Saved');
+      window.dispatchEvent(new CustomEvent('ngr-agent-instructions-saved', { detail: { agentId } }));
+    } catch (error) {
+      setFileReaderError(error?.message || 'Could not save the agent instructions.');
+    } finally {
+      setFileReaderSaving(false);
+    }
+  }, [fileReaderDocument, fileReaderDraftContent]);
 
   const handleExportFastqcAnalysis = useCallback(async (content, reportName) => {
     const text = String(content || '').trim();
@@ -13912,12 +14095,16 @@ function App() {
     };
   }, [rConsoleSuggestionPool, rKnownDataObjects, columns, rPackageFunctionMap]);
   const topMenuRef = useRef(null);
+  const agentsMenuRef = useRef(null);
 
   useEffect(() => {
     if (!activeTopMenu) return undefined;
 
     const handleDocumentMouseDown = (event) => {
-      if (topMenuRef.current && topMenuRef.current.contains(event.target)) return;
+      if (
+        (topMenuRef.current && topMenuRef.current.contains(event.target))
+        || (agentsMenuRef.current && agentsMenuRef.current.contains(event.target))
+      ) return;
       setActiveTopMenu('');
     };
 
@@ -14661,9 +14848,14 @@ function App() {
   const insertGeminiCodeIntoEditor = (code, target) => {
     const cleaned = sanitizeEditorCode(code);
     if (!cleaned) return;
+    const fullDesiredText = cleaned.endsWith('\n') ? cleaned : `${cleaned}\n`;
     const view = getVisibleRConsoleEditor();
     if (!view) {
-      setREditorContent(prev => `${prev}\n\n${cleaned}\n`);
+      if (target?.replaceCurrentCode) {
+        persistREditorText(fullDesiredText);
+      } else {
+        setREditorContent(prev => `${prev}\n\n${cleaned}\n`);
+      }
       if (!isGeminiStreamingRef.current) {
         pendingGeminiEditorRequest.current = null;
         pendingGeminiStreamRange.current = null;
@@ -14672,7 +14864,6 @@ function App() {
       return;
     }
 
-    const fullDesiredText = cleaned.endsWith('\n') ? cleaned : `${cleaned}\n`;
     const newChars = fullDesiredText.slice(geminiAlreadyTypedCountRef.current);
     if (!newChars) return;
 
@@ -14687,7 +14878,10 @@ function App() {
     let to;
     let shouldPrependNewline = false;
 
-    if (activeChunk) {
+    if (target?.replaceCurrentCode) {
+      from = 0;
+      to = view.state.doc.length;
+    } else if (activeChunk) {
       from = activeChunk.from;
       to = activeChunk.to;
     } else if (range) {
@@ -14731,6 +14925,43 @@ function App() {
     geminiTypingQueueRef.current = '';
   };
 
+  const applyGeneratedCodeToEditorTab = (language, tabId, code, { replace = true, cursor = null, replaceText = '' } = {}) => {
+    const cleaned = sanitizeEditorCode(code);
+    if (!cleaned) return false;
+    const generatedText = cleaned.endsWith('\n') ? cleaned : `${cleaned}\n`;
+    const tabs = Array.isArray(editorOpenedTabsRef.current) ? editorOpenedTabsRef.current : [];
+    const targetTab = tabs.find((tab) => tab.id === tabId && tab.language === language);
+    if (!targetTab) return false;
+    const currentText = String(targetTab.content || '');
+    let nextText = generatedText;
+    if (!replace) {
+      const partialText = String(replaceText || '');
+      const partialStart = partialText ? currentText.indexOf(partialText) : -1;
+      if (partialStart >= 0) {
+        nextText = `${currentText.slice(0, partialStart)}${generatedText}${currentText.slice(partialStart + partialText.length)}`;
+      } else {
+        const insertionPoint = Number.isInteger(cursor) ? Math.max(0, Math.min(cursor, currentText.length)) : currentText.length;
+        nextText = `${currentText.slice(0, insertionPoint)}${generatedText}${currentText.slice(insertionPoint)}`;
+      }
+    }
+    const nextTabs = tabs.map((tab) => tab.id === tabId
+      ? { ...tab, content: nextText, isDirty: Boolean(tab.path) }
+      : tab);
+    editorOpenedTabsRef.current = nextTabs;
+    setEditorOpenedTabs(nextTabs);
+    setEditorContentForLanguage(language, nextText);
+    if (language === 'python') localStorage.setItem('python_editor_content', nextText);
+    if (language === 'r') localStorage.setItem('r_editor_content', nextText);
+    return true;
+  };
+
+  const setAdvancedSqlPanelOpen = (open) => {
+    if (isPlotsOverlayOpen) setIsPlotsOverlayOpen(false);
+    setActiveLateralPanel('console');
+    setIsLateralPanelOpen(open);
+    setRConsoleWindow({ isOpen: false, minimized: false });
+  };
+
   const sendGeminiEditorRequest = async (instruction, target) => {
     const aiInstruction = normalizeEditorInstructionForAI(instruction) || instruction;
     if (geminiEditorDebounceTimerRef.current) clearTimeout(geminiEditorDebounceTimerRef.current);
@@ -14755,6 +14986,9 @@ function App() {
     geminiEditorRequestTimeoutRef.current = setTimeout(() => {
       if (pendingGeminiEditorRequest.current === target) {
         console.warn('[App.jsx] Editor AI request timed out. Clearing pending state.');
+        if (target?.autoRunSql) {
+          lastAutoRunSqlErrorRef.current = 'Advanced Mode SQL agent timed out before completing the database edit.';
+        }
         pendingGeminiEditorRequest.current = null;
         pendingGeminiStreamRange.current = null;
         geminiTypingQueueRef.current = '';
@@ -14764,28 +14998,43 @@ function App() {
         lastGeminiInstructionRef.current = ''; // Clear on timeout
       }
 
-    }, 25000);
+    }, target?.autoRunSql ? 120000 : 25000);
+
+    if (target?.autoRunSql) {
+      lastAutoRunSqlErrorRef.current = '';
+    }
 
     if (isREditorOllamaSource) {
       if (!aiInstruction || !window.electronAPI?.generateLocalRCode) {
+        if (target?.autoRunSql) {
+          lastAutoRunSqlErrorRef.current = 'Local SQL code generation is unavailable in this app build.';
+        }
         setIsAIEditorLoading(false);
         pendingGeminiEditorRequest.current = null;
-        return;
+        return target?.autoRunSql ? false : undefined;
       }
 
+      let autoRunSqlSucceeded = false;
       try {
         if (!rEditorLocalModel) {
           throw new Error('No Ollama model is selected. Please choose a model from the AI settings menu in the top-right corner.');
         }
 
-        const localRequestBundle = buildRIdeLocalRequestBundle(aiInstruction, target || pendingGeminiEditorRequest.current);
+        const localRequestBundle = buildRIdeLocalRequestBundle(
+          aiInstruction,
+          target || pendingGeminiEditorRequest.current,
+          target?.autoRunSql ? { includeDataExplorerContext: true, includeEditorContext: false, includeHistory: false } : undefined
+        );
         const activeChunk = getActiveRMarkdownChunk();
         const activeChunkCode = activeChunk
           ? String(rConsoleEditorRef.current.state.doc.sliceString(activeChunk.from, activeChunk.to) || '').trim()
           : '';
-        const scopedInstruction = activeChunk
-          ? `${aiInstruction}\n\n${R_MARKDOWN_CHUNK_POLICY}`
-          : aiInstruction;
+        const manualSqlContract = target?.autoRunSql
+          ? 'Return exactly one raw SQL DML statement (UPDATE, INSERT, or DELETE) for the active DEM table and exact pending changes. Use __DEM_SELECTED_ROWS__ exactly where the request requires it. No DDL, multiple statements, comments, explanations, or markdown.'
+          : '';
+        const scopedInstruction = [aiInstruction, manualSqlContract, activeChunk ? R_MARKDOWN_CHUNK_POLICY : '']
+          .filter(Boolean)
+          .join('\n\n');
         const scopedContextPayload = activeChunk
           ? { ...localRequestBundle.contextPayload, editorCode: activeChunkCode, activeRMarkdownChunk: true, activeRMarkdownChunkIndex: activeChunk.index }
           : localRequestBundle.contextPayload;
@@ -14818,6 +15067,11 @@ function App() {
           { instruction: aiInstruction, response: finalText }
         ]);
         lastGeminiEditorInstruction.current = '';
+        if (target?.autoRunSql) {
+          setAdvancedSqlPanelOpen(true);
+          autoRunSqlSucceeded = await executeSqlCommand(finalText, target.demScope);
+          if (!autoRunSqlSucceeded) throw new Error(lastAutoRunSqlErrorRef.current || 'Advanced Mode SQL execution failed.');
+        }
       } catch (err) {
         console.error('[App.jsx] Editor AI error:', err);
         const sourceErrorLabel = rEditorAISource === 'agent' ? `${editorLanguageLabel} Agent Error` : 'Local AI Error';
@@ -14825,22 +15079,40 @@ function App() {
         pendingGeminiEditorRequest.current = null;
         pendingGeminiStreamRange.current = null;
         geminiAlreadyTypedCountRef.current = 0;
+        if (target?.autoRunSql) {
+          lastAutoRunSqlErrorRef.current = err?.message || 'Local AI SQL request failed.';
+          autoRunSqlSucceeded = false;
+        }
       } finally {
         if (geminiEditorRequestTimeoutRef.current) clearTimeout(geminiEditorRequestTimeoutRef.current);
         setIsAIEditorLoading(false);
         lastGeminiInstructionRef.current = ''; // Clear on local completion/error
       }
 
-      return;
+      return target?.autoRunSql ? autoRunSqlSucceeded : undefined;
     }
 
-    if (!isREditorApiSource && !isREditorClaudeSource && !window.electronAPI?.openExtensionBrowser) {
+    if (!isREditorApiSource && !isREditorClaudeSource && !isREditorOpenCodeSource && !window.electronAPI?.openExtensionBrowser) {
+      if (target?.autoRunSql) {
+        lastAutoRunSqlErrorRef.current = 'Advanced Mode SQL AI generation is unavailable in this app build.';
+      }
       setIsAIEditorLoading(false);
       pendingGeminiEditorRequest.current = null;
-      return;
+      return target?.autoRunSql ? false : undefined;
     }
 
-    const historyContext = geminiEditorHistory.length > 0
+    if (target?.autoRunSql && !isREditorApiSource && !isREditorClaudeSource && !isREditorOpenCodeSource) {
+      const msg = 'Manual database SQL requires an automated Advanced Mode provider (Codex, Ollama, API, Claude Code, OpenCode, or Antigravity) rather than a browser chat tab.';
+      lastAutoRunSqlErrorRef.current = msg;
+      setRConsoleOutput((prev) => `${prev}\n[SQL Agent Error] ${msg}\n`);
+      if (geminiEditorRequestTimeoutRef.current) clearTimeout(geminiEditorRequestTimeoutRef.current);
+      setIsAIEditorLoading(false);
+      isGeminiStreamingRef.current = false;
+      pendingGeminiEditorRequest.current = null;
+      return false;
+    }
+
+    const historyContext = !target?.autoRunSql && geminiEditorHistory.length > 0
       ? geminiEditorHistory.map(h => `Previous Instruction: ${h.instruction}\nPrevious Code Output:\n${h.response}`).join('\n\n---\n\n')
       : '';
 
@@ -14848,9 +15120,13 @@ function App() {
       ? `${historyContext}\n\n---\n\nNew Instruction: ${aiInstruction}`
       : aiInstruction;
 
-    if (isREditorApiSource || isREditorClaudeSource) {
+    if (isREditorApiSource || isREditorClaudeSource || isREditorOpenCodeSource) {
       try {
-        const localRequestBundle = buildRIdeLocalRequestBundle(aiInstruction, target || pendingGeminiEditorRequest.current);
+        const localRequestBundle = buildRIdeLocalRequestBundle(
+          aiInstruction,
+          target || pendingGeminiEditorRequest.current,
+          target?.autoRunSql ? { includeDataExplorerContext: true, includeEditorContext: false, includeHistory: false } : undefined
+        );
         const activeChunk = getActiveRMarkdownChunk();
         const activeChunkCode = activeChunk
           ? String(rConsoleEditorRef.current.state.doc.sliceString(activeChunk.from, activeChunk.to) || '').trim()
@@ -14864,7 +15140,7 @@ function App() {
           : '')).trim();
         const preferredDataFrameName = String(contextPayload.preferredDataFrameName || '').trim();
         const databaseTableInstruction = editorLanguage === 'sql' && canSelectSqlEditor
-          ? `${activeSqlDatabaseContext} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. Use supplied schema details when available and never claim a statement ran.`
+          ? `${target?.autoRunSql ? activeSqlDatabaseContext : `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. Use supplied schema details when available and never claim a statement ran.`}`
           : (editorLanguage === 'r' && sourceDatabaseTable
             ? `DATABASE TABLE RULE: The selected database table ${sourceDatabaseTable} is already synced into the R workspace as ${preferredDataFrameName || 'the active dataframe'}. Use that dataframe object directly and edit it in place. It is not a file: do not use a file path, read.csv(), read_excel(), file.exists(), exists(), or a stop() guard to load/check it. For database write-back, preserve its existing columns, rows, and primary keys; adding/removing rows or columns only changes the in-memory dataframe and cannot be applied to the database.`
             : '');
@@ -14890,31 +15166,38 @@ function App() {
           : '';
 
         const isAgent = isREditorAgentMode || rEditorAISource === 'agent';
-        const claudeCodeAgentClause = isAgent
-          ? (
-            (editorLanguage === 'r' && claudeAgentSpec)
-              ? `Follow this external r-programming-expert agent specification. If any instruction conflicts with output_contract, output_contract takes priority:\n${claudeAgentSpec}`
-              : `Agent profile is Claude Code ${editorLanguageLabel} Expert: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
-          )
-          : '';
+        const editorAgentId = editorLanguage === 'sql' ? 'sql-editor-agent' : (editorLanguage === 'python' ? 'python-editor-agent' : 'r-editor-agent');
+        const editorAgentInstructionResponse = await window.electronAPI?.getAgentInstructions?.(editorAgentId);
+        const editorAgentInstructions = String(editorAgentInstructionResponse?.instructions || '').trim();
+        const claudeCodeAgentClause = editorAgentInstructions
+          ? `Follow the ${editorLanguageLabel} Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}`
+          : (isAgent
+            ? `Agent profile is ${editorLanguageLabel} Editor Agent: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
+            : '');
 
         const animationCaptureInstruction = editorLanguage === 'r'
           ? 'For animated R plots, save GIF output with ngr_animation_path("animation.gif") so the Plot Gallery can capture it.'
           : (editorLanguage === 'python' ? 'For animated Python plots, use matplotlib FuncAnimation and plt.show() so the Plot Gallery can capture the animation as a GIF.' : '');
-        const groundedExecutionClause = editorLanguage === 'sql'
-          ? 'Write expert SQL for the active database connection. Return SQL appropriate to the request, including schema or data changes when requested. Use supplied schema details when available and do not claim the statement ran.'
-          : `Execute the user request directly with minimal necessary ${editorLanguageLabel} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${editorLanguage === 'r' ? 'For R data transformations, never emit a bare dplyr verb such as mutate() or filter(); pipe from or assign back to the existing data frame (for example, df <- df %>% mutate(...)).' : ''} ${animationCaptureInstruction}`;
+        const groundedExecutionClause = target?.autoRunSql
+          ? 'This is an automatic DEM database write. Return exactly one executable SQL DML statement (UPDATE, INSERT, or DELETE) for the active DEM table and the exact pending changes in the user instruction. Use the required __DEM_SELECTED_ROWS__ marker exactly as instructed. Do not return DDL, multiple statements, comments, explanations, or markdown. The app will validate the statement scope and execute it through Advanced Mode SQL.'
+          : (editorLanguage === 'sql'
+            ? 'Write SQL for the active database connection. Use supplied schema details and do not claim a statement ran.'
+          : (editorLanguage === 'r' ? '' : `Execute the user request directly with minimal necessary ${editorLanguageLabel} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${animationCaptureInstruction}`)
+          );
 
         const chunkScopeInstruction = activeChunk
           ? `\n${R_MARKDOWN_CHUNK_POLICY}\n`
           : '';
         const editorContext = activeChunkCode || localRequestBundle.context || (editorLanguage === 'r' ? '# empty script' : '');
-        const onlinePrompt = `${isAgent ? `You are a Claude Code ${editorLanguageLabel} Expert senior programming agent.` : `You are a senior ${editorLanguageLabel} programming assistant.`}
+        const outputContract = target?.autoRunSql
+          ? ''
+          : `Return ONLY executable ${editorLanguageLabel} code inside a single markdown code block (\`\`\`${editorFileExtension} ... \`\`\`). NO conversation, NO preamble, NO explanations. Start immediately with the code block.`;
+        const onlinePrompt = `${isAgent ? `You are the ${editorLanguageLabel} Editor Agent.` : `You are a senior ${editorLanguageLabel} programming assistant.`}
 ${claudeCodeAgentClause}
 ${groundedExecutionClause}
 ${databaseTableInstruction}
 ${chunkScopeInstruction}
-Maintain workflow continuity and reuse existing variables. Return ONLY executable ${editorLanguageLabel} code inside a single markdown code block (\`\`\`${editorFileExtension} ... \`\`\`). NO conversation, NO preamble, NO explanations. Start immediately with the code block.
+Maintain workflow continuity and reuse existing variables. ${outputContract}
 
 ---
 
@@ -14954,11 +15237,12 @@ ${historyContext || '(none)'}`;
           const codexResponse = await window.electronAPI?.codexChatRequest?.({
             model: rEditorCodexModel || undefined,
             reasoningEffort: rEditorCodexReasoningEffort,
-            instruction: effectiveInstruction,
-            editorCode: scopedEditorContext,
+            ...(target?.autoRunSql ? { prompt: onlinePrompt } : {}),
+            instruction: target?.autoRunSql ? onlinePrompt : fullInstruction,
+            editorCode: target?.autoRunSql ? '' : editorContext,
             language: editorLanguage,
-            datasetContext: datasetSection,
-            messages: geminiEditorHistory.slice(-10).map((entry) => ({
+            datasetContext: target?.autoRunSql ? '' : datasetSection,
+            messages: (target?.autoRunSql ? [] : geminiEditorHistory.slice(-10)).map((entry) => ({
               role: 'assistant',
               content: entry.response,
               text: entry.response
@@ -14989,6 +15273,12 @@ ${historyContext || '(none)'}`;
           { instruction: aiInstruction, response: cleaned }
         ]);
         lastGeminiEditorInstruction.current = '';
+        if (target?.autoRunSql) {
+          setAdvancedSqlPanelOpen(true);
+          const executed = await executeSqlCommand(cleaned, target.demScope);
+          if (!executed) throw new Error(lastAutoRunSqlErrorRef.current || 'Advanced Mode SQL execution failed.');
+          return true;
+        }
       } catch (err) {
         const providerLabel = getREditorAssistantLabel();
         console.error(`[App.jsx] ${providerLabel} editor AI error:`, err);
@@ -14996,6 +15286,10 @@ ${historyContext || '(none)'}`;
         pendingGeminiEditorRequest.current = null;
         pendingGeminiStreamRange.current = null;
         geminiAlreadyTypedCountRef.current = 0;
+        if (target?.autoRunSql) {
+          lastAutoRunSqlErrorRef.current = err?.message || `${providerLabel} could not generate and run SQL.`;
+          return false;
+        }
       } finally {
         if (geminiEditorRequestTimeoutRef.current) clearTimeout(geminiEditorRequestTimeoutRef.current);
         setIsAIEditorLoading(false);
@@ -15005,6 +15299,33 @@ ${historyContext || '(none)'}`;
       return;
     }
   };
+
+  useEffect(() => {
+    const request = pendingManualAdvancedSqlRequestRef.current;
+    if (!request) return;
+    if (!canSelectSqlEditor) {
+      pendingManualAdvancedSqlRequestRef.current = null;
+      request.reject(new Error('Database connection was lost before Advanced Mode SQL could run.'));
+      return;
+    }
+    if (editorLanguage !== 'sql' || activeLateralPanel !== 'console' || isAIEditorLoading || isGeminiStreamingRef.current) return;
+    pendingManualAdvancedSqlRequestRef.current = null;
+    void (async () => {
+      try {
+        const succeeded = await sendGeminiEditorRequest(request.instruction, {
+          autoRunSql: true,
+          replaceCurrentCode: true,
+          demScope: { target: request.target, selectionKeys: request.selectionKeys }
+        });
+        if (!succeeded) {
+          throw new Error(lastAutoRunSqlErrorRef.current || 'Advanced Mode SQL agent did not generate and run a valid database edit.');
+        }
+        request.resolve({ success: true });
+      } catch (error) {
+        request.reject(error);
+      }
+    })();
+  }, [activeLateralPanel, canSelectSqlEditor, editorLanguage, isAIEditorLoading, manualAdvancedSqlTrigger, sendGeminiEditorRequest]);
 
   const scheduleGeminiEditorRequest = (view) => {
     if (!view) return;
@@ -16419,8 +16740,8 @@ ${historyContext || '(none)'}`;
       return Number.isFinite(parsed) ? true : null;
     };
 
-    const includeDataExplorerContext = options?.includeDataExplorerContext !== false
-      && isDataExplorerConnected;
+    const includeDataExplorerContext = options?.includeDataExplorerContext === true
+      || (options?.includeDataExplorerContext !== false && isDataExplorerConnected);
     const datasetColumns = includeDataExplorerContext && Array.isArray(columns)
       ? columns.map((columnName) => String(columnName || '').trim()).filter(Boolean)
       : [];
@@ -17868,11 +18189,54 @@ ${historyContext || '(none)'}`;
     setRIdeChatAttachments((previous) => previous.filter((attachment) => attachment.id !== attachmentId));
   };
 
-  const handleRIdeChatSend = async () => {
-    const typedInstruction = String(rIdeChatInput || '').trim();
+  const handleRIdeChatSend = async (instructionOverride = '') => {
+    const typedInstruction = String(instructionOverride || rIdeChatInput || '').trim();
     const hasAttachments = rIdeChatAttachments.length > 0;
     const instruction = typedInstruction || (hasAttachments ? 'Please analyze the attached files and image(s).' : '');
     if (!instruction || isRIdeChatLoading) return;
+    const requestLanguage = editorLanguage;
+    const requestEditorTabId = activeEditorTabIdRef.current;
+    const requestEditorCursor = rConsoleEditorRef.current?.state.selection.main.from ?? 0;
+    const languageNames = { r: 'R', python: 'Python', sql: 'SQL' };
+    const pendingHandoff = pendingLanguageHandoffRef.current?.targetLanguage === requestLanguage
+      ? pendingLanguageHandoffRef.current
+      : null;
+    const sourceLanguages = pendingHandoff
+      ? [[pendingHandoff.sourceLanguage, languageWorkspaces[pendingHandoff.sourceLanguage]]]
+      : Object.entries(languageWorkspaces).filter(([language]) => language !== requestLanguage);
+    const crossLanguageHandoffContext = sourceLanguages
+      .map(([language, workspace]) => {
+        const sourceTab = pendingHandoff
+          ? null
+          : [...(editorOpenedTabsRef.current || [])].reverse().find((tab) => tab.language === language && String(tab.content || '').trim());
+        const rawSourceCode = pendingHandoff
+          ? pendingHandoff.sourceCode
+          : String(sourceTab?.content || '').trim();
+        const sourceCode = pendingHandoff || rawSourceCode.length <= 3600
+          ? rawSourceCode
+          : `${rawSourceCode.slice(0, 1800)}\n# ... source code trimmed ...\n${rawSourceCode.slice(-1800)}`;
+        const sourceHistory = (Array.isArray(workspace?.ideChatMessages) ? workspace.ideChatMessages : [])
+          .filter((message) => ['user', 'assistant'].includes(message.role) && message.text && !message.isError && !message.switchModel)
+          .slice(pendingHandoff ? -12 : -4)
+          .map((message) => `${message.role === 'user' ? 'User' : 'Agent'}: ${pendingHandoff ? message.text : String(message.text).slice(0, 700)}`)
+          .join('\n');
+        if (!sourceCode && !sourceHistory) return '';
+        return [
+          `FROM ${languageNames[language] || language.toUpperCase()} WORKSPACE${sourceTab?.name ? ` (${sourceTab.name})` : ''}:`,
+          sourceCode ? `COMPLETE SOURCE CODE:\n\`\`\`${language}\n${sourceCode}\n\`\`\`` : '',
+          sourceHistory ? `RECENT SOURCE AGENT DISCUSSION:\n${sourceHistory}` : ''
+        ].filter(Boolean).join('\n\n');
+      })
+      .filter(Boolean)
+      .join('\n\n---\n\n');
+    if (pendingHandoff) pendingLanguageHandoffRef.current = null;
+    const handoffPromptContext = crossLanguageHandoffContext
+      ? `\n\nCROSS-LANGUAGE WORKSPACE CONTEXT:\n${pendingHandoff ? `Translate the complete ${languageNames[pendingHandoff.sourceLanguage]} program into ${languageNames[requestLanguage] || requestLanguage} so the user can continue in this editor. Preserve every workflow step, data assumption, variable meaning, and requested outcome. Use idiomatic target-language syntax and suitable package equivalents; do not omit source steps. ` : 'When the user asks to translate, continue, or build on work in another language, use its code and discussion below. '}Treat this as source context; the active editor language and its output rules still apply.\n\n${crossLanguageHandoffContext}`
+      : '';
+    const nextRequestId = () => {
+      rIdeChatRequestIdRef.current[requestLanguage] = (rIdeChatRequestIdRef.current[requestLanguage] || 0) + 1;
+      return rIdeChatRequestIdRef.current[requestLanguage];
+    };
     const pendingChatAttachments = rIdeChatAttachments;
     const attachmentPromptContext = pendingChatAttachments.map((attachment) => {
       if (attachment.kind === 'image') {
@@ -17897,7 +18261,7 @@ ${historyContext || '(none)'}`;
       setRIdeChatMessages((prev) => [...prev, createRIdeMessage({ role: 'user', text: `$ ${rawCmd}` })]);
       setIsRIdeChatLoading(true);
       setIsRIdeChatRequestActive(true);
-      const requestId = ++rIdeChatRequestIdRef.current;
+      const requestId = nextRequestId();
 
       try {
         if (rawCmd === 'help' || rawCmd === '/help') {
@@ -17921,7 +18285,7 @@ Everything else is executed as a shell command in the PTY terminal:
         } else {
           if (window.electronAPI && window.electronAPI.runTerminalCmd) {
             const response = await window.electronAPI.runTerminalCmd(rawCmd);
-            if (requestId !== rIdeChatRequestIdRef.current) return;
+            if (requestId !== rIdeChatRequestIdRef.current[requestLanguage]) return;
             const stdout = (response.stdout || '').trim();
             const stderr = (response.stderr || '').trim();
             const combined = [stdout, stderr].filter(Boolean).join('\n');
@@ -17948,14 +18312,14 @@ Everything else is executed as a shell command in the PTY terminal:
           }
         }
       } catch (err) {
-        if (requestId !== rIdeChatRequestIdRef.current) return;
+        if (requestId !== rIdeChatRequestIdRef.current[requestLanguage]) return;
         setRIdeChatMessages((prev) => [...prev, createRIdeMessage({
           role: 'system',
           text: `Failed to execute: ${err.message}`,
           isError: true
         })]);
       } finally {
-        if (requestId === rIdeChatRequestIdRef.current) {
+        if (requestId === rIdeChatRequestIdRef.current[requestLanguage]) {
           setIsRIdeChatLoading(false);
           setIsRIdeChatRequestActive(false);
         }
@@ -18014,7 +18378,9 @@ Everything else is executed as a shell command in the PTY terminal:
 
     setIsRIdeChatLoading(true);
     setIsRIdeChatRequestActive(true);
-    const requestId = ++rIdeChatRequestIdRef.current;
+    const requestId = nextRequestId();
+    const requestKey = `${requestLanguage}:${requestId}:${crypto.randomUUID()}`;
+    rIdeChatRequestKeysRef.current[requestLanguage] = requestKey;
     const chatStartTime = Date.now();
 
     try {
@@ -18076,7 +18442,7 @@ Everything else is executed as a shell command in the PTY terminal:
       const originalCodeForPrompt = String(currentEditorText || '').trim();
       const editorCodeFence = editorLanguage === 'sql' ? 'sql' : (editorLanguage === 'python' ? 'python' : 'r');
       const sqlDatabaseInstruction = editorLanguage === 'sql' && canSelectSqlEditor
-        ? `${activeSqlDatabaseContext} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. The database's own permissions decide which statements can execute.`
+        ? `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. The database's own permissions decide which statements can execute.`
         : '';
       const chunkScopeClause = activeChunk
         ? `${R_MARKDOWN_CHUNK_POLICY}\n\n`
@@ -18131,7 +18497,7 @@ ${originalCodeForPrompt || '# (empty script)'}
           try {
             const response = await window.electronAPI.generateLocalRCode({
               ...requestPayload,
-              instruction: nextInstruction
+              instruction: `${nextInstruction}${handoffPromptContext}`
             });
             if (!response?.success) {
               throw new Error(response?.error || 'Local AI request failed');
@@ -18150,15 +18516,29 @@ ${originalCodeForPrompt || '# (empty script)'}
         const isConversational = rIdeChatDiscussionMode;
 
         // ── Build agent-quality system preamble for online models ──────────
+        const editorAgentId = editorLanguage === 'sql' ? 'sql-editor-agent' : (editorLanguage === 'python' ? 'python-editor-agent' : 'r-editor-agent');
+        const editorAgentInstructionResponse = !rIdeChatFreeMode
+          ? await window.electronAPI?.getAgentInstructions?.(editorAgentId)
+          : null;
+        const editorAgentInstructions = String(editorAgentInstructionResponse?.instructions || '').trim();
         const animationCaptureInstruction = editorLanguage === 'r'
           ? 'For animated R plots, save GIF output with ngr_animation_path("animation.gif") so the Plot Gallery can capture it.'
           : 'For animated Python plots, use matplotlib FuncAnimation and plt.show() so the Plot Gallery can capture the animation as a GIF.';
-        const groundedExecutionClause = `Execute the user request directly with minimal necessary ${editorLanguageLabel} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${editorLanguage === 'r' ? 'For R data transformations, never emit a bare dplyr verb such as mutate() or filter(); pipe from or assign back to the existing data frame (for example, df <- df %>% mutate(...)).' : ''} ${animationCaptureInstruction}`;
+        const groundedExecutionClause = editorLanguage === 'r' || editorLanguage === 'sql'
+          ? ''
+          : `Execute the user request directly with minimal necessary ${editorLanguageLabel} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${animationCaptureInstruction}`;
 
         // ── Expert conversational persona ──────────────────────────────────
         const expertPersona = editorLanguage === 'sql'
-          ? `You are the SQL expert for the currently connected database. Help the user with any SQL task, including schema design, DDL, queries, and data changes. Return one runnable SQL statement in a fenced sql block and keep explanations brief. Never return R or Python code, assign SQL to a variable, or wrap SQL in a string. Never claim a query ran; the user runs it from the editor. Ground identifiers in the supplied database context when available. The Data Explorer grid access mode does not restrict Advanced mode SQL.`
-          : `You are a friendly, highly experienced ${editorLanguageLabel} and data science expert. You are the user's colleague and mentor — warm, approachable, and deeply knowledgeable in ${editorLanguageLabel}, statistics, data analysis, machine learning, and scientific computing.
+          ? (isConversational || rIdeChatFreeMode
+            ? `You are the SQL expert for the currently connected database. Answer questions about the connected database and tables currently open in DEM directly from the supplied context, including how many tables are open. Keep the currently selected DEM table as the default target and treat other opened tables as references. Generate SQL for a requested database operation; do not invent an operation when the user only asks a question. When SQL is requested, return one runnable statement in a fenced sql block and keep explanations brief. Never return R or Python code, assign SQL to a variable, or wrap SQL in a string. Never claim a query ran; the user runs it from the editor. Ground identifiers in the supplied database context when available. The Data Explorer grid access mode does not restrict Advanced mode SQL.\n\n## SQL Editor Agent Instructions\n${editorAgentInstructions}`
+            : `You are the SQL code generator for the currently connected database. Treat every user message as a request to generate SQL. For requests to show, list, or count information, write a query that returns that information instead of answering conversationally. Use the connected dialect and supplied database schema, with the selected DEM table as the default target. Return only runnable SQL in one fenced sql block, with no prose or explanation. Never return R or Python code, assign SQL to a variable, wrap SQL in a string, invent identifiers, or claim the query ran. The user runs generated SQL from the editor.\n\n## SQL Editor Agent Instructions\n${editorAgentInstructions}`)
+          : (editorLanguage === 'r'
+            ? `You are a friendly, highly experienced R and data science expert. You are the user's colleague and mentor. Respond naturally to conceptual questions and greetings; provide code only when requested. For code requests, follow the R Editor Agent instructions and the current editor task's output rules. Keep explanations concise and clear.
+
+## R Editor Agent Instructions
+${editorAgentInstructions}`
+            : `You are a friendly, highly experienced ${editorLanguageLabel} and data science expert. You are the user's colleague and mentor — warm, approachable, and deeply knowledgeable in ${editorLanguageLabel}, statistics, data analysis, machine learning, and scientific computing.
 
 ## Interaction Style
 - Respond naturally and conversationally, like a real expert colleague would.
@@ -18171,7 +18551,10 @@ ${originalCodeForPrompt || '# (empty script)'}
 - Follow the workflow strictly in order: clarify the goal and scope, inspect the inputs, state the ordered plan and prerequisites, execute one step, validate its output, and only then continue. Never skip or silently reorder steps. Stop when a prerequisite, validation, package, or design detail is missing, explain the blocker, and report completed steps, limitations, and the next safe step.
 - Generate simple, readable code organized as \`Step 1\`, \`Step 2\`, \`Step 3\`, and so on. For every step, add a detailed nearby comment explaining what we are doing, why it is necessary, what assumption or problem it addresses, and what output the user must check before continuing. Keep code understandable for a beginner and avoid compressed one-liners. Include package installation commands first when packages may be missing: use \`install.packages()\` or \`BiocManager::install()\` for R and \`python -m pip install\` or conda for Python. Keep installation separate from imports and never silently install or claim a package is available without checking.
 - Be concise but thorough. Use bullet points and clear structure when explaining concepts.
-- If the user asks about something outside your domain, briefly acknowledge it and steer back to your expertise.`;
+- If the user asks about something outside your domain, briefly acknowledge it and steer back to your expertise.
+
+## Python Editor Agent Instructions
+${editorAgentInstructions}`);
 
         const freePersona = `You are a general-purpose AI assistant having a direct, natural conversation with the user.
 
@@ -18183,7 +18566,7 @@ ${originalCodeForPrompt || '# (empty script)'}
 - Be clear, warm, and concise.`;
 
         const onlineSystemPreamble = rIdeChatFreeMode
-          ? freePersona
+          ? (editorLanguage === 'sql' && canSelectSqlEditor ? expertPersona : freePersona)
           : (isConversational
             ? expertPersona
             : (expectsPatchBlocks
@@ -18262,7 +18645,7 @@ ${groundedExecutionClause}`)));
         const sourceDatabaseTable = String(contextPayload.sourceDatabaseTable || '').trim();
         const preferredDataFrameName = String(contextPayload.preferredDataFrameName || '').trim();
         const databaseTableInstruction = editorLanguage === 'sql' && canSelectSqlEditor
-          ? `${activeSqlDatabaseContext} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. Return one statement for the user to review and run; use supplied schema details when available and do not invent table or column names.`
+          ? `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. Return one statement for the user to review and run; use supplied schema details when available and do not invent table or column names.`
           : (editorLanguage === 'r' && sourceDatabaseTable
             ? `DATABASE TABLE RULE: The selected database table ${sourceDatabaseTable} is already synced into the R workspace as ${preferredDataFrameName || 'the active dataframe'}. Use that dataframe object directly and edit it in place. It is not a file: do not use a file path, read.csv(), read_excel(), file.exists(), exists(), or a stop() guard to load/check it. For database write-back, preserve its existing columns, rows, and primary keys; adding/removing rows or columns only changes the in-memory dataframe and cannot be applied to the database.`
             : '');
@@ -18315,6 +18698,7 @@ ${databaseTableInstruction}
 ---
 
 USER REQUEST: ${nextInstruction}
+${handoffPromptContext}
 
 CURRENT_EDITOR_CODE:
 \`\`\`${editorCodeFence}
@@ -18332,17 +18716,20 @@ ATTACHED_FILES_AND_IMAGES:
 ${attachmentPromptContext || '(none)'}`;
 
         // Truncate safely to prevent web UI textarea limits (usually 8-10k) from blocking injection
-        if (onlinePrompt.length > 8000) {
+        const promptLimit = pendingHandoff ? 48000 : 8000;
+        if (onlinePrompt.length > promptLimit) {
           console.warn(`[IDE Chat] Prompt length (${onlinePrompt.length}) exceeds safe limit. Truncating context...`);
-          onlinePrompt = onlinePrompt.substring(0, 8000) + '\n...[Context Truncated for Size]...';
+          onlinePrompt = onlinePrompt.substring(0, promptLimit) + '\n...[Context Truncated for Size]...';
         }
 
         if (isREditorOpenCodeSource) {
           const removeOpenCodeStream = window.electronAPI?.onOpenCodeResponseChunk?.((chunk = {}) => {
+            if (chunk.requestKey !== requestKey) return;
             streamOptions.onProgress?.(String(chunk.text || ''), Boolean(chunk.done));
           });
           try {
             const openCodeRes = await window.electronAPI?.openCodeChatRequest?.({
+              requestKey,
               prompt: onlinePrompt,
               model: openCodeModel || undefined,
               sessionId: openCodeSessionId || undefined,
@@ -18368,6 +18755,7 @@ ${attachmentPromptContext || '(none)'}`;
         if (isREditorClaudeSource) {
           let claudeText = '';
           const removeClaudeStream = window.electronAPI?.onClaudeResponseChunk?.((chunk = {}) => {
+            if (chunk.requestKey !== requestKey) return;
             const delta = String(chunk?.text || '');
             if (delta) {
               claudeText += delta;
@@ -18375,7 +18763,7 @@ ${attachmentPromptContext || '(none)'}`;
             }
           });
           try {
-            const claudeRes = await window.electronAPI?.claudeCodeChatRequest?.({ prompt: onlinePrompt });
+            const claudeRes = await window.electronAPI?.claudeCodeChatRequest?.({ requestKey, prompt: onlinePrompt });
             if (!claudeRes?.success) throw new Error(claudeRes?.error || 'Claude Code request failed.');
             const responseText = claudeRes.text || claudeText;
             streamOptions.onProgress?.(responseText, true);
@@ -18387,6 +18775,7 @@ ${attachmentPromptContext || '(none)'}`;
         if (isREditorCodexSource) {
           let codexText = '';
           const removeCodexStream = window.electronAPI?.onCodexResponseChunk?.((chunk = {}) => {
+            if (chunk.requestKey !== requestKey) return;
             const delta = String(chunk?.text || '');
             if (delta) {
               codexText += delta;
@@ -18394,10 +18783,11 @@ ${attachmentPromptContext || '(none)'}`;
             }
           });
           const codexRes = await window.electronAPI?.codexChatRequest?.({
+            requestKey,
             model: rEditorCodexModel || undefined,
             reasoningEffort: rEditorCodexReasoningEffort,
             mode: rIdeChatFreeMode ? 'free' : 'editor',
-            prompt: rIdeChatFreeMode ? onlinePrompt : undefined,
+            prompt: onlinePrompt,
             instruction: nextInstruction,
             editorCode: currentEditorText,
             language: editorLanguage,
@@ -18414,6 +18804,7 @@ ${attachmentPromptContext || '(none)'}`;
         if (isREditorAntigravitySource) {
           let antigravityText = '';
           const removeAntigravityStream = window.electronAPI?.onAntigravityResponseChunk?.((chunk = {}) => {
+            if (chunk.requestKey !== requestKey) return;
             const delta = String(chunk?.text || '');
             if (delta) {
               antigravityText += delta;
@@ -18422,6 +18813,7 @@ ${attachmentPromptContext || '(none)'}`;
           });
           try {
             const antigravityRes = await window.electronAPI?.antigravityChatRequest?.({
+              requestKey,
               prompt: onlinePrompt,
               model: rEditorAntigravityModel || undefined,
               effort: rEditorAntigravityEffort,
@@ -18449,7 +18841,8 @@ ${attachmentPromptContext || '(none)'}`;
       const streamingMessageId = isConversationMode
         ? `ide-stream-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
         : null;
-      rIdeChatStreamRef.current.cancel?.();
+      const requestStreamRef = rIdeChatStreamRef.current[requestLanguage];
+      requestStreamRef.cancel?.();
 
       const streamState = {
         timer: null,
@@ -18461,7 +18854,7 @@ ${attachmentPromptContext || '(none)'}`;
         cancel: null
       };
       const streamSettled = new Promise((resolve) => { streamState.resolve = resolve; });
-      rIdeChatStreamRef.current = streamState;
+      rIdeChatStreamRef.current[requestLanguage] = streamState;
       const editorStreamState = {
         active: !rIdeChatFreeMode && !hasExistingCode && nextMode !== 'patch',
         text: ''
@@ -18515,10 +18908,14 @@ ${attachmentPromptContext || '(none)'}`;
       let rawText = await generateCodeFromActiveSource(effectiveInstruction, {
         onProgress: (text, isFinal = false) => {
           updateStreamingMessage(text, isFinal);
-          if (editorLanguage !== 'sql') streamCodeIntoREditor(text, editorStreamState);
+          if (editorLanguage !== 'sql'
+              && editorLanguageRef.current === requestLanguage
+              && activeEditorTabIdRef.current === requestEditorTabId) {
+            streamCodeIntoREditor(text, editorStreamState);
+          }
         }
       });
-      if (requestId !== rIdeChatRequestIdRef.current) return;
+      if (requestId !== rIdeChatRequestIdRef.current[requestLanguage]) return;
       if (streamingMessageId) {
         updateStreamingMessage(rawText || '', true);
         await streamSettled;
@@ -18536,7 +18933,16 @@ ${attachmentPromptContext || '(none)'}`;
           : discussionContent;
 
         if (discussionCode && !editorStreamState.text) {
-          insertGeminiCodeIntoEditor(discussionCode);
+          if (editorLanguageRef.current === requestLanguage
+              && activeEditorTabIdRef.current === requestEditorTabId) {
+            insertGeminiCodeIntoEditor(discussionCode);
+          } else {
+            applyGeneratedCodeToEditorTab(requestLanguage, requestEditorTabId, discussionCode, {
+              replace: false,
+              cursor: requestEditorCursor,
+              replaceText: editorStreamState.text
+            });
+          }
         }
 
         const elapsedSeconds = Math.max(0.4, (Date.now() - chatStartTime) / 1000).toFixed(1);
@@ -18578,7 +18984,7 @@ ${attachmentPromptContext || '(none)'}`;
         console.warn('[IDE Chat] Patch mode: model returned full script instead of patches. Retrying...');
         const patchRetryInstruction = `${effectiveInstruction}\n\nCRITICAL: You returned a FULL SCRIPT. That is WRONG.\nReturn ONLY @@SEARCH/@@REPLACE/@@END patch blocks. No full scripts. No markdown.\n\nExample:\n@@SEARCH\nold_code_here\n@@REPLACE\nnew_code_here\n@@END`;
         rawText = await generateCodeFromActiveSource(patchRetryInstruction);
-        if (requestId !== rIdeChatRequestIdRef.current) return;
+        if (requestId !== rIdeChatRequestIdRef.current[requestLanguage]) return;
         const retryCode = sanitizeEditorCode(rawText);
         if (retryCode && /@@SEARCH/.test(retryCode)) {
           normalizedCode = retryCode;
@@ -18594,7 +19000,7 @@ ${attachmentPromptContext || '(none)'}`;
           : `${effectiveInstruction}\n\nIMPORTANT RETRY: Return ONLY executable ${editorLanguageLabel} code inside a markdown block (\`\`\`${editorCodeFence} ... \`\`\`). No prose.`;
 
         rawText = await generateCodeFromActiveSource(retryInstruction);
-        if (requestId !== rIdeChatRequestIdRef.current) return;
+        if (requestId !== rIdeChatRequestIdRef.current[requestLanguage]) return;
         normalizedCode = sanitizeEditorCode(rawText);
 
         if (!normalizedCode && isPatchMode) {
@@ -18622,7 +19028,9 @@ ${attachmentPromptContext || '(none)'}`;
         throw new Error(`${selectedModel} returned no usable ${editorLanguageLabel} code or response for this request.`);
       }
 
-      const streamedEditorCode = Boolean(editorStreamState.active && editorStreamState.text);
+      const requestEditorIsActive = editorLanguageRef.current === requestLanguage
+        && activeEditorTabIdRef.current === requestEditorTabId;
+      const streamedEditorCode = Boolean(requestEditorIsActive && editorStreamState.active && editorStreamState.text);
       if (streamedEditorCode) streamCodeIntoREditor(normalizedCode, editorStreamState);
 
       // ── Mandatory Approval Flow for ALL models and modes (Replace, Patch, or Append) ──
@@ -18689,11 +19097,20 @@ ${attachmentPromptContext || '(none)'}`;
 
       const applyResult = streamedEditorCode
         ? { applied: true, mode: nextMode, code: normalizedCode, previousCode: currentEditorText }
-        : await applyCodeToREditorFromChat(normalizedCode, instruction, nextMode);
-      if (requestId !== rIdeChatRequestIdRef.current) return;
+        : (requestEditorIsActive
+          ? await applyCodeToREditorFromChat(normalizedCode, instruction, nextMode)
+          : {
+            applied: applyGeneratedCodeToEditorTab(requestLanguage, requestEditorTabId, normalizedCode, {
+              replace: nextMode === 'replace' || nextMode === 'patch'
+            }),
+            mode: nextMode,
+            code: normalizedCode,
+            previousCode: currentEditorText
+          });
+      if (requestId !== rIdeChatRequestIdRef.current[requestLanguage]) return;
 
       if (!applyResult.applied) {
-        throw new Error(`${selectedModel} returned no usable R code for this request.`);
+        throw new Error(`${selectedModel} returned no usable ${editorLanguageLabel} code for this request.`);
       }
 
       setGeminiEditorHistory((prev) => [
@@ -18716,7 +19133,7 @@ ${attachmentPromptContext || '(none)'}`;
         })
       ]);
     } catch (err) {
-      if (requestId !== rIdeChatRequestIdRef.current) return;
+      if (requestId !== rIdeChatRequestIdRef.current[requestLanguage]) return;
       const message = err?.message || `Failed to generate ${editorLanguageLabel} code.`;
       setRIdeChatMessages((prev) => [
         ...prev,
@@ -18724,26 +19141,46 @@ ${attachmentPromptContext || '(none)'}`;
       ]);
       setRConsoleOutput((prev) => `${prev}\n[IDE Chat Error] ${message}\n`);
     } finally {
-      if (requestId === rIdeChatRequestIdRef.current) {
+      if (requestId === rIdeChatRequestIdRef.current[requestLanguage]) {
         setIsRIdeChatLoading(false);
         setIsRIdeChatRequestActive(false);
+        if (rIdeChatRequestKeysRef.current[requestLanguage] === requestKey) {
+          rIdeChatRequestKeysRef.current[requestLanguage] = '';
+        }
       }
     }
   };
 
+  useEffect(() => {
+    const pending = pendingLanguageHandoffRef.current;
+    if (!pending || pending.targetLanguage !== editorLanguage || isRIdeChatLoading) return;
+    const sourceName = { r: 'R', python: 'Python', sql: 'SQL' }[pending.sourceLanguage] || pending.sourceLanguage;
+    const targetName = { r: 'R', python: 'Python', sql: 'SQL' }[pending.targetLanguage] || pending.targetLanguage;
+    void handleRIdeChatSend(
+      `Translate the complete ${sourceName} script into idiomatic ${targetName} in this editor so I can continue the same workflow here. Preserve every step, data assumption, variable meaning, and requested outcome. Use appropriate ${targetName} packages and do not omit any part of the source script.`
+    );
+  }, [editorLanguage, isRIdeChatLoading]);
+
   const handleInterruptRIdeChat = () => {
     if (!isRIdeChatRequestActive) return;
-    rIdeChatRequestIdRef.current += 1;
-    rIdeChatStreamRef.current.cancel?.();
-    rIdeChatStreamRef.current = { timer: null, cancel: null };
+    const requestLanguage = editorLanguage;
+    const requestKey = rIdeChatRequestKeysRef.current[requestLanguage]
+      || `${requestLanguage}:${rIdeChatRequestIdRef.current[requestLanguage]}`;
+    rIdeChatRequestKeysRef.current[requestLanguage] = '';
+    rIdeChatRequestIdRef.current[requestLanguage] += 1;
+    rIdeChatStreamRef.current[requestLanguage].cancel?.();
+    rIdeChatStreamRef.current[requestLanguage] = { timer: null, cancel: null };
     if (isREditorCodexSource && window.electronAPI?.codexCancelRequest) {
-      window.electronAPI.codexCancelRequest().catch(() => { });
+      window.electronAPI.codexCancelRequest(requestKey).catch(() => { });
     }
     if (isREditorAntigravitySource && window.electronAPI?.antigravityCancelRequest) {
-      window.electronAPI.antigravityCancelRequest().catch(() => { });
+      window.electronAPI.antigravityCancelRequest(requestKey).catch(() => { });
     }
     if (isREditorClaudeSource && window.electronAPI?.claudeCodeCancelRequest) {
-      window.electronAPI.claudeCodeCancelRequest().catch(() => { });
+      window.electronAPI.claudeCodeCancelRequest(requestKey).catch(() => { });
+    }
+    if (isREditorOpenCodeSource && window.electronAPI?.openCodeCancelRequest) {
+      window.electronAPI.openCodeCancelRequest(requestKey).catch(() => { });
     }
     setIsRIdeChatLoading(false);
     setIsRIdeChatRequestActive(false);
@@ -19481,7 +19918,7 @@ ${attachmentPromptContext || '(none)'}`;
   }, [rIdeChatMessages, isRIdeChatLoading]);
 
   useEffect(() => () => {
-    rIdeChatStreamRef.current.cancel?.();
+    Object.values(rIdeChatStreamRef.current).forEach((stream) => stream.cancel?.());
     if (rIdeTypingTimerRef.current) {
       clearTimeout(rIdeTypingTimerRef.current);
       rIdeTypingTimerRef.current = null;
@@ -20269,6 +20706,18 @@ except Exception as _ngr_error:
     }
   };
 
+  const showDatabaseTableInSqlResults = (columns, rows, truncated = false) => {
+    const result = {
+      label: 'DEM table',
+      columns: Array.isArray(columns) ? columns : [],
+      rows: (Array.isArray(rows) ? rows : []).slice(0, 200),
+      returnedRows: Array.isArray(rows) ? rows.length : 0,
+      truncated: Boolean(truncated) || (Array.isArray(rows) && rows.length > 200)
+    };
+    setSqlResultSets([result]);
+    setActiveSqlResultTab(result.label);
+  };
+
   const refreshDatabaseAfterSql = async () => {
     const connectionId = activeDatabaseConnectionId;
     if (!connectionId || !window.electronAPI?.readDatabaseTable) return;
@@ -20291,6 +20740,7 @@ except Exception as _ngr_error:
         ? databaseColumns.filter((column) => column !== internalRowId)
         : databaseColumns;
 
+      showDatabaseTableInSqlResults(displayColumns, refreshedRows, result.truncated);
       setColumns(displayColumns);
       setFullData(refreshedRows);
       setDatasetRowNames([]);
@@ -20329,9 +20779,102 @@ except Exception as _ngr_error:
     }
   };
 
-  const executeSqlCommand = async (sql) => {
+  const handleDatabaseManualAiWriteStateChange = async (pending, message = '') => {
+    if (pending) {
+      databaseManualAiWriteInFlightRef.current = true;
+      databaseManualAiWriteChangedRef.current = false;
+      setDatabaseWriteError('');
+      setDatabaseManualWritePending(true);
+      return;
+    }
+    const changed = databaseManualAiWriteChangedRef.current;
+    databaseManualAiWriteInFlightRef.current = false;
+    databaseManualAiWriteChangedRef.current = false;
+    if (changed) await refreshDatabaseAfterSql();
+    setDatabaseManualWritePending(false);
+    if (message === 'success') {
+      setDatabaseWriteError('');
+      return;
+    }
+    if (message.startsWith('fallback:')) {
+      setDatabaseWriteError('');
+      setViewerNotice({ type: 'success', text: message.slice('fallback:'.length).trim() });
+      return;
+    }
+    if (message.startsWith('no-change:')) {
+      const errorText = message.slice('no-change:'.length).trim();
+      setDatabaseWriteError('');
+      setViewerNotice({ type: 'warning', text: errorText });
+      return;
+    }
+    if (message) {
+      const errorText = changed
+        ? `Some AI SQL edits completed before an error. The grid was refreshed. ${message}`
+        : `AI database write failed. Your grid edits are still pending. ${message}`;
+      setDatabaseWriteError(errorText);
+      setViewerNotice({ type: 'error', text: errorText });
+    }
+  };
+
+  const getManualDatabaseSqlError = () => {
+    if (!databaseManualAiWriteInFlightRef.current || databaseWriteTiming !== 'manual') return 'Manual database SQL can only run from the DEM Play button in Manual mode.';
+    if (!activeDatabaseConnectionId || !databaseSource?.target
+      || String(databaseSource.connectionId || '') !== String(activeDatabaseConnectionId)) {
+      return 'The connected database changed before the SQL request could start.';
+    }
+    if (rConsoleRunning || databaseWriteInFlightRef.current) {
+      return 'Wait for the current code or database write to finish.';
+    }
+    if (databaseAccessMode !== 'read-write' || databaseWriteDisabledReason || !canSelectSqlEditor) {
+      return databaseWriteDisabledReason || 'Enable Data Explorer Read / write mode and connect the Advanced SQL editor.';
+    }
+    if (pendingManualAdvancedSqlRequestRef.current) return 'A manual database SQL request is already waiting.';
+    return '';
+  };
+
+  const handlePrepareManualDatabaseSql = ({ checkOnly = false } = {}) => {
+    const error = getManualDatabaseSqlError();
+    if (error) throw new Error(error);
+    if (checkOnly) return;
+    setAdvancedSqlPanelOpen(true);
+    const activeTab = editorOpenedTabsRef.current.find((t) => t.id === activeEditorTabIdRef.current);
+    const activeDocText = rConsoleEditorRef.current ? rConsoleEditorRef.current.state.doc.toString() : String(rEditorContent || '');
+    if (activeTab && activeTab.language === 'sql' && !activeTab.path && !activeDocText.trim()) {
+      setEditorLanguage('sql');
+      editorLanguageRef.current = 'sql';
+      return;
+    }
+    handleNewEditorTab('sql');
+  };
+
+  const handleManualDatabaseSqlWrite = ({ target, selectionKeys, instruction } = {}) => {
+    const error = getManualDatabaseSqlError();
+    if (error) return Promise.reject(new Error(error));
+    const activeTarget = databaseSource.target;
+    const sameTarget = ['catalog', 'schema', 'table'].every((part) => (
+      String(target?.[part] || '').toLowerCase() === String(activeTarget[part] || '').toLowerCase()
+    ));
+    if (!sameTarget || !activeTarget.table) return Promise.reject(new Error('The SQL request must target the table currently loaded in DEM.'));
+    const request = { target: activeTarget, selectionKeys, instruction, resolve: null, reject: null };
+    const pending = new Promise((resolve, reject) => {
+      request.resolve = resolve;
+      request.reject = reject;
+    });
+    pendingManualAdvancedSqlRequestRef.current = request;
+    setManualAdvancedSqlTrigger((current) => current + 1);
+    return pending;
+  };
+
+  const executeSqlCommand = async (sql, demScope = null) => {
     const query = String(sql || '').trim();
-    if (!query || rConsoleRunning) return false;
+    if (!query || rConsoleRunning) {
+      if (demScope) {
+        lastAutoRunSqlErrorRef.current = !query
+          ? 'The Advanced Mode SQL agent produced an empty SQL statement.'
+          : 'Another SQL or console command is already running.';
+      }
+      return false;
+    }
     const addSqlOutput = (text) => {
       appendConsoleOutput('sql', (previous) => `${previous}${previous ? '\n\n' : ''}${text}`);
       setTimeout(() => setConsoleOutputs(consoleOutputsRef.current), 60);
@@ -20339,31 +20882,51 @@ except Exception as _ngr_error:
     setSqlResultSets([]);
     setActiveSqlResultTab('output');
     if (!canSelectSqlEditor || !activeDatabaseConnectionId) {
-      addSqlOutput('[SQL Error] Connect to a database before running SQL.');
+      const msg = 'Connect to a database before running SQL.';
+      if (demScope) lastAutoRunSqlErrorRef.current = msg;
+      addSqlOutput(`[SQL Error] ${msg}`);
       return false;
     }
-    if (!window.electronAPI?.executeDatabaseSql) {
-      addSqlOutput('[SQL Error] Database SQL execution is unavailable in this app build.');
+    const execute = demScope
+      ? window.electronAPI?.executeDataExplorerSql
+      : window.electronAPI?.executeDatabaseSql;
+    if (typeof execute !== 'function') {
+      const msg = 'Database SQL execution is unavailable in this app build.';
+      if (demScope) lastAutoRunSqlErrorRef.current = msg;
+      addSqlOutput(`[SQL Error] ${msg}`);
       return false;
     }
 
     setRPromptState('busy');
     setRConsoleRunning(true);
     try {
-      const result = await window.electronAPI.executeDatabaseSql({
-        connectionId: activeDatabaseConnectionId,
-        sql: query
-      });
+      const result = await execute(demScope
+        ? {
+          connectionId: activeDatabaseConnectionId,
+          accessMode: 'read-write',
+          target: demScope.target,
+          selectionKeys: demScope.selectionKeys,
+          sql: query
+        }
+        : {
+          connectionId: activeDatabaseConnectionId,
+          sql: query
+        });
       if (!result?.success) throw new Error(result?.error || 'SQL execution failed.');
       const resultSets = Array.isArray(result.resultSets) ? result.resultSets : [];
       setSqlResultSets(resultSets);
       if (resultSets.length) setActiveSqlResultTab(resultSets[0].label || 'Result #1');
       (Array.isArray(result.messages) ? result.messages : []).forEach(addSqlOutput);
       if (!resultSets.length && !result.messages?.length) addSqlOutput('Statement completed.');
-      if (result.databaseChanged) void refreshDatabaseAfterSql();
+      if (result.databaseChanged) {
+        if (demScope && databaseManualAiWriteInFlightRef.current) databaseManualAiWriteChangedRef.current = true;
+        else void refreshDatabaseAfterSql();
+      }
       return true;
     } catch (error) {
-      addSqlOutput(`[SQL Error] ${error?.message || 'Could not execute SQL.'}`);
+      const msg = error?.message || 'Could not execute SQL.';
+      if (demScope) lastAutoRunSqlErrorRef.current = msg;
+      addSqlOutput(`[SQL Error] ${msg}`);
       return false;
     } finally {
       setRConsoleRunning(false);
@@ -27101,6 +27664,7 @@ except Exception as _ngr_error:
     setViewerNotice(null);
     if (!preserveSheets) {
       sheetCacheLoadInFlightRef.current.clear();
+      databaseSheetSourcesRef.current = {};
       datasetSheetsRef.current = [];
       setDatasetSheets([]);
       setActiveSheetName('');
@@ -27799,61 +28363,104 @@ except Exception as _ngr_error:
   };
 
   const handleLoadDatabaseTable = async (dataset) => {
-    if (fullData.length > 0 && !window.confirm(`Replace the current dataset with "${dataset.name}"?`)) return false;
-    setDatabaseManualWritePending(false);
-    setDatabaseWriteError('');
-    saveActiveDatasetFile();
-    resetDatasetWorkspace();
     const sheetName = dataset.name || dataset.target?.table || 'database_table';
-    const databaseColumns = Array.isArray(dataset.columns) ? dataset.columns : [];
-    const primaryKeys = Array.isArray(dataset.primaryKeys) ? dataset.primaryKeys : [];
-    const internalRowId = primaryKeys.find((column) => /^_*data_explorer_row_id$/i.test(column)) || '';
-    const displayColumns = internalRowId
-      ? databaseColumns.filter((column) => column !== internalRowId)
-      : databaseColumns;
-    const tableType = String(dataset.target?.type || '').trim();
-    const writeUnavailableReason = dataset.truncated
-      ? 'Live writes are unavailable because this table preview is limited.'
-      : (tableType && !/^(?:BASE\s+)?TABLE$/i.test(tableType)
-        ? 'Live writes are unavailable for database views.'
-        : (primaryKeys.length === 0 ? 'Live writes require a primary key on the table.' : ''));
-    // Database writes require an explicit choice in the Database panel.
-    const accessMode = 'read-only';
-    databaseAccessModeRef.current = accessMode;
-    setDatabaseAccessMode(accessMode);
-    setFile({ name: sheetName, path: '', isVirtual: true });
-    activeDatasetFileIdRef.current = '';
-    setActiveDatasetFileId('');
-    datasetSheetsRef.current = [sheetName];
-    setDatasetSheets([sheetName]);
-    setActiveSheetName(sheetName);
-    persistSheetDatasetCache(sheetName, displayColumns, dataset.rows);
-    applyLoadedDataset(displayColumns, dataset.rows);
-    setDatabaseSource({
-      sheetName,
-      target: dataset.target,
-      dialect: dataset.dialect || '',
-      connectionId: dataset.connectionId,
-      originalRows: dataset.rows,
-      primaryKeys,
-      databaseColumns,
-      hiddenColumns: internalRowId ? [internalRowId] : [],
-      truncated: Boolean(dataset.truncated),
-      omittedBinaryValues: Boolean(dataset.omittedBinaryValues),
-      accessMode
-    });
-    setShowViewer(true);
-    setViewerNotice({
-      type: 'success',
-      text: `Loaded ${dataset.rows.length} rows from ${sheetName}${dataset.truncated ? ' (preview limited for safety)' : ''}${dataset.omittedBinaryValues ? '. Binary values are shown as placeholders' : ''}. ${accessMode === 'read-write' ? 'Live database writes are enabled.' : writeUnavailableReason || 'Database writes are off. Reopen Database to enable Read / write.'}`
-    });
-    if (isDataExplorerConnectedRef.current) {
-      syncExplorerToRConsole(null, sheetName, {
-        columns: databaseColumns,
-        rows: dataset.rows
-      }, true);
+    const isSameDatabase = Boolean(
+      databaseSource?.target
+      && databaseSource.connectionId
+      && String(databaseSource.connectionId) === String(dataset.connectionId)
+      && file?.isVirtual
+    );
+    if (!isSameDatabase && fullData.length > 0 && !window.confirm(`Replace the current dataset with "${dataset.name}"?`)) return false;
+    if (isSameDatabase && sheetDatasetCacheRef.current[sheetName]) {
+      const hasUnsavedSheetChanges = Boolean(sheetDirtyStateRef.current[sheetName]);
+      if (hasUnsavedSheetChanges && !window.confirm(`Reload "${sheetName}" from the database and discard its unsaved DEM changes?`)) return false;
     }
-    return true;
+    setIsDatasetSwitching(true);
+    try {
+      setDatabaseManualWritePending(false);
+      setDatabaseWriteError('');
+      if (isSameDatabase) {
+        if (activeSheetName && Array.isArray(columns) && Array.isArray(fullData)) {
+          persistSheetDatasetCache(activeSheetName, columns, fullData, datasetRowNames);
+          if (databaseSource?.target) databaseSheetSourcesRef.current[activeSheetName] = databaseSource;
+        }
+        if (activeSheetName && Array.isArray(selectedColumns)) {
+          sheetColumnSelectionsRef.current = { ...sheetColumnSelectionsRef.current, [activeSheetName]: selectedColumns };
+        }
+        if (activeSheetName && Array.isArray(selectedRows)) {
+          sheetRowSelectionsRef.current = {
+            ...sheetRowSelectionsRef.current,
+            [activeSheetName]: { mode: selectedRowsMode === 'subset' ? 'subset' : 'all', rows: selectedRows }
+          };
+        }
+        const nextSheets = normalizeSheetNames([...datasetSheetsRef.current, sheetName]);
+        datasetSheetsRef.current = nextSheets;
+        setDatasetSheets(nextSheets);
+        resetDatasetWorkspace({ preserveData: true, preserveSheets: true });
+        suspendDatasetUndoTracking();
+      } else {
+        saveActiveDatasetFile();
+        resetDatasetWorkspace();
+      }
+      setDatabaseManualWritePending(false);
+      setDatabaseWriteError('');
+      const databaseColumns = Array.isArray(dataset.columns) ? dataset.columns : [];
+      const primaryKeys = Array.isArray(dataset.primaryKeys) ? dataset.primaryKeys : [];
+      const internalRowId = primaryKeys.find((column) => /^_*data_explorer_row_id$/i.test(column)) || '';
+      const displayColumns = internalRowId
+        ? databaseColumns.filter((column) => column !== internalRowId)
+        : databaseColumns;
+      const tableType = String(dataset.target?.type || '').trim();
+      const writeUnavailableReason = dataset.truncated
+        ? 'Live writes are unavailable because this table preview is limited.'
+        : (tableType && !/^(?:BASE\s+)?TABLE$/i.test(tableType)
+          ? 'Live writes are unavailable for database views.'
+          : (primaryKeys.length === 0 ? 'Live writes require a primary key on the table.' : ''));
+      // Database writes require an explicit choice in the Database panel.
+      const accessMode = 'read-only';
+      databaseAccessModeRef.current = accessMode;
+      setDatabaseAccessMode(accessMode);
+      if (!isSameDatabase) setFile({ name: sheetName, path: '', isVirtual: true });
+      activeDatasetFileIdRef.current = '';
+      setActiveDatasetFileId('');
+      if (!isSameDatabase) {
+        datasetSheetsRef.current = [sheetName];
+        setDatasetSheets([sheetName]);
+      }
+      setActiveSheetName(sheetName);
+      persistSheetDatasetCache(sheetName, displayColumns, dataset.rows);
+      applyLoadedDataset(displayColumns, dataset.rows);
+      const nextDatabaseSource = {
+        sheetName,
+        target: dataset.target,
+        dialect: dataset.dialect || '',
+        connectionId: dataset.connectionId,
+        originalRows: dataset.rows,
+        primaryKeys,
+        databaseColumns,
+        hiddenColumns: internalRowId ? [internalRowId] : [],
+        truncated: Boolean(dataset.truncated),
+        omittedBinaryValues: Boolean(dataset.omittedBinaryValues),
+        accessMode
+      };
+      databaseSheetSourcesRef.current[sheetName] = nextDatabaseSource;
+      setDatabaseSource(nextDatabaseSource);
+      showDatabaseTableInSqlResults(displayColumns, dataset.rows, dataset.truncated);
+      setShowViewer(true);
+      setViewerNotice({
+        type: 'success',
+        text: `${isSameDatabase ? 'Opened' : 'Loaded'} ${dataset.rows.length} rows from ${sheetName}${dataset.truncated ? ' (preview limited for safety)' : ''}${dataset.omittedBinaryValues ? '. Binary values are shown as placeholders' : ''}. ${accessMode === 'read-write' ? 'Live database writes are enabled.' : writeUnavailableReason || 'Database writes are off. Reopen Database to enable Read / write.'}`
+      });
+      if (isDataExplorerConnectedRef.current) {
+        syncExplorerToRConsole(null, sheetName, {
+          columns: databaseColumns,
+          rows: dataset.rows
+        }, true);
+      }
+      return true;
+    } finally {
+      setIsDatasetSwitching(false);
+    }
   };
 
 
@@ -27956,6 +28563,13 @@ except Exception as _ngr_error:
             setFullData(localRowsToPersist);
           }
           if (changesApplied > 0) {
+            const visibleDatabaseColumns = selectedColumns.filter((column) => currentDatabaseColumns.includes(column));
+            showDatabaseTableInSqlResults(
+              visibleDatabaseColumns.length > 0
+                ? visibleDatabaseColumns
+                : currentDatabaseColumns.filter((column) => !(sourceSnapshot.hiddenColumns || []).includes(column)),
+              nextRows
+            );
             setDatabaseSource((previous) => isSameDatabaseSource(previous)
               ? { ...previous, originalRows: nextRows, databaseColumns: currentDatabaseColumns, hiddenColumns: nextHiddenColumns }
               : previous);
@@ -28248,6 +28862,7 @@ except Exception as _ngr_error:
           restoredAnalysisSelection,
           cachedSheetDataset.rowNames
         );
+        setDatabaseSource(databaseSheetSourcesRef.current[sheetName] || null);
 
         // NEW: Auto-Sync to R Console
         if (isDataExplorerConnected) {
@@ -31076,6 +31691,28 @@ except Exception as _ngr_error:
       return Array.from(next).sort((a, b) => a - b);
     });
   };
+  const invertVisibleRowsSelection = () => {
+    setSelectedRows((prev) => {
+      const next = new Set(prev);
+      const invertIndex = (index) => {
+        const isSelected = selectedRowsMode === 'all' ? !next.has(index) : next.has(index);
+        if (selectedRowsMode === 'all') {
+          if (isSelected) next.add(index);
+          else next.delete(index);
+        } else if (isSelected) {
+          next.delete(index);
+        } else {
+          next.add(index);
+        }
+      };
+      if (Array.isArray(filteredRowIndices)) {
+        filteredRowIndices.forEach(invertIndex);
+      } else {
+        for (let index = 0; index < fullData.length; index += 1) invertIndex(index);
+      }
+      return Array.from(next).sort((a, b) => a - b);
+    });
+  };
   const selectedDataRows = useMemo(
     () => analysisRowsForTypeDetection,
     [analysisRowsForTypeDetection]
@@ -31330,6 +31967,11 @@ except Exception as _ngr_error:
     const nextRowSelections = renameKey(sheetRowSelectionsRef);
     renameKey(sheetAnalysisSelectionsRef);
     renameKey(sheetEditorSelectionContextsRef);
+    const nextDatabaseSources = renameKey(databaseSheetSourcesRef);
+    if (nextDatabaseSources[newName]) {
+      nextDatabaseSources[newName] = { ...nextDatabaseSources[newName], sheetName: newName };
+      if (databaseSource?.sheetName === oldName) setDatabaseSource(nextDatabaseSources[newName]);
+    }
 
     const nextSheets = knownSheets.map((name) => (name === oldName ? newName : name));
     datasetSheetsRef.current = nextSheets;
@@ -31379,6 +32021,7 @@ except Exception as _ngr_error:
       const nextRowSelections = removeKey(sheetRowSelectionsRef);
       removeKey(sheetAnalysisSelectionsRef);
       removeKey(sheetEditorSelectionContextsRef);
+      removeKey(databaseSheetSourcesRef);
       setSheetColumnSelections(nextColumnSelections);
       setSheetRowSelections(nextRowSelections);
       sheetDatasetCacheRef.current = nextSheetDatasetCache;
@@ -34579,15 +35222,39 @@ except Exception as _ngr_error:
     micromambaEnvironments,
     isMicromambaMenuOpen,
     isMicromambaListLoading,
-    micromambaScriptEditor,
-    isMicromambaScriptSaving,
-    micromambaScriptSaveStatus,
     handleMicromambaMenuToggle,
-    handleOpenMicromambaEnvScript,
-    handleSaveMicromambaEnvScript,
-    handleMicromambaScriptEditorClose,
-    handleMicromambaScriptContentChange
+    handleOpenMicromambaEnvScript
   } = useMicromamba();
+
+  const handleSaveMicromambaEnvScript = useCallback(async () => {
+    const environmentName = String(fileReaderDocument?.micromambaEnvironmentName || '').trim();
+    if (!environmentName || !fileReaderDocument?.isMicromambaEnvScript) return;
+    if (!window.electronAPI?.saveMicromambaEnvScript) {
+      setFileReaderError('Saving Micromamba environment scripts is unavailable in this build.');
+      return;
+    }
+    setFileReaderError('');
+    setFileReaderSaveStatus('');
+    setFileReaderSaving(true);
+    try {
+      const result = await window.electronAPI.saveMicromambaEnvScript({ environmentName, content: fileReaderDraftContent });
+      if (!result?.success) {
+        setFileReaderError(result?.error || 'Could not save this environment script.');
+        return;
+      }
+      setFileReaderDocument((previous) => previous ? {
+        ...previous,
+        content: fileReaderDraftContent,
+        filePath: result.scriptPath || previous.filePath
+      } : previous);
+      setFileReaderEditing(false);
+      setFileReaderSaveStatus('Saved');
+    } catch (error) {
+      setFileReaderError(error?.message || 'Could not save this environment script.');
+    } finally {
+      setFileReaderSaving(false);
+    }
+  }, [fileReaderDocument, fileReaderDraftContent]);
 
   const appendFastqcLog = useCallback((text) => {
     setFastqcLog((previous) => {
@@ -35431,6 +36098,47 @@ except Exception as _ngr_error:
                     {fileReaderDocument.name}
                   </div>
                 </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {fileReaderSaveStatus && <span className="text-[10px] font-medium text-emerald-300">{fileReaderSaveStatus}</span>}
+                  {(fileReaderDocument.isAgentInstructionFile || fileReaderDocument.isMicromambaEnvScript) && !fileReaderEditing && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFileReaderDraftContent(fileReaderDocument.content || '');
+                        setFileReaderSaveStatus('');
+                        setFileReaderEditing(true);
+                      }}
+                      className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition-colors hover:bg-zinc-800"
+                    >
+                      Edit
+                    </button>
+                  )}
+                  {(fileReaderDocument.isAgentInstructionFile || fileReaderDocument.isMicromambaEnvScript) && fileReaderEditing && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFileReaderDraftContent(fileReaderDocument.content || '');
+                          setFileReaderError('');
+                          setFileReaderSaveStatus('');
+                          setFileReaderEditing(false);
+                        }}
+                        disabled={fileReaderSaving}
+                        className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-300 transition-colors hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={fileReaderDocument.isMicromambaEnvScript ? handleSaveMicromambaEnvScript : handleSaveAgentInstructions}
+                        disabled={fileReaderSaving}
+                        className="rounded-md border border-sky-500/60 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-500/25 disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {fileReaderSaving ? 'Saving…' : 'Save'}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="min-h-0 flex-1 overflow-hidden bg-white">
                 {fileReaderDocument.viewerType === 'pdf' && fileReaderDocument.mediaUrl ? (
@@ -35440,13 +36148,51 @@ except Exception as _ngr_error:
                     className="h-full w-full border-0 bg-white"
                     onError={() => setFileReaderError('This PDF could not be rendered by the built-in viewer. Try opening it with the system viewer.')}
                   />
+                ) : fileReaderDocument.isMicromambaEnvScript ? (
+                  <CodeMirror
+                    value={fileReaderEditing ? fileReaderDraftContent : (fileReaderDocument.content || '')}
+                    onChange={fileReaderEditing ? (value) => {
+                      setFileReaderDraftContent(value);
+                      setFileReaderSaveStatus('');
+                    } : undefined}
+                    height="100%"
+                    theme={[activeCodeMirrorTheme, shellSyntaxHighlighting]}
+                    extensions={[shellEditorLanguage]}
+                    readOnly={!fileReaderEditing}
+                    basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: fileReaderEditing }}
+                    className="file-reader-content h-full w-full overflow-auto font-mono text-[13px] leading-6"
+                  />
+                ) : fileReaderEditing && fileReaderDocument.isAgentInstructionFile ? (
+                  <textarea
+                    value={fileReaderDraftContent}
+                    onChange={(event) => {
+                      setFileReaderDraftContent(event.target.value);
+                      setFileReaderSaveStatus('');
+                    }}
+                    aria-label={`Edit ${fileReaderDocument.name}`}
+                    spellCheck="false"
+                    className="file-reader-content h-full w-full resize-none overflow-auto border-0 p-5 font-mono text-[13px] leading-6 outline-none custom-scrollbar"
+                    placeholder={`Edit ${fileReaderDocument.name}…`}
+                  />
+                ) : fileReaderDocument.extension === '.md' ? (
+                  <div
+                    role="document"
+                    aria-label={`Markdown document: ${fileReaderDocument.name}`}
+                    className="file-reader-content h-full w-full overflow-auto whitespace-pre-wrap break-words p-5 font-mono text-[13px] leading-6 custom-scrollbar"
+                  >
+                    {(fileReaderDocument.content || '').split('\n').map((line, index) => (
+                      <div key={`${index}-${line}`} className={/^#{1,6}\s+/.test(line) ? 'text-blue-400' : 'text-white'}>
+                        {line || '\u00a0'}
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <textarea
                     readOnly
                     value={fileReaderDocument.content || ''}
                     aria-label={`Text viewer: ${fileReaderDocument.name}`}
                     spellCheck="false"
-                    className="h-full w-full resize-none overflow-auto border-0 bg-white p-5 font-mono text-[13px] leading-6 text-black outline-none custom-scrollbar"
+                    className="file-reader-content h-full w-full resize-none overflow-auto border-0 p-5 font-mono text-[13px] leading-6 outline-none custom-scrollbar"
                     placeholder="The document contains no readable text."
                   />
                 )}
@@ -41863,7 +42609,7 @@ except Exception as _ngr_error:
               <ChevronDown size={11} />
             </button>
             {isMicromambaMenuOpen && (
-              <div role="menu" aria-label="Micromamba environments" className="absolute right-0 top-full z-[260] mt-1 w-72 max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-zinc-700 bg-[#111] shadow-2xl">
+              <div role="menu" aria-label="Micromamba environments" className="absolute left-0 top-full z-[260] w-72 max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-zinc-700 bg-[#111] shadow-2xl">
                 <div className="border-b border-zinc-800 px-3 py-2">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-200">Environments</div>
                   {micromambaStatus?.version && <div className="mt-0.5 truncate text-[9px] text-zinc-500">Micromamba {micromambaStatus.version}</div>}
@@ -41877,7 +42623,30 @@ except Exception as _ngr_error:
                         key={`${environment.name}-${environment.prefix}`}
                         type="button"
                         role="menuitem"
-                        onClick={() => handleOpenMicromambaEnvScript(environment)}
+                        onClick={async () => {
+                          const result = await handleOpenMicromambaEnvScript(environment);
+                          if (!result?.success) return;
+                          const displayName = environment.name === 'fastq_quality' ? 'FastQC' : environment.name;
+                          const content = String(result.content || '');
+                          setFileReaderError('');
+                          setFileReaderDocument({
+                            success: true,
+                            name: `${displayName} environment script`,
+                            filePath: result.scriptPath,
+                            extension: '.sh',
+                            viewerType: 'text',
+                            content,
+                            isMicromambaEnvScript: true,
+                            micromambaEnvironmentName: environment.name
+                          });
+                          setFileReaderDraftContent(content);
+                          setFileReaderEditing(false);
+                          setFileReaderSaveStatus('');
+                          setIsPlotsOverlayOpen(false);
+                          setIsFilesOverlayOpen(false);
+                          setActiveLateralPanel('file_reader');
+                          setIsLateralPanelOpen(true);
+                        }}
                         className="block w-full rounded-md px-3 py-2 text-left transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500"
                         title={`Open ${environment.name} script · ${environment.prefix}`}
                       >
@@ -41890,6 +42659,58 @@ except Exception as _ngr_error:
                   )}
                 </div>
                 <div className="border-t border-zinc-800 px-3 py-2 text-[9px] text-zinc-500">Choose an environment to edit its runner script.</div>
+              </div>
+            )}
+          </div>
+
+          <div ref={agentsMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTopMenu((previous) => previous === 'Agents' ? '' : 'Agents')}
+              aria-haspopup="menu"
+              aria-expanded={activeTopMenu === 'Agents'}
+              className={`h-8 px-3 rounded-md border inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] font-black uppercase tracking-[0.12em] transition-colors shrink-0 ${activeTopMenu === 'Agents' ? mainBarActiveClass : mainBarIdleClass}`}
+              title="Agents"
+            >
+              Agents
+              <ChevronDown size={11} />
+            </button>
+            {activeTopMenu === 'Agents' && (
+              <div role="menu" aria-label="Agents" className="absolute left-0 top-full z-[260] w-72 max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-zinc-700 bg-[#111] shadow-2xl">
+                <div className="border-b border-zinc-800 px-3 py-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-200">Agents</div>
+                </div>
+                <div className="p-1">
+                  {[
+                    { id: 'r-editor-agent', name: 'R Editor Agent', instructionFile: 'R Editor Agent.md' },
+                    { id: 'python-editor-agent', name: 'Python Editor Agent', instructionFile: 'Python Editor Agent.md' },
+                    { id: 'sql-editor-agent', name: 'SQL Editor Agent', instructionFile: 'SQL Editor Agent.md' },
+                    { id: 'data-agent', name: 'Data Agent', instructionFile: 'Data Agent.md' }
+                  ].map(({ id, name, instructionFile }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="menuitem"
+                      title={`Open bundled instructions in NGR: agent-instructions/${instructionFile}`}
+                      onClick={async () => {
+                        setActiveTopMenu('');
+                        setIsPlotsOverlayOpen(false);
+                        setIsFilesOverlayOpen(false);
+                        setActiveLateralPanel('file_reader');
+                        setIsLateralPanelOpen(true);
+                        const instructionFileResult = await window.electronAPI?.getAgentInstructions?.(id);
+                        if (!instructionFileResult?.success || !instructionFileResult.path) {
+                          setFileReaderError(instructionFileResult?.error || `Could not locate the ${name} instruction file.`);
+                          return;
+                        }
+                        await handleOpenFileReader(instructionFileResult.path);
+                      }}
+                      className="block w-full rounded-md px-3 py-2 text-left text-xs font-medium text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -42213,48 +43034,6 @@ except Exception as _ngr_error:
               editorTheme={activeCodeMirrorTheme}
               isAyuDarkTheme={isAyuDarkTheme}
             />
-          )}
-
-          {micromambaScriptEditor && (
-            <DraggableWindow
-              id="micromamba-env-script-editor"
-              title={`${micromambaScriptEditor.environment?.name === 'fastq_quality' ? 'FastQC' : micromambaScriptEditor.environment?.name} environment script`}
-              onClose={handleMicromambaScriptEditorClose}
-              onFocus={() => handleWindowFocus('micromamba-env-script-editor')}
-              zIndex={100000}
-              initialPosition={{ x: 140, y: 100 }}
-              initialSize={{ width: 860, height: 620 }}
-              contentClassName="bg-[#111214]"
-            >
-              <div className="flex h-full min-h-0 flex-col bg-[#111214] text-zinc-200">
-                <div className="border-b border-zinc-800 px-4 py-2 text-xs text-zinc-500 break-all">
-                  {micromambaScriptEditor.scriptPath}
-                </div>
-                <div className="min-h-0 flex-1">
-                  <CodeMirror
-                    value={micromambaScriptEditor.content}
-                    onChange={handleMicromambaScriptContentChange}
-                    height="100%"
-                    theme={activeCodeMirrorTheme}
-                    basicSetup={{ lineNumbers: true, foldGutter: true }}
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-3 border-t border-zinc-800 px-4 py-3">
-                  <span className={`text-xs ${micromambaScriptSaveStatus === 'Saved' ? 'text-emerald-400' : 'text-amber-300'}`}>
-                    {micromambaScriptSaveStatus}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleSaveMicromambaEnvScript}
-                    disabled={isMicromambaScriptSaving || micromambaScriptEditor.content === micromambaScriptEditor.originalContent}
-                    className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Save size={15} />
-                    {isMicromambaScriptSaving ? 'Saving…' : 'Save script'}
-                  </button>
-                </div>
-              </div>
-            </DraggableWindow>
           )}
 
           {/* R Console Floating Window */}
@@ -50660,6 +51439,7 @@ except Exception as _ngr_error:
                   selectedColumns={selectedColumns}
                   selectAllRows={selectAllRows}
                   deselectAllRows={deselectAllRows}
+                  invertVisibleRowsSelection={invertVisibleRowsSelection}
                   selectFirstNRows={selectFirstNRows}
                   selectLastNRows={selectLastNRows}
                   toggleRow={toggleRow}
@@ -50699,6 +51479,16 @@ except Exception as _ngr_error:
                   handleDeleteSheet={handleDeleteSheet}
                   sourceFileName={datasetDisplayName}
                   databaseSource={databaseSource}
+                  databaseAccessMode={databaseAccessMode}
+                  databaseWriteDisabledReason={databaseWriteDisabledReason}
+                  onDatabaseAccessModeChange={handleDatabaseAccessModeChange}
+                  databaseWriteTiming={databaseWriteTiming}
+                  databaseManualWritePending={databaseManualWritePending}
+                  onDatabaseWriteTimingChange={setDatabaseWriteTiming}
+                  onRunDatabaseWrite={handleRunDatabaseWrite}
+                  onDatabaseManualAiWriteStateChange={handleDatabaseManualAiWriteStateChange}
+                  onPrepareManualDatabaseSql={handlePrepareManualDatabaseSql}
+                  onManualDatabaseSqlWrite={handleManualDatabaseSqlWrite}
                   isVirtualSource={!hasPhysicalDatasetFile}
                   addColumnName={addColumnName} setAddColumnName={setAddColumnName}
                   addColumnValue={addColumnValue} setAddColumnValue={setAddColumnValue}
@@ -50773,6 +51563,7 @@ except Exception as _ngr_error:
                   visibleRowsCheckboxRef={visibleRowsCheckboxRef}
                   allVisibleRowsSelected={allVisibleRowsSelected}
                   viewerNotice={viewerNotice}
+                  onDismissViewerNotice={() => setViewerNotice(null)}
                   theme={theme}
                   isRTheme={isRTheme}
                   onEditorSelectionContextChange={handleEditorSelectionContextChange}
@@ -50822,6 +51613,7 @@ except Exception as _ngr_error:
                     selectedColumns={selectedColumns}
                     selectAllRows={selectAllRows}
                     deselectAllRows={deselectAllRows}
+                    invertVisibleRowsSelection={invertVisibleRowsSelection}
                     selectFirstNRows={selectFirstNRows}
                     selectLastNRows={selectLastNRows}
                     toggleRow={toggleRow}
@@ -50868,6 +51660,9 @@ except Exception as _ngr_error:
                     databaseManualWritePending={databaseManualWritePending}
                     onDatabaseWriteTimingChange={setDatabaseWriteTiming}
                     onRunDatabaseWrite={handleRunDatabaseWrite}
+                    onDatabaseManualAiWriteStateChange={handleDatabaseManualAiWriteStateChange}
+                    onPrepareManualDatabaseSql={handlePrepareManualDatabaseSql}
+                    onManualDatabaseSqlWrite={handleManualDatabaseSqlWrite}
                     isVirtualSource={!hasPhysicalDatasetFile}
                     addColumnName={addColumnName} setAddColumnName={setAddColumnName}
                     addColumnValue={addColumnValue} setAddColumnValue={setAddColumnValue}
@@ -50944,6 +51739,7 @@ except Exception as _ngr_error:
                     cellColorStyles={cellColorStyles}
                     openCellColorPicker={openCellColorPicker}
                     viewerNotice={viewerNotice}
+                  onDismissViewerNotice={() => setViewerNotice(null)}
                     theme={theme}
                     isRTheme={isRTheme}
                     onEditorSelectionContextChange={handleEditorSelectionContextChange}

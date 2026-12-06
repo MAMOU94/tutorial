@@ -6,9 +6,6 @@ export default function useMicromamba() {
   const [micromambaEnvironments, setMicromambaEnvironments] = useState([]);
   const [isMicromambaMenuOpen, setIsMicromambaMenuOpen] = useState(false);
   const [isMicromambaListLoading, setIsMicromambaListLoading] = useState(false);
-  const [micromambaScriptEditor, setMicromambaScriptEditor] = useState(null);
-  const [isMicromambaScriptSaving, setIsMicromambaScriptSaving] = useState(false);
-  const [micromambaScriptSaveStatus, setMicromambaScriptSaveStatus] = useState('');
 
   const checkMicromamba = useCallback(async () => {
     if (!window.electronAPI?.runTerminalCmd) {
@@ -66,43 +63,14 @@ export default function useMicromamba() {
       const response = await window.electronAPI?.getMicromambaEnvScript?.(environment.name);
       if (!response?.success) {
         window.alert(response?.error || 'Could not open this environment script.');
-        return;
+        return response || { success: false };
       }
-      const content = String(response.content || '');
-      setMicromambaScriptEditor({ ...response, content, originalContent: content });
-      setMicromambaScriptSaveStatus('');
+      return response;
     } catch (error) {
-      window.alert(error?.message || 'Could not open this environment script.');
+      const result = { success: false, error: error?.message || 'Could not open this environment script.' };
+      window.alert(result.error);
+      return result;
     }
-  }, []);
-
-  const handleSaveMicromambaEnvScript = useCallback(async () => {
-    if (!micromambaScriptEditor || isMicromambaScriptSaving) return;
-    setIsMicromambaScriptSaving(true);
-    setMicromambaScriptSaveStatus('Saving...');
-    try {
-      const response = await window.electronAPI?.saveMicromambaEnvScript?.({
-        environmentName: micromambaScriptEditor.environment.name,
-        content: micromambaScriptEditor.content
-      });
-      if (!response?.success) throw new Error(response?.error || 'Could not save the environment script.');
-      setMicromambaScriptEditor((current) => current ? { ...current, originalContent: current.content } : current);
-      setMicromambaScriptSaveStatus('Saved');
-    } catch (error) {
-      setMicromambaScriptSaveStatus(error?.message || 'Could not save the environment script.');
-    } finally {
-      setIsMicromambaScriptSaving(false);
-    }
-  }, [isMicromambaScriptSaving, micromambaScriptEditor]);
-
-  const handleMicromambaScriptEditorClose = useCallback(() => {
-    if (micromambaScriptEditor?.content !== micromambaScriptEditor?.originalContent
-      && !window.confirm('Discard unsaved script changes?')) return;
-    setMicromambaScriptEditor(null);
-  }, [micromambaScriptEditor]);
-
-  const handleMicromambaScriptContentChange = useCallback((content) => {
-    setMicromambaScriptEditor((current) => current ? { ...current, content } : current);
   }, []);
 
   useEffect(() => {
@@ -115,13 +83,7 @@ export default function useMicromamba() {
     micromambaEnvironments,
     isMicromambaMenuOpen,
     isMicromambaListLoading,
-    micromambaScriptEditor,
-    isMicromambaScriptSaving,
-    micromambaScriptSaveStatus,
     handleMicromambaMenuToggle,
     handleOpenMicromambaEnvScript,
-    handleSaveMicromambaEnvScript,
-    handleMicromambaScriptEditorClose,
-    handleMicromambaScriptContentChange
   };
 }
