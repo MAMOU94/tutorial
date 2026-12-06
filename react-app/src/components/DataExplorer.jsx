@@ -86,6 +86,21 @@ const formatQualityPercent = (value) => {
   if (!Number.isFinite(numericValue)) return '0.00';
   return numericValue.toFixed(2);
 };
+const getLinearQuantile = (sortedValues, probability) => {
+  if (!Array.isArray(sortedValues) || sortedValues.length === 0) return null;
+  const position = (sortedValues.length - 1) * probability;
+  const lowerIndex = Math.floor(position);
+  const upperIndex = Math.ceil(position);
+  if (lowerIndex === upperIndex) return sortedValues[lowerIndex];
+  const fraction = position - lowerIndex;
+  return sortedValues[lowerIndex] + ((sortedValues[upperIndex] - sortedValues[lowerIndex]) * fraction);
+};
+const formatQualityNumber = (value) => {
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue)
+    ? new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 }).format(numericValue)
+    : String(value);
+};
 const getAnimatedPresenceDuration = (durationMs) => {
   if (
     typeof window !== 'undefined' &&
@@ -4329,13 +4344,14 @@ export default function DataExplorer({
 
   const activeQualityColumns = useMemo(() => {
     const allColumns = Array.isArray(columns) ? columns : [];
-    if (allColumns.length === 0) return [];
-    const selected = Array.isArray(selectedColumns)
-      ? selectedColumns.map((columnName) => String(columnName || '').trim()).filter(Boolean)
-      : [];
-    const selectedValid = selected.filter((columnName) => allColumns.includes(columnName));
-    return selectedValid.length > 0 ? selectedValid : allColumns;
-  }, [columns, selectedColumns]);
+    return Array.isArray(effectiveSelectedColumns)
+      ? effectiveSelectedColumns.filter((columnName) => allColumns.includes(columnName))
+      : allColumns;
+  }, [columns, effectiveSelectedColumns]);
+  const activeNumericQualityColumns = useMemo(
+    () => activeQualityColumns.filter((columnName) => numericColumns.includes(columnName)),
+    [activeQualityColumns, numericColumns]
+  );
   const [rowQualitySummary, setRowQualitySummary] = useState({
     completePct: 0,
     incompletePct: 0,
@@ -4348,6 +4364,11 @@ export default function DataExplorer({
     completeCellCount: 0,
     totalCellCount: 0,
     topMissingCells: [],
+    outlierCellCount: 0,
+    topOutlierCells: [],
+    outlierColumnSummaries: [],
+    numericQualityColumnCount: 0,
+    outlierEligibleColumnCount: 0,
     topRepeatedDataRows: [],
     topIncompleteColumns: [],
     sampleRows: 0,
@@ -4372,6 +4393,11 @@ export default function DataExplorer({
       completeCellCount: 0,
       totalCellCount: 0,
       topMissingCells: [],
+      outlierCellCount: 0,
+      topOutlierCells: [],
+      outlierColumnSummaries: [],
+      numericQualityColumnCount: 0,
+      outlierEligibleColumnCount: 0,
       topRepeatedDataRows: [],
       topIncompleteColumns: [],
       sampleRows: 0,
@@ -4380,7 +4406,8 @@ export default function DataExplorer({
       scanning: false,
       sampled: false
     };
-    const qualityRowCount = hasFilteredSubset ? totalVisibleRows : selectedRowCountLive;
+    const qualityRowIndices = Array.isArray(selectedDataRowIndices) ? selectedDataRowIndices : [];
+    const qualityRowCount = qualityRowIndices.length;
     if (
       !floatingTools.rows?.open
       || !Array.isArray(fullData)
@@ -4392,12 +4419,11 @@ export default function DataExplorer({
       return undefined;
     }
 
-    const iterateLimit = hasFilteredSubset ? effectiveFilteredRowIndices.length : fullData.length;
-    const datasetColumns = Array.isArray(columns) ? columns : [];
     const missingByColumn = new Map(activeQualityColumns.map((col) => [col, { missingCount: 0, firstRowIndex: null }]));
+    const numericValuesByColumn = new Map(activeNumericQualityColumns.map((columnName) => [columnName, []]));
     const topMissingCells = [];
     const topRepeatedDataRows = [];
-    const valueRowsByColumn = new Map(datasetColumns.map((columnName) => [columnName, new Map()]));
+    const valueRowsByColumn = new Map(activeQualityColumns.map((columnName) => [columnName, new Map()]));
     let candidateIndex = 0;
     let missingValueCount = 0;
     let repeatedDataRowCount = 0;
@@ -4430,6 +4456,36 @@ export default function DataExplorer({
             : 0,
           firstMissingRowIndex: summary.firstRowIndex
         }));
+      let outlierCellCount = 0;
+      const topOutlierCells = [];
+      const outlierColumnSummaries = [];
+      if (!scanning) {
+        numericValuesByColumn.forEach((columnValues, columnName) => {
+          if (columnValues.length < 4) return;
+          const sortedValues = columnValues.map(({ value }) => value).sort((a, b) => a - b);
+          const q1 = getLinearQuantile(sortedValues, 0.25);
+          const q3 = getLinearQuantile(sortedValues, 0.75);
+          const iqr = q3 - q1;
+          const lowerBound = q1 - (1.5 * iqr);
+          const upperBound = q3 + (1.5 * iqr);
+          let columnOutlierCount = 0;
+          columnValues.forEach(({ rowIndex, value }) => {
+            if (value >= lowerBound && value <= upperBound) return;
+            outlierCellCount += 1;
+            columnOutlierCount += 1;
+            if (topOutlierCells.length < 30) {
+              topOutlierCells.push({ rowIndex, columnName, value, lowerBound, upperBound });
+            }
+          });
+          outlierColumnSummaries.push({
+            columnName,
+            valueCount: columnValues.length,
+            outlierCount: columnOutlierCount,
+            lowerBound,
+            upperBound
+          });
+        });
+      }
       setRowQualitySummary({
         completePct,
         incompletePct,
@@ -4450,6 +4506,11 @@ export default function DataExplorer({
           firstMissingRowIndex: summary.firstRowIndex
         })),
         topMissingCells,
+        outlierCellCount,
+        topOutlierCells,
+        outlierColumnSummaries,
+        numericQualityColumnCount: activeNumericQualityColumns.length,
+        outlierEligibleColumnCount: outlierColumnSummaries.length,
         topRepeatedDataRows: topRepeatedDataRows.map((entry) => ({ ...entry, matchingRowIndices: [...entry.matchingRowIndices] })),
         topIncompleteColumns,
         sampleRows: processedRows,
@@ -4465,13 +4526,14 @@ export default function DataExplorer({
       const startedAt = globalThis.performance?.now?.() ?? Date.now();
       let visitedRows = 0;
       while (
-        candidateIndex < fullData.length
+        candidateIndex < qualityRowCount
         && (globalThis.performance?.now?.() ?? Date.now()) - startedAt < 8
       ) {
-        const candidateRowIndex = candidateIndex;
-        const candidateRow = fullData[candidateRowIndex] || {};
+        const candidateRowIndex = Number(qualityRowIndices[candidateIndex] ?? -1);
         candidateIndex += 1;
-        datasetColumns.forEach((columnName) => {
+        if (candidateRowIndex < 0 || candidateRowIndex >= fullData.length) continue;
+        const candidateRow = fullData[candidateRowIndex] || {};
+        activeQualityColumns.forEach((columnName) => {
           const value = candidateRow?.[columnName];
           if (isMissingDataValue(value)) return;
           const valueKey = `${typeof value}:${String(value)}`;
@@ -4481,26 +4543,29 @@ export default function DataExplorer({
           rowsByValue?.set(valueKey, matchingRows);
         });
       }
-      if (candidateIndex < fullData.length) {
+      if (candidateIndex < qualityRowCount) {
         timer = setTimeout(scanChunk, 0);
         return;
       }
       while (
-        visibleIndex < iterateLimit
+        visibleIndex < qualityRowCount
         && processedRows < qualityRowCount
         && (visitedRows === 0 || (globalThis.performance?.now?.() ?? Date.now()) - startedAt < 8)
       ) {
-        const rowIndex = hasFilteredSubset
-          ? Number(effectiveFilteredRowIndices?.[visibleIndex] ?? -1)
-          : visibleIndex;
+        const rowIndex = Number(qualityRowIndices[visibleIndex] ?? -1);
         visibleIndex += 1;
         visitedRows += 1;
-        if (rowIndex < 0 || !isRowChecked(rowIndex)) continue;
+        if (rowIndex < 0 || rowIndex >= fullData.length) continue;
         const row = fullData[rowIndex] || {};
         let rowMissingCount = 0;
         activeQualityColumns.forEach((columnName, columnIndex) => {
           if (!isMissingDataValue(row?.[columnName])) {
             filledCells += 1;
+            const numericValues = numericValuesByColumn.get(columnName);
+            if (numericValues) {
+              const numericValue = Number(row[columnName]);
+              if (Number.isFinite(numericValue)) numericValues.push({ rowIndex, value: numericValue });
+            }
             return;
           }
           rowMissingCount += 1;
@@ -4512,7 +4577,7 @@ export default function DataExplorer({
             if (columnSummary.firstRowIndex === null) columnSummary.firstRowIndex = rowIndex;
           }
         });
-        const availableValues = datasetColumns
+        const availableValues = activeQualityColumns
           .map((columnName) => ({ columnName, value: row?.[columnName] }))
           .filter(({ value }) => !isMissingDataValue(value))
           .map(({ columnName, value }) => ({ columnName, valueKey: `${typeof value}:${String(value)}` }));
@@ -4539,7 +4604,7 @@ export default function DataExplorer({
               topRepeatedDataRows.push({
                 rowIndex,
                 variableCount: availableValues.length,
-                incomplete: availableValues.length < datasetColumns.length,
+                incomplete: availableValues.length < activeQualityColumns.length,
                 matchingRowCount,
                 matchingRowIndices
               });
@@ -4550,7 +4615,7 @@ export default function DataExplorer({
         processedRows += 1;
       }
 
-      const complete = visibleIndex >= iterateLimit || processedRows >= qualityRowCount;
+      const complete = visibleIndex >= qualityRowCount || processedRows >= qualityRowCount;
       const now = Date.now();
       if (complete || now - lastPublishedAt >= 100) {
         publishSummary(!complete);
@@ -4564,7 +4629,7 @@ export default function DataExplorer({
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [activeQualityColumns, columns, effectiveFilteredRowIndices, floatingTools.rows?.open, fullData, hasFilteredSubset, isRowChecked, selectedRowCountLive, totalVisibleRows]);
+  }, [activeNumericQualityColumns, activeQualityColumns, floatingTools.rows?.open, fullData, selectedDataRowIndices]);
   const completeness = rowQualitySummary.completePct;
   const duplicateRowGroups = useMemo(() => {
     const groups = new Map();
@@ -6855,8 +6920,8 @@ export default function DataExplorer({
                       </tr>
                       <tr>
                         <th scope="row">Selected</th>
-                        <td>{selectedColumns.length.toLocaleString()}</td>
-                        <td>{selectedRowCountLive.toLocaleString()}</td>
+                        <td>{effectiveSelectedColumns.length.toLocaleString()}</td>
+                        <td>{selectedDataRowIndices.length.toLocaleString()}</td>
                       </tr>
                     </tbody>
                   </table>
@@ -6865,13 +6930,13 @@ export default function DataExplorer({
 
               <div className="toolbar-menu-section rows-quality-section">
                 <p className="toolbar-menu-copy">
-                  {hasFilteredSubset ? 'Based on selected visible rows after search/filter.' : 'Based on selected rows in the current working dataset.'}
+                  {'Based on the rows and columns currently displayed in the data grid.'}
                   {activeQualityColumns.length < columns.length
-                    ? ` Using ${activeQualityColumns.length.toLocaleString()} selected column(s).`
-                    : ' Using all columns.'}
+                    ? ` Using ${activeQualityColumns.length.toLocaleString()} displayed column(s).`
+                    : ' Using all displayed columns.'}
                   {' Cell percentages count individual cells; a row is incomplete when at least one selected cell is missing.'}
                   {rowQualitySummary.scanning
-                    ? ` Scanning all rows: ${rowQualitySummary.scannedRows.toLocaleString()} / ${rowQualitySummary.totalRows.toLocaleString()}; figures update as the scan proceeds.`
+                    ? ` Scanning grid rows: ${rowQualitySummary.scannedRows.toLocaleString()} / ${rowQualitySummary.totalRows.toLocaleString()}; figures update as the scan proceeds.`
                     : rowQualitySummary.sampled ? ` Sampled the first ${rowQualitySummary.sampleRows.toLocaleString()} row(s) for speed.` : ''}
                 </p>
                 <div className="toolbar-quality-meter" aria-hidden="true">
@@ -6910,6 +6975,16 @@ export default function DataExplorer({
                     <span className="toolbar-stat-label">Complete rows</span>
                     <strong>{(rowQualitySummary.totalRows - rowQualitySummary.incompleteRowCount).toLocaleString()} / {rowQualitySummary.totalRows.toLocaleString()}</strong>
                     <small className="toolbar-stat-meta">{formatQualityPercent(rowQualitySummary.completeRowsPct)}% of rows</small>
+                  </div>
+                  <div className="toolbar-stat-card">
+                    <span className="toolbar-stat-label">Rows with duplicates</span>
+                    <strong>{rowQualitySummary.repeatedDataRowCount.toLocaleString()}</strong>
+                    <small className="toolbar-stat-meta">matching row data</small>
+                  </div>
+                  <div className="toolbar-stat-card">
+                    <span className="toolbar-stat-label">Potential outliers</span>
+                    <strong>{rowQualitySummary.outlierCellCount.toLocaleString()}</strong>
+                    <small className="toolbar-stat-meta">numeric values flagged by IQR</small>
                   </div>
                 </div>
               </div>
@@ -6981,6 +7056,66 @@ export default function DataExplorer({
                         : rowQualitySummary.totalRows === 0
                           ? 'No selected rows to evaluate.'
                           : 'No repeated data found in the selected rows.'}
+                    </div>
+                  )}
+                </div>
+
+                <div className="toolbar-menu-section toolbar-quality-panel rows-quality-scan-section">
+                  <span className="toolbar-menu-label">
+                    Potential Outliers{rowQualitySummary.outlierCellCount > 0 ? ` (${rowQualitySummary.outlierCellCount.toLocaleString()})` : ''}
+                  </span>
+                  <p className="toolbar-menu-copy">
+                    Informational only: values outside the 1.5 × IQR bounds are flagged for review and are never changed.
+                    {rowQualitySummary.numericQualityColumnCount > 0
+                      ? ` Checking ${rowQualitySummary.numericQualityColumnCount.toLocaleString()} numeric column(s) in the current quality scope.`
+                      : ''}
+                  </p>
+                  {rowQualitySummary.outlierCellCount > 0 ? (
+                    <>
+                      <p className="toolbar-menu-copy">
+                        {rowQualitySummary.outlierColumnSummaries
+                          .filter(({ outlierCount }) => outlierCount > 0)
+                          .map(({ columnName, outlierCount, lowerBound, upperBound }) => (
+                            `${columnName}: ${outlierCount.toLocaleString()} flagged (IQR fences ${formatQualityNumber(lowerBound)} to ${formatQualityNumber(upperBound)})`
+                          ))
+                          .join(' · ')}
+                      </p>
+                      <div className="toolbar-quality-list toolbar-quality-list-horizontal-flow">
+                        {rowQualitySummary.topOutlierCells.map(({ rowIndex, columnName, value, lowerBound, upperBound }, idx) => (
+                          <div key={`quality-outlier-cell-${rowIndex}-${columnName}-${idx}`} className="toolbar-quality-item">
+                            <div className="toolbar-quality-copy">
+                              <strong>Row {rowIndex + 1} × {columnName}</strong>
+                              <span>{formatQualityNumber(value)} · bounds {formatQualityNumber(lowerBound)}–{formatQualityNumber(upperBound)}</span>
+                            </div>
+                            <div className="toolbar-quality-actions">
+                              <button
+                                type="button"
+                                className="toolbar-quality-jump"
+                                onClick={() => jumpToMissingCell(rowIndex, columnName)}
+                              >
+                                Go to cell
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {rowQualitySummary.outlierCellCount > rowQualitySummary.topOutlierCells.length && (
+                        <div className="toolbar-quality-empty">
+                          Showing the first {rowQualitySummary.topOutlierCells.length} flagged value(s).
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="toolbar-quality-empty">
+                      {rowQualitySummary.scanning
+                        ? 'Checking numeric values for potential outliers…'
+                        : rowQualitySummary.totalRows === 0
+                          ? 'No selected rows to evaluate.'
+                          : rowQualitySummary.numericQualityColumnCount === 0
+                            ? 'No numeric columns in the current quality scope.'
+                            : rowQualitySummary.outlierEligibleColumnCount === 0
+                              ? 'At least four non-missing values are needed in a numeric column for the IQR check.'
+                              : 'No potential outliers found in the selected rows.'}
                     </div>
                   )}
                 </div>
