@@ -198,6 +198,24 @@ const serializePreviewRow = (row) => {
   return { row: serialized, estimatedBytes, omittedBinaryValue };
 };
 
+const getQueryResultColumnNames = (result, firstRow = null) => {
+  const metadataColumns = Array.isArray(result?.columns)
+    ? result.columns.map((column) => String(typeof column === 'string' ? column : column?.name || '').trim()).filter(Boolean)
+    : [];
+  if (metadataColumns.length) return metadataColumns;
+  if (Array.isArray(firstRow)) return firstRow.map((_, index) => String(index + 1));
+  return firstRow && typeof firstRow === 'object' ? Object.keys(firstRow) : [];
+};
+
+const serializeQueryResultRow = (row, columns) => {
+  if (!Array.isArray(row)) return serializePreviewRow(row).row;
+  const serialized = {};
+  columns.forEach((column, index) => {
+    serialized[column] = serializePreviewRow({ value: row[index] }).row.value;
+  });
+  return serialized;
+};
+
 const countMatchingRows = async (conn, tableName, predicate, params) => {
   const result = await conn.query(
     `SELECT COUNT(*) AS affected_count FROM ${tableName} WHERE ${predicate}`,
@@ -371,6 +389,104 @@ const splitSqlStatements = (sql) => {
   return statements;
 };
 
+const unquoteSqlIdentifier = (part) => {
+  const text = String(part || '').trim();
+  if (text.startsWith('`') && text.endsWith('`')) return text.slice(1, -1).replaceAll('``', '`');
+  if (text.startsWith('"') && text.endsWith('"')) return text.slice(1, -1).replaceAll('""', '"');
+  if (text.startsWith('[') && text.endsWith(']')) return text.slice(1, -1).replaceAll(']]', ']');
+  return text;
+};
+
+const getDemSqlTargetParts = (sql) => {
+  const identifier = '(?:`(?:[^`]|``)*`|"(?:[^"]|"")*"|\\[(?:[^\\]]|\\]\\])*\\]|[A-Za-z_][A-Za-z0-9_$]*)';
+  const qualifiedName = `${identifier}(?:\\s*\\.\\s*${identifier}){0,2}`;
+  const match = String(sql || '').match(new RegExp(
+    `^(?:UPDATE\\s+(${qualifiedName})\\s+SET\\b|DELETE\\s+FROM\\s+(${qualifiedName})\\b|INSERT\\s+INTO\\s+(${qualifiedName})\\b)`,
+    'i'
+  ));
+  const rawTarget = match?.slice(1).find(Boolean);
+  if (!rawTarget) return null;
+  return rawTarget.split(/\s*\.\s*/).map(unquoteSqlIdentifier);
+};
+
+exports.executeDataExplorerSql = async ({ connectionId: id, accessMode, target, selectionKeys, sql: rawSql } = {}) => {
+  requireConnectionId(id);
+  if (accessMode !== 'read-write') throw new Error('Enable Data Explorer Read / write mode before running database edits.');
+  const sql = String(rawSql || '').trim();
+  if (!sql || sql.length > 1000000) throw new Error('Enter a SQL statement under 1 MB.');
+  const statements = splitSqlStatements(sql);
+  if (statements.length !== 1) throw new Error('The Data Explorer SQL agent must produce one statement per edit.');
+  let statement = statements[0];
+  const queryType = statement.replace(/^(?:(?:--[^\r\n]*|\/\*[\s\S]*?\*\/)\s*)*/, '').trim();
+  const command = /^(UPDATE|DELETE|INSERT)\b/i.exec(queryType)?.[1]?.toUpperCase();
+  if (!command) throw new Error('The Data Explorer SQL agent can run INSERT, UPDATE, or DELETE statements only.');
+  const conn = requireConnection();
+  const tableInfo = await tableMetadata(conn, target || {});
+  if (!/^(?:BASE\s+)?TABLE$/i.test(String(value(tableInfo, 'TABLE_TYPE') || '').trim())) {
+    throw new Error('AI database edits are available only for database tables, not views.');
+  }
+  const dialect = databaseDialect || conn.dbmsName || '';
+  const primaryKeys = await getPrimaryKeys(conn, target || {}, dialect);
+  const actualTargetParts = getDemSqlTargetParts(queryType);
+  if (!actualTargetParts || actualTargetParts.at(-1)?.toLowerCase() !== String(target?.table || '').toLowerCase()) {
+    throw new Error('The SQL statement must target the table currently loaded in Data Explorer.');
+  }
+  const expectedParts = [target?.catalog, target?.schema, target?.table].filter(Boolean).map(String);
+  const targetMatches = actualTargetParts.length <= expectedParts.length
+    && actualTargetParts.every((part, index) => part.toLowerCase() === expectedParts[expectedParts.length - actualTargetParts.length + index].toLowerCase());
+  if (!targetMatches) throw new Error('The SQL statement must target the table currently loaded in Data Explorer.');
+
+  const selectionMarker = '__DEM_SELECTED_ROWS__';
+  const selectedRows = Array.isArray(selectionKeys) ? selectionKeys : [];
+  const maxSelectedRows = Math.min(400, Math.floor(900 / Math.max(1, primaryKeys.length)));
+  const hasSelectionMarker = statement.includes(selectionMarker);
+  const params = [];
+  if ((command === 'UPDATE' || command === 'DELETE') && selectedRows.length > 0 && !hasSelectionMarker) {
+    throw new Error(`Use ${selectionMarker} in the WHERE clause so the edit stays within the selected rows.`);
+  }
+  if (hasSelectionMarker) {
+    if (command !== 'UPDATE' && command !== 'DELETE') {
+      throw new Error(`${selectionMarker} can be used only with UPDATE or DELETE.`);
+    }
+    if (!new RegExp(`\\bWHERE\\s*\\(?\\s*${selectionMarker}\\s*\\)?\\s*$`, 'i').test(statement)) {
+      throw new Error(`Use ${selectionMarker} as the complete WHERE condition so the edit cannot escape the selected rows.`);
+    }
+    if (!selectedRows.length || !primaryKeys.length || selectedRows.length > maxSelectedRows) {
+      throw new Error(`A valid selection of at most ${maxSelectedRows} rows with primary keys is required for this SQL edit.`);
+    }
+    if (statement.includes('?')) throw new Error('Do not add SQL placeholders; the selected row keys are bound automatically.');
+    const quote = (name) => quoteIdentifier(name, dialect);
+    const selectedPredicate = selectedRows.map((row) => {
+      if (!row || primaryKeys.some((key) => row[key] === null || row[key] === undefined)) {
+        throw new Error('Every selected row must have a non-empty primary key before SQL edits can run.');
+      }
+      primaryKeys.forEach((key) => params.push(row[key]));
+      return `(${primaryKeys.map((key) => `${quote(key)} = ?`).join(' AND ')})`;
+    }).join(' OR ');
+    statement = statement.replaceAll(selectionMarker, `(${selectedPredicate})`);
+  } else if (statement.includes('?')) {
+    throw new Error('AI-generated database SQL cannot contain unbound placeholders.');
+  }
+  if ((command === 'UPDATE' || command === 'DELETE') && !/\bWHERE\b/i.test(statement)) {
+    throw new Error('Add a WHERE clause before running UPDATE or DELETE.');
+  }
+
+  const result = params.length ? await conn.query(statement, params) : await conn.query(statement);
+  const rawRows = Array.isArray(result) ? result : [];
+  const columns = getQueryResultColumnNames(result, rawRows[0]);
+  const rows = rawRows.slice(0, 200).map((row) => serializeQueryResultRow(row, columns));
+  const resultSets = columns.length || rows.length
+    ? [{ columns: columns.length ? columns : Object.keys(rows[0] || {}), rows, returnedRows: rawRows.length, truncated: rawRows.length > rows.length, label: 'Result #1' }]
+    : [];
+  const affectedRows = Number(result?.count ?? result?.rowCount ?? result?.affectedRows) || 0;
+  return {
+    success: true,
+    resultSets,
+    messages: resultSets.length ? [] : [`SQL edit completed${affectedRows ? `; ${affectedRows} row(s) affected` : ''}.`],
+    databaseChanged: true
+  };
+};
+
 exports.executeSql = async ({ connectionId: id, sql: rawSql } = {}) => {
   requireConnectionId(id);
   const sql = String(rawSql || '').trim();
@@ -395,7 +511,7 @@ exports.executeSql = async ({ connectionId: id, sql: rawSql } = {}) => {
       try {
         while (!cursor.noData && rawRows.length <= 200) {
           const chunk = await cursor.fetch();
-          if (!columns.length && Array.isArray(chunk?.columns)) columns = chunk.columns.map((column) => column.name).filter(Boolean);
+          if (!columns.length) columns = getQueryResultColumnNames(chunk, chunk?.[0]);
           rawRows.push(...chunk.slice(0, 201 - rawRows.length));
         }
         truncated = rawRows.length > 200 || !cursor.noData;
@@ -405,10 +521,10 @@ exports.executeSql = async ({ connectionId: id, sql: rawSql } = {}) => {
     } else {
       result = await conn.query(statement);
       rawRows = Array.isArray(result) ? result : [];
-      columns = Array.isArray(result?.columns) ? result.columns.map((column) => column.name).filter(Boolean) : [];
+      columns = getQueryResultColumnNames(result, rawRows[0]);
     }
-    const rows = rawRows.slice(0, 200).map((row) => serializePreviewRow(row).row);
-    const resultColumns = columns.length ? columns : (rows[0] ? Object.keys(rows[0]) : []);
+    const resultColumns = columns.length ? columns : getQueryResultColumnNames(null, rawRows[0]);
+    const rows = rawRows.slice(0, 200).map((row) => serializeQueryResultRow(row, resultColumns));
     if (resultColumns.length || rows.length) {
       resultSets.push({
         columns: resultColumns,
@@ -638,7 +754,6 @@ exports.applyChanges = async ({ target, originalColumns, originalRows, columns, 
       const predicates = primaryKeys.map((key) => `${quote(key)} = ?`);
       const params = primaryKeys.map((key) => toDatabaseValue(original[key], dialect));
       for (const column of changedColumns) {
-        if (!originalColumns.includes(column)) continue;
         if (original[column] == null) predicates.push(`${quote(column)} IS NULL`);
         else {
           predicates.push(`${quote(column)} = ?`);

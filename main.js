@@ -5163,7 +5163,8 @@ app.whenReady().then(async () => {
       let cmd = command;
       if (rConsoleLanguage === 'r') {
         const hasPlotCall = /\b(plot|hist|boxplot|barplot|curve|pairs|qqnorm|ggplot|ggsave)\b/i.test(command);
-        if (hasPlotCall) {
+        const hasAnimationCall = /\b(animate|anim_save|transition_[A-Za-z0-9_]+|gifski_renderer|file_renderer|magick_renderer|av_renderer|ffmpeg_renderer)\b/i.test(command);
+        if (hasPlotCall && !hasAnimationCall) {
           cmd = `${command}\nif (dev.cur() > 1) invisible(dev.off());\n`;
         } else {
           cmd = `${command}\n`;
@@ -7552,8 +7553,14 @@ if (isTRUE(res$ok)) {
       const isFreeMode = mode === 'free';
       const chatMessages = Array.isArray(payload?.chatMessages) ? payload.chatMessages : [];
       const compactChatHistory = chatMessages
-        .slice(-10)
-        .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.content || '').trim()}`)
+        .slice(isFreeMode ? 0 : -10)
+        .map((m) => {
+          const content = String(m.content || '').trim();
+          const boundedContent = isFreeMode || content.length <= 6000
+            ? content
+            : `${content.slice(0, 6000)}\n[Earlier message content shortened]`;
+          return `${m.role === 'user' ? 'User' : 'Assistant'}: ${boundedContent}`;
+        })
         .filter(Boolean)
         .join('\n\n');
 
@@ -7588,6 +7595,9 @@ if (isTRUE(res$ok)) {
           .join(', ')
         : '';
       const datasetContextMeta = String(contextPayload?.datasetContextMeta || '').trim().slice(0, 3200);
+      const datasetFileCodegenInstruction = mode === 'editor' && !isFreeMode && !isDiscussionMode
+        ? String(contextPayload?.datasetFileCodegenInstruction || '').trim()
+        : '';
       const datasetSchema = String(contextPayload?.datasetSchema || '').trim().slice(0, 14000);
       const datasetPreview = String(contextPayload?.datasetPreview || '').trim().slice(0, 10000);
       const datasetSelectedColumns = String(contextPayload?.datasetSelectedColumns || '').trim().slice(0, 2200);
@@ -7606,12 +7616,12 @@ if (isTRUE(res$ok)) {
       const isAppendMode = mode === 'editor' && applyMode === 'append';
       const groundedExecutionClause = language === 'sql'
         ? (mode === 'editor'
-          ? `Follow the SQL Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${databaseTableInstruction}`
+          ? `Follow the SQL Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${databaseTableInstruction}\n${datasetFileCodegenInstruction}`
           : `Write expert SQL for the active database connection, including schema design, DDL, queries, or data changes as requested. The Data Explorer grid access mode does not restrict Advanced mode SQL; the connected database account enforces its own permissions. Use supplied schema context when available and do not claim a statement ran. ${databaseTableInstruction}`)
         : (language === 'r' && mode === 'editor'
-          ? `Follow the R Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}`
+          ? `Follow the R Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
           : (language === 'python' && mode === 'editor'
-            ? `Follow the Python Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}`
+            ? `Follow the Python Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
             : `Execute the user request directly with minimal necessary ${languageName} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Use CURRENT_EDITOR_CODE, TARGET_BLOCK, RELATED_BLOCKS, RECENT_HISTORY, DATASET_CONTEXT_META, DATASET_SCHEMA, and DATASET_PREVIEW_ROWS as grounding truth. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${databaseTableInstruction} Support bulk and single-cell RNA-seq, ATAC-seq, multiome, ChIP-seq, methylation, spatial, proteomics, metagenomics, and related omics workflows. Follow the workflow in strict order: clarify the goal and scope, inspect inputs and metadata, state prerequisites and the ordered plan, execute one step, validate its output, then continue. Never skip or silently reorder steps. Stop at the first missing input, failed validation, unavailable package, incompatible matrix, or ambiguous design and explain the blocker. Separate QC, normalization, integration, dimensionality reduction, clustering, annotation, differential testing, enrichment, and visualization. Preserve sparse matrices, check package availability and versions, track parameters and random seeds when relevant, and never claim biological results without evidence.`));
       const claudeCodeAgentClause = isClaudeCodeAgent
         ? `Agent profile is Claude Code ${languageName} Expert: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
@@ -7632,7 +7642,7 @@ if (isTRUE(res$ok)) {
 
       const strictCodeBlockContract = `Mandatory output format: return exactly one markdown ${languageName} code block using \`\`\`${codeFence} ... \`\`\`, and nothing else before or after the block.`;
       const outputContract = isFreeMode
-        ? `You are a general-purpose AI assistant in a direct conversation. Do not assume the user wants R, Python, data science, dataset analysis, or editor changes. Respond naturally to the user's actual request. If code is requested, provide it conversationally; do not force a code-only response or modify the editor.`
+        ? `You are a general-purpose AI assistant in a direct conversation. Do not assume the user wants R, Python, data science, dataset analysis, or editor changes for unrelated questions. If recent turns or the current editor/DEM context show an ongoing code task, treat follow-ups about its code, dataframe, columns, or variables as part of that task even if the user does not repeat the language. Respond naturally to the user's actual request. The current editor code, connected DEM dataset, and recent conversation are included in the request context, just as in Code Gen mode; use them when relevant and do not replace them with invented or stale context. Preserve follow-up context: resolve references such as “it”, “here”, and data-frame names from prior turns and generated code. Do not ask what to do with an object when the user has already stated the operation; ask only for a genuinely missing detail. If code is requested, provide it conversationally; do not force a code-only response or modify the editor. The user can append a matching-language code block with its Apply button.`
         : isDiscussionMode
         ? `You are an expert ${languageName} and data science colleague engaged in an interactive discussion. Respond naturally and conversationally. For greetings, casual questions, or conceptual advice, reply in friendly, informative prose without generating unsolicited code. Only provide code when the user explicitly asks for code or scripts. Keep your deep expertise in ${languageName}, statistics, and scientific analysis evident.`
         : (language === 'sql'
@@ -7688,7 +7698,7 @@ ${groundedExecutionClause}`
       });
 
       const systemPrompt = isFreeMode
-        ? 'You are a general-purpose AI assistant. Speak naturally and helpfully about whatever the user asks. Do not force R/Python, data science, dataset, or editor behavior. If the user asks for code, answer conversationally and do not assume it should be applied to the editor.'
+        ? 'You are a general-purpose AI assistant. Speak naturally and helpfully about whatever the user asks. Do not force R/Python, data science, dataset, or editor behavior for unrelated questions. If recent turns or the current editor/DEM context show an ongoing code task, treat follow-ups about its code, dataframe, columns, or variables as part of that task even if the user does not repeat the language. The current editor code, connected DEM dataset, and recent conversation are included as context; use them when relevant, as Code Gen mode does. Preserve follow-up context: resolve “it”, “here”, and data-frame names from prior turns and generated code. Do not ask what to do with an object when the user already gave the operation; ask only for genuinely missing details. If the user asks for code, answer conversationally and do not modify the editor automatically; the user can append a matching-language code block with its Apply button.'
         : isDiscussionMode
         ? `You are a senior ${languageName} and data science expert colleague. You are having an interactive conversation with a colleague. Speak naturally, warmly, and helpfully. Keep full context of the user's dataset and code, but communicate like a real colleague. Only provide code if explicitly requested.`
         : (mode === 'console'

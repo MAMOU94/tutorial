@@ -1343,6 +1343,13 @@ const DEFAULT_PLOT_EDITOR_STATE = Object.freeze({
     title: '',
     titleColor: '',
     textColor: '',
+    renderer: 'javascript',
+    position: 'auto',
+    x: 78,
+    y: 8,
+    rX: 98,
+    rY: 98,
+    groups: [],
     items: []
   }
 });
@@ -2971,8 +2978,13 @@ const AccordionSection = ({ sectionKey, icon, label, children, openSections, tog
 
 const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage = 'r', onTapImage, embedded = false, panelOnly = false, editablePlotMetadata = null }) => {
   const hasEditor = Boolean(editor && typeof editor === 'object');
+  const detectedLegendItems = typeof editor?.detectedLegendItems === 'function'
+    ? editor.detectedLegendItems()
+    : (Array.isArray(editor?.detectedLegendItems) ? editor.detectedLegendItems : []);
   const [isEntering, setIsEntering] = useState(false);
   const editorPanelRef = useRef(null);
+  const plotImageWrapperRef = useRef(null);
+  const legendDragOffsetRef = useRef(null);
   const [isApplyingPreview, setIsApplyingPreview] = useState(false);
   const [isApplyingTap, setIsApplyingTap] = useState(false);
   const [previewStatus, setPreviewStatus] = useState('');
@@ -3108,37 +3120,88 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     const fallbackKey = `item_${index + 1}`;
     const key = String(source.key ?? source.id ?? source.label ?? fallbackKey).trim() || fallbackKey;
     const label = String(source.label ?? key).trim() || key;
+    const markType = ['point', 'line', 'box', 'fill'].includes(String(source.markType || source.mark_type).toLowerCase())
+      ? String(source.markType || source.mark_type).toLowerCase()
+      : 'point';
+    const symbol = ['circle', 'square', 'diamond', 'triangle', 'plus', 'cross'].includes(String(source.symbol || '').toLowerCase())
+      ? String(source.symbol).toLowerCase()
+      : 'circle';
+    const lineType = ['solid', 'dashed', 'dotted', 'dotdash', 'longdash', 'twodash'].includes(String(source.lineType || source.line_type).toLowerCase())
+      ? String(source.lineType || source.line_type).toLowerCase()
+      : 'solid';
+    const parsedLineWidth = Number(source.lineWidth ?? source.line_width);
     return {
       id: String(source.id || '').trim() || `legend_item_${index + 1}`,
       key,
+      analysisKey: String(source.analysisKey ?? source.analysis_key ?? key).trim() || key,
+      colorKey: String(source.colorKey ?? source.color_key ?? source.manualColorKey ?? '').trim(),
       label,
       color: normalizeLegendColor(source.color),
+      markType,
+      symbol,
+      lineType,
+      lineWidth: Number.isFinite(parsedLineWidth) ? Math.min(2, Math.max(0.2, parsedLineWidth)) : 0.8,
+      groupId: String(source.groupId ?? source.group_id ?? '').trim(),
       enabled: source.enabled !== false
     };
   };
+  const normalizeLegendGroups = (value) => (Array.isArray(value) ? value : []).slice(0, 20).map((entry, index) => {
+    const source = entry && typeof entry === 'object' ? entry : {};
+    const position = String(source.position || 'right').toLowerCase();
+    const parsedWidth = Number(source.width);
+    return {
+      id: String(source.id || '').trim() || `legend_group_${index + 1}`,
+      title: String(source.title || ''),
+      position: ['right', 'left', 'top', 'bottom', 'inside'].includes(position) ? position : 'right',
+      x: normalizeLabelPosition(source.x, 50),
+      y: normalizeLabelPosition(source.y, 50),
+      width: Number.isFinite(parsedWidth) ? Math.min(3.2, Math.max(0.8, parsedWidth)) : 1.8
+    };
+  });
   const normalizeLegendItems = (value) => {
     const list = Array.isArray(value) ? value : [];
     return list.slice(0, 40).map((entry, index) => normalizeLegendItem(entry, index));
   };
   const normalizeLegendConfig = (value) => {
     const source = value && typeof value === 'object' ? value : {};
+    const detectedByKey = new Map(detectedLegendItems.map((item) => [String(item?.key || '').trim(), item]));
+    const detectedKeys = new Set(detectedByKey.keys());
+    const items = normalizeLegendItems(source.items)
+      .filter((item) => detectedKeys.size === 0 || detectedKeys.has(item.analysisKey))
+      .map((item, index) => {
+        const detectedItem = detectedByKey.get(item.analysisKey);
+        if (!detectedItem) return item;
+        return normalizeLegendItem({
+          ...item,
+          color: normalizeLegendColor(detectedItem.color) || item.color,
+          colorKey: String(detectedItem.manualColorKey || detectedItem.colorKey || item.colorKey || '').trim()
+        }, index);
+      });
     return {
       title: String(source.title || '').trim(),
       titleColor: normalizeLegendColor(source.titleColor ?? source.title_color),
       textColor: normalizeLegendColor(source.textColor ?? source.text_color),
-      items: normalizeLegendItems(source.items)
+      renderer: String(source.renderer || '').toLowerCase() === 'r' ? 'r' : 'javascript',
+      position: ['right', 'left', 'top', 'bottom', 'inside', 'none'].includes(String(source.position || '').toLowerCase()) ? String(source.position).toLowerCase() : 'auto',
+      x: normalizeLabelPosition(source.x, 78),
+      y: normalizeLabelPosition(source.y, 8),
+      rX: normalizeLabelPosition(source.rX ?? source.r_x, 98),
+      rY: normalizeLabelPosition(source.rY ?? source.r_y, 98),
+      groups: normalizeLegendGroups(source.groups),
+      items
     };
   };
-  const createDefaultLegendItem = () => normalizeLegendItem(
-    {
-      id: `legend_item_${Date.now()}`,
-      key: '',
-      label: '',
-      color: '#2563eb',
-      enabled: true
-    },
-    0
-  );
+  const buildLegendDisplayRows = (legendConfig) => {
+    const detectedKeys = new Set(detectedLegendItems.map((item) => String(item?.key || '').trim()).filter(Boolean));
+    const items = normalizeLegendItems(legendConfig?.items).filter((item) => (
+      item.enabled !== false && (detectedKeys.size === 0 || detectedKeys.has(item.analysisKey))
+    ));
+    const groups = normalizeLegendGroups(legendConfig?.groups);
+    return groups.flatMap((group) => {
+      const groupItems = items.filter((item) => item.groupId === group.id);
+      return groupItems.length ? [{ type: 'group', group }, ...groupItems.map((item) => ({ type: 'item', item }))] : [];
+    });
+  };
   const [editorDraft, setEditorDraft] = useState({
     title: '',
     titleColor: '#111111',
@@ -3310,6 +3373,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   }, [isOpen, editor?.plotKey]);
 
   const [editorPanelOpen, setEditorPanelOpen] = useState(true);
+  const [legendDrawerOpen, setLegendDrawerOpen] = useState(false);
   const [panelWidth, setPanelWidth] = useState(380);
   const isResizingRef = useRef(false);
   const resizeStartXRef = useRef(0);
@@ -3467,18 +3531,89 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     }));
   };
 
+  const handleLegendPointerDown = (event) => {
+    if (event.target.closest('button, input, select, textarea')) return;
+    const legendBounds = event.currentTarget.getBoundingClientRect();
+    if (legendBounds) legendDragOffsetRef.current = { x: event.clientX - legendBounds.left, y: event.clientY - legendBounds.top };
+    event.preventDefault();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const handleLegendPointerMove = (event) => {
+    if (!event.currentTarget.hasPointerCapture?.(event.pointerId)) return;
+    const bounds = plotImageWrapperRef.current?.getBoundingClientRect();
+    if (!bounds || !bounds.width || !bounds.height) return;
+    const offset = legendDragOffsetRef.current || { x: 0, y: 0 };
+    const legendBounds = event.currentTarget.getBoundingClientRect();
+    const left = Math.max(0, Math.min(bounds.width - legendBounds.width, event.clientX - bounds.left - offset.x));
+    const top = Math.max(0, Math.min(bounds.height - legendBounds.height, event.clientY - bounds.top - offset.y));
+    updateLegendConfig({
+      x: normalizeLabelPosition((left / bounds.width) * 100, 78),
+      y: normalizeLabelPosition((top / bounds.height) * 100, 8)
+    });
+  };
+
   const updateLegendItems = (nextItems) => {
     updateLegendConfig({ items: normalizeLegendItems(nextItems) });
   };
 
-  const addLegendItem = () => {
-    const current = Array.isArray(editorDraft?.legend?.items) ? editorDraft.legend.items : [];
-    const nextDefault = createDefaultLegendItem();
-    const nextIndex = current.length + 1;
-    nextDefault.key = `item_${nextIndex}`;
-    nextDefault.label = `Item ${nextIndex}`;
-    updateLegendItems([...current, nextDefault]);
+  const setDetectedLegendItemSelected = (detectedItem, selected, groupId = '') => {
+    const current = normalizeLegendItems(editorDraft?.legend?.items);
+    const key = String(detectedItem?.key || '').trim();
+    if (!key) return;
+    const existingIndex = current.findIndex((item) => item.analysisKey === key && (item.groupId || '') === groupId);
+    if (existingIndex >= 0) {
+      current[existingIndex] = normalizeLegendItem({ ...current[existingIndex], enabled: Boolean(selected) }, existingIndex);
+    } else if (selected) {
+      const ungroupedIndex = groupId ? current.findIndex((item) => item.analysisKey === key && !item.groupId) : -1;
+      if (ungroupedIndex >= 0) {
+        current[ungroupedIndex] = normalizeLegendItem({
+          ...current[ungroupedIndex],
+          key: `${key}::group::${groupId}`,
+          groupId,
+          enabled: true
+        }, ungroupedIndex);
+      } else {
+        const template = current.find((item) => item.analysisKey === key);
+        current.push(normalizeLegendItem({
+          ...(detectedItem || {}),
+          ...(template || {}),
+          id: `legend_detected_${Date.now()}_${current.length + 1}`,
+          key: groupId ? `${key}::group::${groupId}` : key,
+          analysisKey: key,
+          groupId,
+          enabled: true
+        }, current.length));
+      }
+    }
+    updateLegendItems(current);
   };
+
+  const renderDetectedLegendSelector = (groupId = '') => (
+    <div className="space-y-1.5 rounded-lg border border-white/[0.06] bg-[#171615] p-2">
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">Detected legend labels</div>
+        <div className="text-[9px] text-slate-500">Select entries for this group</div>
+      </div>
+      {detectedLegendItems.length > 0 ? detectedLegendItems.map((detectedItem, index) => {
+        const selectedItem = (editorDraft?.legend?.items || []).find((item) => (
+          String(item.analysisKey || item.key) === String(detectedItem.key)
+          && (item.groupId || '') === groupId
+        ));
+        return (
+          <label key={detectedItem.key || `detected_legend_${index}`} className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-2 transition-colors hover:border-white/[0.14]">
+            <input
+              type="checkbox"
+              checked={selectedItem?.enabled === true && (selectedItem?.groupId || '') === groupId}
+              onChange={(event) => setDetectedLegendItemSelected(detectedItem, event.target.checked, groupId)}
+              className="h-3.5 w-3.5 shrink-0 rounded border-white/20 bg-[#141414] text-white focus:ring-zinc-500/40"
+            />
+            <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-200">{detectedItem.label || detectedItem.key}</span>
+            <span className="max-w-[38%] truncate text-[9px] text-slate-500" title={detectedItem.key}>{detectedItem.kind || detectedItem.markType || detectedItem.key}</span>
+          </label>
+        );
+      }) : <div className="rounded-lg border border-dashed border-white/[0.08] px-2 py-3 text-center text-[10px] text-slate-500">No legend elements were detected for this plot.</div>}
+    </div>
+  );
 
   const patchLegendItem = (itemId, patch = {}) => {
     const current = Array.isArray(editorDraft?.legend?.items) ? editorDraft.legend.items : [];
@@ -3494,6 +3629,27 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     const current = Array.isArray(editorDraft?.legend?.items) ? editorDraft.legend.items : [];
     const next = current.filter((item, index) => normalizeLegendItem(item, index).id !== itemId);
     updateLegendItems(next);
+  };
+
+  const updateLegendGroups = (groups) => updateLegendConfig({ groups: normalizeLegendGroups(groups) });
+  const addLegendGroup = () => {
+    const groups = normalizeLegendGroups(editorDraft?.legend?.groups);
+    if (groups.length >= 20) return;
+    const defaultPositions = ['right', 'bottom', 'left', 'top', 'inside'];
+    updateLegendGroups([...groups, {
+      id: `legend_group_${Date.now()}`,
+      title: `Group ${groups.length + 1}`,
+      position: defaultPositions[groups.length % defaultPositions.length],
+      x: 50,
+      y: 50,
+      width: 1.8
+    }]);
+  };
+  const removeLegendGroup = (groupId) => {
+    updateLegendGroups((editorDraft?.legend?.groups || []).filter((group) => group.id !== groupId));
+    updateLegendItems((editorDraft?.legend?.items || []).map((item) => (
+      item.groupId === groupId ? { ...item, groupId: '' } : item
+    )));
   };
 
   const commitEditorDraft = () => {
@@ -3714,9 +3870,13 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       .replace(/^_+|_+$/g, '') || 'plot';
 
     const hasUnits = Boolean(editorDraft.xLabelUnits) || Boolean(editorDraft.yLabelUnits);
+    const exportLegend = normalizeLegendConfig(editorDraft?.legend);
+    const exportLegendRows = exportLegend.renderer !== 'javascript' ? [] : buildLegendDisplayRows(exportLegend);
+    const exportLegendItems = exportLegendRows.filter((row) => row.type === 'item').map((row) => row.item);
+    const hasLegend = exportLegendItems.length > 0;
 
     // No overlays — fast-path: download the raw image directly
-    if (!hasUnits) {
+    if (!hasUnits && !hasLegend) {
       try {
         const extMatch = src.match(/^data:image\/([a-zA-Z0-9.+-]+);/i);
         let extension = 'png';
@@ -3784,6 +3944,115 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
             ctx.restore();
           }
 
+          if (hasLegend) {
+            const legendFontSize = Math.max(10, Math.round(Math.max(W, H) * 0.012));
+            const lineHeight = legendFontSize * 1.35;
+            const boxWidth = Math.max(150, Number(group.width || 1.8) * 200);
+            const textMaxWidth = boxWidth - legendFontSize * 3.6;
+            const exportGroups = exportLegend.groups.map((group) => ({
+              group,
+              items: exportLegendItems.filter((item) => item.groupId === group.id)
+            })).filter((entry) => entry.items.length > 0);
+            ctx.save();
+            ctx.font = `${legendFontSize}px sans-serif`;
+            const wrapText = (value) => {
+              const words = String(value || '').trim().split(/\s+/).filter(Boolean);
+              const lines = [];
+              let current = '';
+              words.forEach((word) => {
+                const pieces = [];
+                let piece = '';
+                Array.from(word).forEach((character) => {
+                  if (piece && ctx.measureText(`${piece}${character}`).width > textMaxWidth) {
+                    pieces.push(piece);
+                    piece = character;
+                  } else piece += character;
+                });
+                if (piece) pieces.push(piece);
+                pieces.forEach((part) => {
+                  const candidate = current ? `${current} ${part}` : part;
+                  if (current && ctx.measureText(candidate).width > textMaxWidth) {
+                    lines.push(current);
+                    current = part;
+                  } else current = candidate;
+                });
+              });
+              if (current) lines.push(current);
+              return lines.length ? lines : [''];
+            };
+            exportGroups.forEach(({ group, items }) => {
+              const groupTitle = group.title || 'Untitled group';
+              const titleLines = wrapText(groupTitle);
+              const itemRows = items.map((item) => ({ item, lines: wrapText(item.label || item.key) }));
+              const titleHeight = titleLines.length * lineHeight;
+              const itemsHeight = itemRows.reduce((total, row) => total + Math.max(1, row.lines.length) * lineHeight, 0);
+              const padding = legendFontSize * 0.65;
+              const boxHeight = padding * 2 + titleHeight + legendFontSize * 0.4 + itemsHeight;
+              const position = group.position || 'right';
+              let left = position === 'left' ? 0 : position === 'right' ? W - boxWidth : W * (group.x ?? 50) / 100 - boxWidth / 2;
+              let top = position === 'top' ? 0 : position === 'bottom' ? H - boxHeight : H * (group.y ?? 50) / 100 - boxHeight / 2;
+              left = Math.max(0, Math.min(W - boxWidth, left));
+              top = Math.max(0, Math.min(H - boxHeight, top));
+              ctx.fillStyle = '#ffffff';
+              ctx.strokeStyle = 'rgba(100,116,139,0.45)';
+              ctx.lineWidth = Math.max(1, legendFontSize * 0.08);
+              ctx.fillRect(left, top, boxWidth, boxHeight);
+              ctx.strokeRect(left, top, boxWidth, boxHeight);
+              let rowY = top + padding;
+              ctx.font = `600 ${legendFontSize}px sans-serif`;
+              ctx.textBaseline = 'top';
+              ctx.fillStyle = exportLegend.titleColor || '#111827';
+              titleLines.forEach((line) => {
+                ctx.fillText(line, left + legendFontSize * 0.55, rowY);
+                rowY += lineHeight;
+              });
+              rowY += legendFontSize * 0.4;
+              itemRows.forEach(({ item, lines }) => {
+                const rowHeight = Math.max(1, lines.length) * lineHeight;
+                const centerY = rowY + rowHeight / 2;
+                const markX = left + legendFontSize * 0.65;
+                const color = item.color || '#2563eb';
+                ctx.strokeStyle = color;
+                ctx.fillStyle = color;
+                ctx.lineWidth = Math.max(1, Number(item.lineWidth || 0.8) * legendFontSize * 0.16);
+                if (item.markType === 'line') {
+                  ctx.setLineDash(item.lineType === 'dotted' ? [2, 3] : item.lineType === 'solid' ? [] : [6, 4]);
+                  ctx.beginPath();
+                  ctx.moveTo(markX, centerY);
+                  ctx.lineTo(markX + legendFontSize * 1.8, centerY);
+                  ctx.stroke();
+                  ctx.setLineDash([]);
+                } else {
+                  const markerX = markX + legendFontSize * 0.9;
+                  const radius = legendFontSize * 0.25;
+                  ctx.beginPath();
+                  if (item.symbol === 'diamond') {
+                    ctx.moveTo(markerX, centerY - radius);
+                    ctx.lineTo(markerX + radius, centerY);
+                    ctx.lineTo(markerX, centerY + radius);
+                    ctx.lineTo(markerX - radius, centerY);
+                    ctx.closePath();
+                  } else if (item.symbol === 'square' || item.markType === 'box' || item.markType === 'fill') {
+                    ctx.rect(markerX - radius, centerY - radius, radius * 2, radius * 2);
+                  } else {
+                    ctx.arc(markerX, centerY, radius, 0, Math.PI * 2);
+                  }
+                  if (item.markType === 'fill') { ctx.globalAlpha = 0.4; ctx.fill(); ctx.globalAlpha = 1; }
+                  else ctx.fill();
+                  if (item.markType === 'box') ctx.stroke();
+                }
+                ctx.font = `${legendFontSize}px sans-serif`;
+                ctx.textBaseline = 'top';
+                ctx.fillStyle = exportLegend.textColor || '#334155';
+                lines.forEach((line, lineIndex) => {
+                  ctx.fillText(line, left + legendFontSize * 2.8, rowY + lineIndex * lineHeight);
+                });
+                rowY += rowHeight;
+              });
+            });
+            ctx.restore();
+          }
+
           // 4. Export composite as PNG
           const pngUrl = canvas.toDataURL('image/png');
           downloadEditablePlot(pngUrl, stem, 'png');
@@ -3825,7 +4094,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       onClick={onClose}
     >
       <div
-        className={`plot-editor-container absolute inset-0 overflow-hidden rounded-none flex flex-row ${panelOnly ? 'plot-editor-panel-only-container translate-x-0 opacity-100' : `transition-all duration-300 ease-out ${isEntering ? 'translate-x-0 opacity-100' : '-translate-x-6 opacity-0'}`}`}
+        className={`plot-editor-container absolute inset-0 ${panelOnly ? 'overflow-visible' : 'overflow-hidden'} rounded-none flex flex-row ${panelOnly ? 'plot-editor-panel-only-container translate-x-0 opacity-100' : `transition-all duration-300 ease-out ${isEntering ? 'translate-x-0 opacity-100' : '-translate-x-6 opacity-0'}`}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── LEFT: Plot area ───────────────────────────────── */}
@@ -3871,7 +4140,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
           <div className={`plot-editor-stage ${editorPanelOpen ? 'plot-editor-stage-with-editor' : ''} flex-1 min-w-0 min-h-0 p-0 flex items-center justify-center transition-transform duration-500 ease-out ${isEntering ? 'scale-100' : 'scale-[0.99]'}`}>
             {imageUrl ? (
               <div className="plot-editor-image-shell">
-                <div className="plot-editor-image-wrapper relative" style={{ lineHeight: 0 }}>
+                <div ref={plotImageWrapperRef} className="plot-editor-image-wrapper relative" style={{ lineHeight: 0 }}>
                   <img
                     src={imageUrl}
                     alt={title}
@@ -3879,6 +4148,39 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     className={`plot-editor-image rounded-xl shadow-2xl ${canTapToCycle ? 'cursor-pointer transition-[filter] duration-150 hover:brightness-[1.02]' : ''} ${(isApplyingTap || isApplyingPreview) ? 'opacity-95' : ''}`}
                     title={canTapToCycle ? 'Tap to cycle plot colors' : undefined}
                   />
+                  {editorDraft?.legend?.renderer === 'javascript' && buildLegendDisplayRows(editorDraft?.legend).filter((row) => row.type === 'group').map(({ group }) => {
+                    const groupItems = buildLegendDisplayRows(editorDraft?.legend).filter((row) => row.type === 'item' && row.item.groupId === group.id);
+                    if (!groupItems.length) return null;
+                    const position = group.position || 'right';
+                    const groupPositionStyle = position === 'left'
+                      ? { left: '1%', top: `${group.y}%`, transform: 'translateY(-50%)' }
+                      : position === 'top'
+                        ? { top: '1%', left: `${group.x}%`, transform: 'translateX(-50%)' }
+                        : position === 'bottom'
+                          ? { bottom: '1%', left: `${group.x}%`, transform: 'translateX(-50%)' }
+                          : position === 'inside'
+                            ? { left: `${group.x}%`, top: `${group.y}%`, transform: 'translate(-50%, -50%)' }
+                            : { right: '1%', top: `${group.y}%`, transform: 'translateY(-50%)' };
+                    return (
+                      <div key={`legend_group_${group.id}`} className="absolute z-20 rounded-md border border-slate-400/40 bg-white/90 px-2.5 py-2 text-slate-900 shadow-lg backdrop-blur-sm select-none" style={{ ...groupPositionStyle, lineHeight: 1.25, width: `${Math.round(Number(group.width || 1.8) * 96)}px` }} aria-label={`${group.title || 'Legend group'} plot legend`}>
+                        <div className="mb-1 text-[11px] font-semibold" style={{ color: editorDraft.legend.titleColor || '#111827' }}>{group.title || 'Untitled group'}</div>
+                        <div className="space-y-1">
+                          {groupItems.map(({ item }, index) => {
+                            const dash = { solid: 'solid', dashed: 'dashed', dotted: 'dotted', dotdash: 'dashed', longdash: 'dashed', twodash: 'dashed' }[item.lineType] || 'solid';
+                            const isLine = item.markType === 'line';
+                            return (
+                              <div key={item.id || `legend_preview_${index}`} className="flex items-start gap-2 text-[10px]" style={{ color: editorDraft.legend.textColor || '#334155' }}>
+                                <span className="relative flex h-3 w-6 shrink-0 items-center justify-center">
+                                  {isLine ? <span className="w-full" style={{ borderTop: `${Math.max(1, Number(item.lineWidth || 0.8) * 1.5)}px ${dash} ${item.color || '#2563eb'}` }} /> : <span className="h-2.5 w-2.5" style={{ background: item.markType === 'fill' ? `${item.color || '#2563eb'}66` : item.color || '#2563eb', border: item.markType === 'box' ? `1px solid ${item.color || '#2563eb'}` : 'none', borderRadius: item.symbol === 'circle' ? '50%' : item.symbol === 'diamond' ? '1px' : '2px', transform: item.symbol === 'diamond' ? 'rotate(45deg)' : 'none' }} />}
+                                </span>
+                                <span className="min-w-0 break-words [overflow-wrap:anywhere]">{item.label || item.key}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
                   {/* X-axis units CSS overlay */}
                   {Boolean(editorDraft.xLabelUnits) && (
                     <div
@@ -4198,131 +4500,15 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 </AccordionSection>
               )}
 
-              <AccordionSection sectionKey="legend" icon={<Palette size={13} />} label="Legend" openSections={openSections} toggleSection={toggleSection}>
-                <div className="space-y-2 pt-0.5">
-                  <div className="text-[10px] text-slate-400">
-                    Edit legend title, text colors, and add free-form legend entries.
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 ml-0.5">Legend Title</label>
-                    <input
-                      type="text"
-                      value={editorDraft?.legend?.title || ''}
-                      onChange={(e) => updateLegendConfig({ title: e.target.value })}
-                      className="w-full bg-[#141414] border border-white/[0.09] rounded-lg px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-zinc-500 transition-all"
-                      placeholder="Optional legend title"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <div className="rounded-lg border border-white/[0.06] bg-[#1a1a1a] px-2 py-1.5">
-                      <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-400 mb-1">Title Color</label>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="color"
-                          value={editorDraft?.legend?.titleColor || '#334155'}
-                          onChange={(e) => updateLegendConfig({ titleColor: e.target.value })}
-                          className="h-6 w-8 rounded border border-white/20 bg-transparent cursor-pointer p-0.5"
-                        />
-                        <input
-                          type="text"
-                          value={editorDraft?.legend?.titleColor || ''}
-                          onChange={(e) => updateLegendConfig({ titleColor: e.target.value })}
-                          placeholder="#334155"
-                          className="w-full rounded border border-white/10 bg-[#141414] px-2 py-0.5 text-[11px] font-mono text-slate-200"
-                        />
-                      </div>
-                    </div>
-                    <div className="rounded-lg border border-white/[0.06] bg-[#1a1a1a] px-2 py-1.5">
-                      <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-400 mb-1">Text Color</label>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="color"
-                          value={editorDraft?.legend?.textColor || '#475569'}
-                          onChange={(e) => updateLegendConfig({ textColor: e.target.value })}
-                          className="h-6 w-8 rounded border border-white/20 bg-transparent cursor-pointer p-0.5"
-                        />
-                        <input
-                          type="text"
-                          value={editorDraft?.legend?.textColor || ''}
-                          onChange={(e) => updateLegendConfig({ textColor: e.target.value })}
-                          placeholder="#475569"
-                          className="w-full rounded border border-white/10 bg-[#141414] px-2 py-0.5 text-[11px] font-mono text-slate-200"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    {(editorDraft?.legend?.items || []).map((item, idx) => (
-                      <div key={item.id || `legend_item_${idx}`} className="rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-2 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Item {idx + 1}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <label className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                              <input
-                                type="checkbox"
-                                checked={item.enabled !== false}
-                                onChange={(e) => patchLegendItem(item.id, { enabled: e.target.checked })}
-                                className="h-3 w-3 rounded border-white/20 bg-[#141414] text-white focus:ring-zinc-500/40"
-                              />
-                              Show
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => removeLegendItem(item.id)}
-                              className="p-1 text-red-400 hover:text-red-300 transition-colors"
-                              title="Remove legend item"
-                            >
-                              <X size={12} />
-                            </button>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <input
-                            type="text"
-                            value={item.key || ''}
-                            onChange={(e) => patchLegendItem(item.id, { key: e.target.value })}
-                            placeholder="Key"
-                            className="bg-[#141414] border border-white/[0.1] rounded-md px-2 py-1 text-[11px] font-medium text-slate-200"
-                          />
-                          <input
-                            type="text"
-                            value={item.label || ''}
-                            onChange={(e) => patchLegendItem(item.id, { label: e.target.value })}
-                            placeholder="Label"
-                            className="bg-[#141414] border border-white/[0.1] rounded-md px-2 py-1 text-[11px] font-medium text-slate-200"
-                          />
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="color"
-                            value={item.color || '#2563eb'}
-                            onChange={(e) => patchLegendItem(item.id, { color: e.target.value })}
-                            className="h-6 w-8 rounded border border-white/20 bg-transparent cursor-pointer p-0.5"
-                          />
-                          <input
-                            type="text"
-                            value={item.color || ''}
-                            onChange={(e) => patchLegendItem(item.id, { color: e.target.value })}
-                            placeholder="#2563eb"
-                            className="w-full rounded border border-white/10 bg-[#141414] px-2 py-0.5 text-[11px] font-mono text-slate-200"
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={addLegendItem}
-                    className="w-full text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 border border-dashed border-white/[0.12] rounded-lg py-1.5 hover:bg-white/[0.04] transition-colors"
-                  >
-                    + Add Legend Item
-                  </button>
-                </div>
-              </AccordionSection>
+              <button
+                type="button"
+                onClick={() => setLegendDrawerOpen((open) => !open)}
+                aria-expanded={legendDrawerOpen}
+                className={`w-full flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors ${legendDrawerOpen ? 'bg-white/[0.08] text-white' : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'}`}
+              >
+                <span className="flex items-center gap-2"><Palette size={13} />Legend</span>
+                <ChevronRight size={13} className={`transition-transform ${legendDrawerOpen ? 'rotate-180' : ''}`} />
+              </button>
 
               {/* Custom elements */}
               <AccordionSection sectionKey="customElements" icon={<PlusCircle size={13} />} label="Custom Elements" openSections={openSections} toggleSection={toggleSection}>
@@ -4389,6 +4575,252 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 </div>
               </AccordionSection>
 
+            </div>
+          </div>
+        )}
+        {editorPanelOpen && (
+          <div
+            className={`plot-editor-legend-drawer absolute bottom-0 z-[90] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${legendDrawerOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-5 opacity-0 pointer-events-none'}`}
+            style={panelOnly
+              ? { top: 0, right: '100%', width: 'min(400px, 100%)' }
+              : { top: '44px', right: `calc(${panelWidth}px + 4px)`, width: `min(400px, calc(100% - ${panelWidth}px - 80px))` }}
+            aria-hidden={!legendDrawerOpen}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="plot-editor-legend-scroll min-h-0 flex-1 overflow-y-auto custom-scrollbar">
+              {React.cloneElement(
+                            <AccordionSection sectionKey="legend" icon={<Palette size={13} />} label="Legend" openSections={openSections} toggleSection={toggleSection}>
+                <div className="space-y-2 pt-0.5">
+                  <div className="text-[10px] text-slate-400">
+                    Add a group to create a legend. Each group has its own title, selected plot elements, and position.
+                  </div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Legend Renderer
+                    <select value={editorDraft?.legend?.renderer || 'javascript'} onChange={(e) => updateLegendConfig({ renderer: e.target.value })} className="mt-1 w-full bg-[#141414] border border-white/[0.09] rounded-lg px-2.5 py-1.5 text-xs text-slate-100">
+                      <option value="javascript">JavaScript overlay</option>
+                      <option value="r">R plot legend</option>
+                    </select>
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="rounded-lg border border-white/[0.06] bg-[#1a1a1a] px-2 py-1.5">
+                      <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-400 mb-1">Group Title Color</label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="color"
+                          value={editorDraft?.legend?.titleColor || '#334155'}
+                          onChange={(e) => updateLegendConfig({ titleColor: e.target.value })}
+                          className="h-6 w-8 rounded border border-white/20 bg-transparent cursor-pointer p-0.5"
+                        />
+                        <input
+                          type="text"
+                          value={editorDraft?.legend?.titleColor || ''}
+                          onChange={(e) => updateLegendConfig({ titleColor: e.target.value })}
+                          placeholder="#334155"
+                          className="w-full rounded border border-white/10 bg-[#141414] px-2 py-0.5 text-[11px] font-mono text-slate-200"
+                        />
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-white/[0.06] bg-[#1a1a1a] px-2 py-1.5">
+                      <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-400 mb-1">Text Color</label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="color"
+                          value={editorDraft?.legend?.textColor || '#475569'}
+                          onChange={(e) => updateLegendConfig({ textColor: e.target.value })}
+                          className="h-6 w-8 rounded border border-white/20 bg-transparent cursor-pointer p-0.5"
+                        />
+                        <input
+                          type="text"
+                          value={editorDraft?.legend?.textColor || ''}
+                          onChange={(e) => updateLegendConfig({ textColor: e.target.value })}
+                          placeholder="#475569"
+                          className="w-full rounded border border-white/10 bg-[#141414] px-2 py-0.5 text-[11px] font-mono text-slate-200"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 rounded-lg border border-white/[0.06] bg-[#171615] p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">Legend Groups</div>
+                      <div className="flex items-center gap-1.5">
+                        {(editorDraft?.legend?.groups || []).length > 0 && <button
+                          type="button"
+                          onClick={() => editor?.onDetectLegendLabels?.()}
+                          disabled={detectedLegendItems.length === 0}
+                          className="inline-flex items-center gap-1 rounded border border-cyan-500/30 bg-cyan-950/30 px-2 py-1 text-[9px] font-semibold text-cyan-200 hover:border-cyan-400/50 disabled:opacity-40"
+                        ><Palette size={11} />Detect Legend Labels</button>}
+                        <button
+                          type="button"
+                          onClick={addLegendGroup}
+                          disabled={(editorDraft?.legend?.groups || []).length >= 20}
+                          className="inline-flex items-center gap-1 rounded border border-white/10 bg-[#141414] px-2 py-1 text-[9px] font-semibold text-slate-300 hover:border-white/25 disabled:opacity-40"
+                        ><PlusCircle size={11} />Add Group</button>
+                      </div>
+                    </div>
+                    {(editorDraft?.legend?.groups || []).map((group) => (
+                      <div key={group.id} className="space-y-1.5 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={group.title || ''}
+                            onChange={(event) => updateLegendGroups((editorDraft?.legend?.groups || []).map((item) => item.id === group.id ? { ...item, title: event.target.value } : item))}
+                            placeholder="Group title"
+                            aria-label="Legend group title"
+                            className="min-w-0 flex-1 rounded border border-white/10 bg-[#141414] px-2 py-1 text-[11px] text-slate-200"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeLegendGroup(group.id)}
+                            className="p-1 text-red-400 hover:text-red-300"
+                            title="Remove group"
+                            aria-label={`Remove ${group.title || 'legend group'}`}
+                          ><X size={12} /></button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <label className="block text-[9px] text-slate-400">Position
+                            <select
+                              value={group.position || 'right'}
+                              onChange={(event) => updateLegendGroups((editorDraft?.legend?.groups || []).map((item) => item.id === group.id ? { ...item, position: event.target.value } : item))}
+                              className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1 text-[10px] text-slate-200"
+                            >
+                              <option value="left">Left</option>
+                              <option value="right">Right</option>
+                              <option value="top">Top</option>
+                              <option value="bottom">Bottom</option>
+                              <option value="inside">Inside</option>
+                            </select>
+                          </label>
+                          {(group.position === 'top' || group.position === 'bottom' || group.position === 'inside') && <label className="block text-[9px] text-slate-400">Horizontal position (%)
+                            <input type="number" min="0" max="100" value={group.x ?? 50}
+                              onChange={(event) => updateLegendGroups((editorDraft?.legend?.groups || []).map((item) => item.id === group.id ? { ...item, x: event.target.value } : item))}
+                              className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1 text-[10px] text-slate-200" />
+                          </label>}
+                          {(group.position === 'inside' || ((group.position === 'left' || group.position === 'right') && (editorDraft?.legend?.groups || []).find((item) => item.position === group.position)?.id === group.id)) && <label className="block text-[9px] text-slate-400">{group.position === 'inside' ? 'Vertical position (%)' : 'Stack vertical position (%)'}
+                            <input type="number" min="0" max="100" value={group.y ?? 50}
+                              onChange={(event) => updateLegendGroups((editorDraft?.legend?.groups || []).map((item) => item.id === group.id ? { ...item, y: event.target.value } : item))}
+                              className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1 text-[10px] text-slate-200" />
+                          </label>}
+                          <label className="block text-[9px] text-slate-400">Legend area width (in)
+                            <input type="number" min="0.8" max="3.2" step="0.1" value={group.width ?? 1.8}
+                              onChange={(event) => updateLegendGroups((editorDraft?.legend?.groups || []).map((item) => item.id === group.id ? { ...item, width: event.target.value } : item))}
+                              className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1 text-[10px] text-slate-200" />
+                          </label>
+                        </div>
+                        {renderDetectedLegendSelector(group.id)}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {(editorDraft?.legend?.items || []).filter((item) => item.enabled !== false && (detectedLegendItems.length === 0 || detectedLegendItems.some((detectedItem) => String(detectedItem?.key || '') === String(item.analysisKey || item.key)))).map((item, idx) => (
+                      <div key={item.id || `legend_item_${idx}`} className="rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-2 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            {item.label || item.key || `Item ${idx + 1}`}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => removeLegendItem(item.id)}
+                              className="p-1 text-red-400 hover:text-red-300 transition-colors"
+                              title="Remove legend item"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div title="Analysis key" className="truncate rounded-md border border-white/[0.1] bg-[#141414] px-2 py-1 text-[10px] font-mono text-slate-500">{item.analysisKey || item.key}</div>
+                          <input
+                            type="text"
+                            value={item.label || ''}
+                            onChange={(e) => patchLegendItem(item.id, { label: e.target.value })}
+                            placeholder="Label"
+                            className="bg-[#141414] border border-white/[0.1] rounded-md px-2 py-1 text-[11px] font-medium text-slate-200"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded border border-white/[0.06] bg-[#141414] px-2 py-1 text-[9px] text-slate-500">Color follows the plot element</span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <label className="text-[9px] text-slate-400">
+                            Legend Mark
+                            <select
+                              value={item.markType || 'point'}
+                              onChange={(e) => patchLegendItem(item.id, { markType: e.target.value })}
+                              className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1 text-[10px] text-slate-200"
+                            >
+                              <option value="point">Point</option>
+                              <option value="line">Line</option>
+                              <option value="box">Box</option>
+                              <option value="fill">Fill</option>
+                            </select>
+                          </label>
+                          <div className="text-[9px] text-slate-400">
+                            <div className="mb-0.5">Point Symbol</div>
+                            <div role="group" aria-label={`Point symbol for ${item.label || item.key}`} className="flex items-center gap-1">
+                              {[
+                                ['circle', <circle cx="8" cy="8" r="4.3" fill="currentColor" />],
+                                ['square', <rect x="3.7" y="3.7" width="8.6" height="8.6" rx="0.7" fill="currentColor" />],
+                                ['diamond', <polygon points="8,2.4 13.6,8 8,13.6 2.4,8" fill="currentColor" />],
+                                ['triangle', <polygon points="8,2.8 13.3,12.7 2.7,12.7" fill="currentColor" />],
+                                ['plus', <><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></>],
+                                ['cross', <><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></>]
+                              ].map(([symbol, shape]) => (
+                                <button
+                                  key={symbol}
+                                  type="button"
+                                  title={symbol[0].toUpperCase() + symbol.slice(1)}
+                                  aria-label={`${symbol[0].toUpperCase() + symbol.slice(1)} symbol`}
+                                  aria-pressed={(item.symbol || 'circle') === symbol}
+                                  onClick={() => patchLegendItem(item.id, { symbol })}
+                                  className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${(item.symbol || 'circle') === symbol ? 'border-cyan-400/70 bg-cyan-400/10' : 'border-white/10 bg-[#141414] hover:border-white/30'}`}
+                                  style={{ color: item.color || '#cbd5e1' }}
+                                >
+                                  <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4">{shape}</svg>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <label className="text-[9px] text-slate-400">
+                            Line Style
+                            <select
+                              value={item.lineType || 'solid'}
+                              onChange={(e) => patchLegendItem(item.id, { lineType: e.target.value })}
+                              className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1 text-[10px] text-slate-200"
+                            >
+                              <option value="solid">Solid</option>
+                              <option value="dashed">Dashed</option>
+                              <option value="dotted">Dotted</option>
+                              <option value="dotdash">Dot dash</option>
+                              <option value="longdash">Long dash</option>
+                              <option value="twodash">Two dash</option>
+                            </select>
+                          </label>
+                          <label className="text-[9px] text-slate-400">
+                            Line Width: {Number(item.lineWidth || 0.8).toFixed(2)}
+                            <input
+                              type="range"
+                              min="0.2"
+                              max="2"
+                              step="0.1"
+                              value={item.lineWidth || 0.8}
+                              onChange={(e) => patchLegendItem(item.id, { lineWidth: Number(e.target.value) })}
+                              className="mt-1 w-full accent-slate-500"
+                              aria-label={`Line width for legend item ${item.label || idx + 1}`}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {editorDraft?.legend?.renderer === 'r' && <div className="text-[10px] text-slate-500">R draws the selected symbol or line style for each analyzed legend entry.</div>}
+
+                </div>
+              </AccordionSection>,
+              { openSections: { ...openSections, legend: true }, toggleSection: () => setLegendDrawerOpen(false) }
+              )}
             </div>
           </div>
         )}
@@ -7321,8 +7753,10 @@ const parseThoughtAndContent = (text = '') => {
   };
 };
 
-const CopyableChatCodeBlock = ({ lang, code }) => {
+const CopyableChatCodeBlock = ({ lang, code, onApply, applyDisabled = false, applyTitle = 'Apply this code to the editor' }) => {
   const [copied, setCopied] = useState(false);
+  const [applied, setApplied] = useState(false);
+  const [applying, setApplying] = useState(false);
   const highlightedCode = useMemo(() => highlightChatCode(code, lang), [code, lang]);
 
   const handleCopy = async () => {
@@ -7335,19 +7769,42 @@ const CopyableChatCodeBlock = ({ lang, code }) => {
     }
   };
 
+  const handleApply = async () => {
+    if (!onApply || applyDisabled || applying || applied) return;
+    setApplying(true);
+    try {
+      if (await onApply()) setApplied(true);
+    } finally {
+      setApplying(false);
+    }
+  };
+
   return (
     <div className="my-2.5 rounded-xl overflow-hidden border border-zinc-800 bg-[#161616] text-left">
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-zinc-800/80 bg-[#1c1c1c] text-[10px] text-zinc-400 font-mono">
         <span className="uppercase tracking-wider font-semibold">{lang}</span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="flex items-center gap-1 hover:text-zinc-200 transition-colors cursor-pointer"
-          title={copied ? 'Copied' : 'Copy code'}
-        >
-          {copied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+        <div className="flex items-center gap-3">
+          {onApply && (
+            <button
+              type="button"
+              onClick={handleApply}
+              disabled={applyDisabled || applying || applied}
+              className="font-sans font-semibold text-emerald-400 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+              title={applyTitle}
+            >
+              {applied ? 'Applied' : applying ? 'Applying…' : 'Apply'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="flex items-center gap-1 hover:text-zinc-200 transition-colors cursor-pointer"
+            title={copied ? 'Copied' : 'Copy code'}
+          >
+            {copied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
       </div>
       <pre className="p-3 text-[12px] font-mono text-zinc-200 overflow-x-auto leading-relaxed">
         <code>{highlightedCode}</code>
@@ -7356,7 +7813,7 @@ const CopyableChatCodeBlock = ({ lang, code }) => {
   );
 };
 
-const renderAIAnswerContent = (text) => {
+const renderAIAnswerContent = (text, { onApplyCode = null, canApplyCode = null, applyDisabled = false, applyTitle = '' } = {}) => {
   if (!text) return null;
   const parts = [];
   const regex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
@@ -7414,7 +7871,17 @@ const renderAIAnswerContent = (text) => {
         </span>
       );
     }
-    return <CopyableChatCodeBlock key={pIdx} lang={part.lang} code={part.code} />;
+    const languageAllowed = typeof canApplyCode !== 'function' || canApplyCode(part.lang);
+    return (
+      <CopyableChatCodeBlock
+        key={pIdx}
+        lang={part.lang}
+        code={part.code}
+        onApply={onApplyCode ? () => onApplyCode(part.code, part.lang, pIdx) : null}
+        applyDisabled={applyDisabled || !languageAllowed}
+        applyTitle={!languageAllowed ? 'Switch to a matching editor language to apply this code' : applyTitle || 'Apply this code to the editor'}
+      />
+    );
   });
 };
 
@@ -7871,13 +8338,40 @@ function App() {
     const key = String(source.key ?? source.id ?? source.label ?? fallbackKey).trim() || fallbackKey;
     const label = String(source.label ?? key).trim() || key;
     const color = String(source.color || '').trim();
+    const markTypeValue = String(source.markType || source.mark_type || 'point').toLowerCase();
+    const symbolValue = String(source.symbol || 'circle').toLowerCase();
+    const lineTypeValue = String(source.lineType || source.line_type || 'solid').toLowerCase();
+    const lineWidthValue = Number(source.lineWidth ?? source.line_width);
     return {
       id: String(source.id || '').trim() || `legend_item_${index + 1}`,
       key,
+      analysisKey: String(source.analysisKey ?? source.analysis_key ?? key).trim() || key,
+      colorKey: String(source.colorKey ?? source.color_key ?? source.manualColorKey ?? '').trim(),
       label,
       color: isValidHexColor(color) ? color : '',
+      markType: ['point', 'line', 'box', 'fill'].includes(markTypeValue) ? markTypeValue : 'point',
+      symbol: ['circle', 'square', 'diamond', 'triangle', 'plus', 'cross'].includes(symbolValue) ? symbolValue : 'circle',
+      lineType: ['solid', 'dashed', 'dotted', 'dotdash', 'longdash', 'twodash'].includes(lineTypeValue) ? lineTypeValue : 'solid',
+      lineWidth: Number.isFinite(lineWidthValue) ? Math.min(2, Math.max(0.2, lineWidthValue)) : 0.8,
+      groupId: String(source.groupId ?? source.group_id ?? '').trim(),
       enabled: source.enabled !== false
     };
+  };
+  const normalizeLegendGroups = (value) => {
+    if (!Array.isArray(value)) return [];
+    return value.slice(0, 20).map((entry, index) => {
+      const source = entry && typeof entry === 'object' ? entry : {};
+      const position = String(source.position || 'right').toLowerCase();
+      const parsedWidth = Number(source.width);
+      return {
+        id: String(source.id || '').trim() || `legend_group_${index + 1}`,
+        title: String(source.title || ''),
+        position: ['right', 'left', 'top', 'bottom', 'inside'].includes(position) ? position : 'right',
+        x: normalizeEditorPositionPercent(source.x, 50),
+        y: normalizeEditorPositionPercent(source.y, 50),
+        width: Number.isFinite(parsedWidth) ? Math.min(3.2, Math.max(0.8, parsedWidth)) : 1.8
+      };
+    });
   };
   const normalizeLegendItems = (value) => {
     if (!Array.isArray(value)) return [];
@@ -7892,6 +8386,15 @@ function App() {
       title,
       titleColor: isValidHexColor(titleColorCandidate) ? titleColorCandidate : '',
       textColor: isValidHexColor(textColorCandidate) ? textColorCandidate : '',
+      renderer: String(source.renderer || '').toLowerCase() === 'r' ? 'r' : 'javascript',
+      position: ['right', 'left', 'top', 'bottom', 'inside', 'none'].includes(String(source.position || '').toLowerCase())
+        ? String(source.position).toLowerCase()
+        : 'auto',
+      x: normalizeEditorPositionPercent(source.x, 78),
+      y: normalizeEditorPositionPercent(source.y, 8),
+      rX: normalizeEditorPositionPercent(source.rX ?? source.r_x, 98),
+      rY: normalizeEditorPositionPercent(source.rY ?? source.r_y, 98),
+      groups: normalizeLegendGroups(source.groups),
       items: normalizeLegendItems(source.items)
     };
   };
@@ -7966,23 +8469,11 @@ function App() {
     const normalizedElements = Object.entries(rawElements).reduce((acc, [key, value]) => {
       const safeKey = String(key || '').trim();
       if (!safeKey) return acc;
-      acc[safeKey] = Boolean(value);
+      acc[safeKey] = safeKey === 'box_line_width' ? Number(value) : Boolean(value);
       return acc;
     }, {});
     const normalizedCustomElements = normalizeCustomPlotElements(safeState?.customElements);
     const normalizedLegend = normalizeLegendConfig(safeState?.legend);
-    const legendPayloadItems = normalizedLegend.items.map((item) => ({
-      key: String(item.key || ''),
-      label: String(item.label || ''),
-      color: String(item.color || ''),
-      enabled: item.enabled !== false
-    }));
-    const shouldIncludeLegend = Boolean(
-      normalizedLegend.title
-      || normalizedLegend.titleColor
-      || normalizedLegend.textColor
-      || legendPayloadItems.length > 0
-    );
     return {
       title: String(safeState.title || ''),
       title_color: normalizeEditorLabelColor(safeState.titleColor),
@@ -8024,6 +8515,30 @@ function App() {
       y_steps: normalizeEditorStep(safeState.ySteps),
       point_label_nudge_x: normalizeEditorLabelOffset(safeState.pointLabelNudgeX, DEFAULT_PLOT_EDITOR_STATE.pointLabelNudgeX),
       point_label_nudge_y: normalizeEditorLabelOffset(safeState.pointLabelNudgeY, DEFAULT_PLOT_EDITOR_STATE.pointLabelNudgeY),
+      ...(normalizedLegend.renderer === 'r' ? {
+        legend: {
+          title: normalizedLegend.title,
+          title_color: normalizedLegend.titleColor,
+          text_color: normalizedLegend.textColor,
+          position: normalizedLegend.position,
+          r_x: normalizedLegend.rX,
+          r_y: normalizedLegend.rY,
+          groups: normalizedLegend.groups,
+          items: normalizedLegend.items.map((item) => ({
+            key: String(item.key || ''),
+            analysis_key: String(item.analysisKey || item.key || ''),
+            color_key: String(item.colorKey || ''),
+            label: String(item.label || ''),
+            color: String(item.color || ''),
+            group_id: item.groupId || '',
+            mark_type: item.markType,
+            symbol: item.symbol,
+            line_type: item.lineType,
+            line_width: item.lineWidth,
+            enabled: item.enabled !== false
+          }))
+        }
+      } : {}),
       coinertia_point_label_nudge_x: normalizeEditorLabelOffset(
         safeState.coinertiaPointLabelNudgeX,
         DEFAULT_PLOT_EDITOR_STATE.coinertiaPointLabelNudgeX
@@ -8040,16 +8555,6 @@ function App() {
         safeState.coinertiaArrowLabelNudgeY,
         DEFAULT_PLOT_EDITOR_STATE.coinertiaArrowLabelNudgeY
       ),
-      ...(shouldIncludeLegend
-        ? {
-          legend: {
-            title: normalizedLegend.title,
-            title_color: normalizedLegend.titleColor,
-            text_color: normalizedLegend.textColor,
-            items: legendPayloadItems
-          }
-        }
-        : {}),
       ...(Object.keys(normalizedElements).length > 0 ? { elements: normalizedElements } : {}),
       ...(normalizedCustomElements.length > 0 ? { custom_elements: normalizedCustomElements } : {})
     };
@@ -8472,7 +8977,7 @@ function App() {
         ...base,
         elements: {
           ...(base?.elements && typeof base.elements === 'object' ? base.elements : {}),
-          [safeElementKey]: Boolean(enabled)
+          [safeElementKey]: enabled
         }
       };
     });
@@ -9474,6 +9979,7 @@ function App() {
         line: 'Line Chart',
         area: 'Area Chart',
         grouped_violin: 'Grouped Violin Plot',
+        grouped_box: 'Box Plot (Cat × Num)',
         frequency_polygon: 'Frequency Polygon',
         pareto: 'Pareto Chart',
         stacked_bar: 'Stacked Bar',
@@ -9510,6 +10016,7 @@ function App() {
       line: ['lineColor', 'pointColor', 'gridColor'],
       area: ['areaFillColor', 'lineColor', 'pointColor', 'gridColor'],
       grouped_violin: ['mainColor', 'borderColor', 'lineColor', 'gridColor'],
+      grouped_box: ['mainColor', 'borderColor', 'pointColor', 'gridColor'],
       frequency_polygon: ['lineColor', 'pointColor', 'gridColor'],
       pareto: ['mainColor', 'borderColor', 'lineColor', 'pointColor', 'labelColor', 'gridColor'],
       stacked_bar: ['mainColor', 'accentColor', 'borderColor', 'labelColor', 'gridColor'],
@@ -9782,6 +10289,7 @@ function App() {
         line: 'Line Chart',
         area: 'Area Chart',
         grouped_violin: 'Grouped Violin Plot',
+        grouped_box: 'Box Plot (Cat × Num)',
         frequency_polygon: 'Frequency Polygon',
         pareto: 'Pareto Chart',
         stacked_bar: 'Stacked Bar',
@@ -9862,6 +10370,19 @@ function App() {
         { key: 'show_q3_label', label: 'Label: Q3', defaultValue: false, helperText: 'Show per-group third quartile value/line.' },
         { key: 'show_min_label', label: 'Label: Min', defaultValue: false, helperText: 'Show per-group minimum value/line.' },
         { key: 'show_max_label', label: 'Label: Max', defaultValue: false, helperText: 'Show per-group maximum value/line.' },
+        { key: 'show_caption', label: 'Show Caption Text', defaultValue: true, helperText: 'Caption/details below the chart.' }
+      ],
+      grouped_box: [
+        { key: 'show_box', label: 'Show Box Layer', defaultValue: true, helperText: 'Box and whisker geometry for each category.' },
+        { key: 'show_jitter_points', label: 'Show Jitter Points', defaultValue: false, helperText: 'Individual observations around each box.' },
+        { key: 'show_stats_panel', label: 'Show Numeric Stats Panel', defaultValue: false, helperText: 'Overall and per-group summary statistics.' },
+        { key: 'show_legend', label: 'Show Legend', defaultValue: false, helperText: 'Legend for category levels.' },
+        { key: 'show_mean_label', label: 'Label: Mean', defaultValue: false, helperText: 'Show each group’s mean.' },
+        { key: 'show_median_label', label: 'Label: Median', defaultValue: false, helperText: 'Show each group’s median.' },
+        { key: 'show_q1_label', label: 'Label: Q1', defaultValue: false, helperText: 'Show each group’s first quartile.' },
+        { key: 'show_q3_label', label: 'Label: Q3', defaultValue: false, helperText: 'Show each group’s third quartile.' },
+        { key: 'show_min_label', label: 'Label: Min', defaultValue: false, helperText: 'Show each group’s minimum.' },
+        { key: 'show_max_label', label: 'Label: Max', defaultValue: false, helperText: 'Show each group’s maximum.' },
         { key: 'show_caption', label: 'Show Caption Text', defaultValue: true, helperText: 'Caption/details below the chart.' }
       ],
       density: [
@@ -9990,7 +10511,7 @@ function App() {
     const gridKeys = new Set(exploratoryGridControls.map((cfg) => cfg.key));
     const chartsWithGrid = new Set([
       'bar', 'histogram', 'box', 'violin', 'density', 'dot',
-      'scatter', 'line', 'area', 'grouped_violin', 'frequency_polygon', 'pareto',
+      'scatter', 'line', 'area', 'grouped_violin', 'grouped_box', 'frequency_polygon', 'pareto',
       'stacked_bar', 'grouped_bar', 'cat_heatmap'
     ]);
     chartsWithGrid.forEach((chartKey) => {
@@ -10006,6 +10527,11 @@ function App() {
         ]
         : [...withoutGridControls, ...exploratoryGridControls];
     });
+    controlsByChartType.grouped_box = controlsByChartType.grouped_box.map((control) => (
+      control.key === 'show_dotted_grid' || control.key === 'show_y_grid_only'
+        ? { ...control, defaultValue: true }
+        : control
+    ));
     const resultValuesPanelControl = {
       key: 'show_result_values_panel',
       label: 'Show Result Values Panel',
@@ -10069,6 +10595,37 @@ function App() {
               </div>
             );
           })}
+          {activeExploratoryChartType === 'grouped_box' && (() => {
+            const activePlotKey = normalizePlotKey(activeFullscreenRefreshPlotKey)
+              || normalizePlotKey(activeFullscreenPlotKey)
+              || 'default';
+            const rawLineWidth = plotLabelStateByKey?.[activePlotKey]?.elements?.box_line_width;
+            const parsedLineWidth = Number(rawLineWidth);
+            const lineWidth = Number.isFinite(parsedLineWidth)
+              ? Math.min(1.2, Math.max(0.2, parsedLineWidth))
+              : 0.35;
+            return (
+              <label className="block rounded-md border border-slate-100 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 px-2 py-1.5">
+                <span className="flex items-center justify-between gap-3 text-xs font-bold text-slate-700 dark:text-slate-200">
+                  <span>Box Line Width</span>
+                  <span className="font-mono text-[10px]">{lineWidth.toFixed(2)}</span>
+                </span>
+                <input
+                  type="range"
+                  min="0.2"
+                  max="1.2"
+                  step="0.05"
+                  value={lineWidth}
+                  className="mt-1 w-full accent-slate-600"
+                  aria-label="Box line width"
+                  onChange={(event) => setElementToggleForActiveContext('box_line_width', Number(event.target.value))}
+                />
+                <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                  Adjust the outline, median, and whisker thickness.
+                </span>
+              </label>
+            );
+          })()}
         </div>
       </div>
     );
@@ -11089,6 +11646,8 @@ function App() {
     ySteps: normalizeEditorStep(activeFullscreenEditorState.ySteps),
     customElements: normalizeCustomPlotElements(activeFullscreenEditorState.customElements),
     legend: normalizeLegendConfig(activeFullscreenEditorState.legend),
+    detectedLegendItems: () => detectedLegendPaletteItems,
+    onDetectLegendLabels: () => applyDetectedLegendPaletteItems(),
     defaultTitle: DEFAULT_PLOT_EDITOR_STATE.title,
     defaultTitleColor: DEFAULT_PLOT_EDITOR_STATE.titleColor,
     defaultXLabel: DEFAULT_PLOT_EDITOR_STATE.xLabel,
@@ -12650,7 +13209,7 @@ function App() {
   const rIdeChatMessages = activeLanguageWorkspace.ideChatMessages;
   const setRIdeChatMessages = (value) => updateLanguageWorkspace('ideChatMessages', (previous) => {
     const next = typeof value === 'function' ? value(previous) : value;
-    return Array.isArray(next) ? next.slice(-MAX_R_IDE_CHAT_MESSAGES) : [];
+    return Array.isArray(next) ? (rIdeChatFreeMode ? next : next.slice(-MAX_R_IDE_CHAT_MESSAGES)) : [];
   });
   const storedRIdeChatMode = activeLanguageWorkspace.ideChatMode;
   const rIdeChatMode = storedRIdeChatMode || (activeLanguageWorkspace.ideChatDiscussionMode ? 'discussion' : 'code');
@@ -15145,6 +15704,9 @@ function App() {
             ? `DATABASE TABLE RULE: The selected database table ${sourceDatabaseTable} is already synced into the R workspace as ${preferredDataFrameName || 'the active dataframe'}. Use that dataframe object directly and edit it in place. It is not a file: do not use a file path, read.csv(), read_excel(), file.exists(), exists(), or a stop() guard to load/check it. For database write-back, preserve its existing columns, rows, and primary keys; adding/removing rows or columns only changes the in-memory dataframe and cannot be applied to the database.`
             : '');
         const datasetContextMeta = String(contextPayload.datasetContextMeta || '').trim();
+        const datasetFileCodegenInstruction = !rIdeChatFreeMode && !rIdeChatDiscussionMode
+          ? String(contextPayload.datasetFileCodegenInstruction || '').trim()
+          : '';
         const datasetSchema = String(contextPayload.datasetSchema || '').trim();
         const datasetPreview = String(contextPayload.datasetPreview || '').trim();
         const datasetSelectedColumns = String(contextPayload.datasetSelectedColumns || '').trim();
@@ -15176,7 +15738,7 @@ function App() {
             : '');
 
         const animationCaptureInstruction = editorLanguage === 'r'
-          ? 'For animated R plots, save GIF output with ngr_animation_path("animation.gif") so the Plot Gallery can capture it.'
+          ? 'For animated R plots, use gganimate::animate(plot, renderer = gganimate::gifski_renderer(file = ngr_animation_path("animation.gif"))) so the Plot Gallery can capture the GIF. Do not pass a GIF path to file_renderer(); it exports separate frame images to a directory.'
           : (editorLanguage === 'python' ? 'For animated Python plots, use matplotlib FuncAnimation and plt.show() so the Plot Gallery can capture the animation as a GIF.' : '');
         const groundedExecutionClause = target?.autoRunSql
           ? 'This is an automatic DEM database write. Return exactly one executable SQL DML statement (UPDATE, INSERT, or DELETE) for the active DEM table and the exact pending changes in the user instruction. Use the required __DEM_SELECTED_ROWS__ marker exactly as instructed. Do not return DDL, multiple statements, comments, explanations, or markdown. The app will validate the statement scope and execute it through Advanced Mode SQL.'
@@ -15194,6 +15756,8 @@ function App() {
           : `Return ONLY executable ${editorLanguageLabel} code inside a single markdown code block (\`\`\`${editorFileExtension} ... \`\`\`). NO conversation, NO preamble, NO explanations. Start immediately with the code block.`;
         const onlinePrompt = `${isAgent ? `You are the ${editorLanguageLabel} Editor Agent.` : `You are a senior ${editorLanguageLabel} programming assistant.`}
 ${claudeCodeAgentClause}
+${datasetFileCodegenInstruction}
+${editorLanguage === 'r' ? animationCaptureInstruction : ''}
 ${groundedExecutionClause}
 ${databaseTableInstruction}
 ${chunkScopeInstruction}
@@ -16849,6 +17413,9 @@ ${historyContext || '(none)'}`;
           : 'selected_columns_in_explorer: (none)'
       ].join('\n')
       : '';
+    const datasetFileCodegenInstruction = includeDataExplorerContext && sourceDataExplorerFilePath && !sourceDatabaseTable
+      ? `In code-generation mode, when the request uses the currently open DEM dataset, load it from this exact file path: ${sourceDataExplorerFilePath}. For Excel files, use the active sheet ${activeDataExplorerSheetName || '(use the supplied sheet name)'}. Reuse an existing load of this exact file in the editor; do not substitute a different file, guessed dataframe, or invented path.`
+      : '';
 
     const datasetSchema = datasetSchemaItems.length > 0
       ? JSON.stringify(datasetSchemaItems, null, 2)
@@ -16889,6 +17456,7 @@ ${historyContext || '(none)'}`;
         requestedInstruction: String(instruction || '').trim(),
         dataExplorerContextEnabled: includeDataExplorerContext,
         datasetContextMeta,
+        datasetFileCodegenInstruction,
         datasetSchema,
         datasetPreview,
         datasetSelectedColumns: selectedColumnsSnapshot.join(', '),
@@ -18189,6 +18757,50 @@ ${historyContext || '(none)'}`;
     setRIdeChatAttachments((previous) => previous.filter((attachment) => attachment.id !== attachmentId));
   };
 
+  const canApplyFreeModeCodeLanguage = (codeLanguage, targetLanguage = editorLanguage) => {
+    const language = String(codeLanguage || '').trim().toLowerCase();
+    if (targetLanguage === 'r') return ['r', 'rscript', 'rmd', 'rmarkdown', 'qmd'].includes(language);
+    if (targetLanguage === 'python') return ['python', 'python3', 'py'].includes(language);
+    if (targetLanguage === 'sql') return ['sql', 'mysql', 'postgresql', 'sqlite'].includes(language);
+    return false;
+  };
+
+  const handleApplyFreeModeCodeBlock = async (messageId, code, codeLanguage, target = {}) => {
+    const targetLanguage = target.language || editorLanguage;
+    const targetTabId = target.tabId || '';
+    if (!canApplyFreeModeCodeLanguage(codeLanguage, targetLanguage) || isRIdeChatLoading || rIdePendingChange) return false;
+    const cleanedCode = sanitizeEditorCode(code);
+    if (!cleanedCode) return false;
+
+    const targetTab = (Array.isArray(editorOpenedTabsRef.current) ? editorOpenedTabsRef.current : [])
+      .find((tab) => tab.id === targetTabId && tab.language === targetLanguage);
+    let applyResult;
+    if (targetTab && (targetLanguage !== editorLanguageRef.current || targetTabId !== activeEditorTabIdRef.current)) {
+      applyResult = {
+        applied: applyGeneratedCodeToEditorTab(targetLanguage, targetTabId, cleanedCode, {
+          replace: false,
+          cursor: Number.isInteger(target.cursor) ? target.cursor : targetTab.content.length
+        }),
+        mode: 'append',
+        code: cleanedCode,
+        previousCode: targetTab.content
+      };
+    } else if (!targetTabId || targetTab) {
+      applyResult = await applyCodeToREditorFromChat(cleanedCode, 'Apply Free Mode code block', 'append');
+    } else {
+      return false;
+    }
+    if (!applyResult?.applied) return false;
+    setGeminiEditorHistory((previous) => [
+      ...previous.slice(-4),
+      { instruction: 'Apply Free Mode code block', response: cleanedCode }
+    ]);
+    setRIdeChatMessages((previous) => previous.map((message) => message.id === messageId
+      ? { ...message, appliedMode: 'append', revertCode: applyResult.previousCode }
+      : message));
+    return true;
+  };
+
   const handleRIdeChatSend = async (instructionOverride = '') => {
     const typedInstruction = String(instructionOverride || rIdeChatInput || '').trim();
     const hasAttachments = rIdeChatAttachments.length > 0;
@@ -18481,7 +19093,7 @@ ${originalCodeForPrompt || '# (empty script)'}
         })),
         chatMessages: (Array.isArray(rIdeChatMessages) ? rIdeChatMessages : [])
           .filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.switchModel && !m.isError)
-          .slice(-10)
+          .slice(rIdeChatFreeMode ? 0 : -10)
           .map(m => ({ role: m.role, content: m.text }))
       };
 
@@ -18522,7 +19134,7 @@ ${originalCodeForPrompt || '# (empty script)'}
           : null;
         const editorAgentInstructions = String(editorAgentInstructionResponse?.instructions || '').trim();
         const animationCaptureInstruction = editorLanguage === 'r'
-          ? 'For animated R plots, save GIF output with ngr_animation_path("animation.gif") so the Plot Gallery can capture it.'
+          ? 'For animated R plots, use gganimate::animate(plot, renderer = gganimate::gifski_renderer(file = ngr_animation_path("animation.gif"))) so the Plot Gallery can capture the GIF. Do not pass a GIF path to file_renderer(); it exports separate frame images to a directory.'
           : 'For animated Python plots, use matplotlib FuncAnimation and plt.show() so the Plot Gallery can capture the animation as a GIF.';
         const groundedExecutionClause = editorLanguage === 'r' || editorLanguage === 'sql'
           ? ''
@@ -18559,10 +19171,12 @@ ${editorAgentInstructions}`);
         const freePersona = `You are a general-purpose AI assistant having a direct, natural conversation with the user.
 
 ## Free Conversation
-- Do not act as an R or Python agent unless the user explicitly asks about R or Python.
+- Do not force R or Python into unrelated conversation. If the user refers to the current code, dataframe, column, or variable, treat the follow-up as about that editor language even if they do not name it again.
 - Do not force code generation, editor changes, dataset analysis, or scientific framing.
+- The current editor code and connected DEM dataset are supplied as context, just as in Code Gen mode. Use them whenever they are relevant to the user's request; do not ignore them or substitute invented or stale context.
+- Keep track of recent turns and resolve follow-ups such as “add a column here” against the prior generated code, named data frames, and current editor. Do not ask what to do with an object when the request already states the operation; ask only for details that are actually missing.
 - Answer questions naturally across topics, like a normal helpful AI assistant.
-- If the user asks for code, provide it conversationally and explain it when useful. Do not modify or sync the editor automatically.
+- If the user asks for code, provide it conversationally and explain it when useful. Do not modify the editor automatically; the user can append a matching-language code block with its Apply button.
 - Be clear, warm, and concise.`;
 
         const onlineSystemPreamble = rIdeChatFreeMode
@@ -18650,6 +19264,9 @@ ${groundedExecutionClause}`)));
             ? `DATABASE TABLE RULE: The selected database table ${sourceDatabaseTable} is already synced into the R workspace as ${preferredDataFrameName || 'the active dataframe'}. Use that dataframe object directly and edit it in place. It is not a file: do not use a file path, read.csv(), read_excel(), file.exists(), exists(), or a stop() guard to load/check it. For database write-back, preserve its existing columns, rows, and primary keys; adding/removing rows or columns only changes the in-memory dataframe and cannot be applied to the database.`
             : '');
         const datasetContextMeta = String(contextPayload.datasetContextMeta || '').trim();
+        const datasetFileCodegenInstruction = !rIdeChatFreeMode && !rIdeChatDiscussionMode
+          ? String(contextPayload.datasetFileCodegenInstruction || '').trim()
+          : '';
         const datasetSchema = String(contextPayload.datasetSchema || '').trim();
         const datasetPreview = String(contextPayload.datasetPreview || '').trim();
         const datasetSelectedColumns = String(contextPayload.datasetSelectedColumns || '').trim();
@@ -18687,17 +19304,28 @@ ${groundedExecutionClause}`)));
         // ── Build conversation history from chat messages ─────────────────
         const chatConversationHistory = (Array.isArray(rIdeChatMessages) ? rIdeChatMessages : [])
           .filter(m => (m.role === 'user' || m.role === 'assistant') && m.text && !m.switchModel && !m.isError)
-          .slice(-10)
-          .map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`)
+          .slice(rIdeChatFreeMode ? 0 : -10)
+          .map((m) => {
+            const text = String(m.text || '').trim();
+            const boundedText = rIdeChatFreeMode || text.length <= 6000
+              ? text
+              : `${text.slice(0, 6000)}\n[Earlier message content shortened]`;
+            return `${m.role === 'user' ? 'User' : 'Assistant'}: ${boundedText}`;
+          })
           .join('\n\n');
 
         let onlinePrompt = `${onlineSystemPreamble}
 
 ${databaseTableInstruction}
+${datasetFileCodegenInstruction}
+${editorLanguage === 'r' ? animationCaptureInstruction : ''}
 
 ---
 
 USER REQUEST: ${nextInstruction}
+${rIdeChatFreeMode ? `
+RECENT CONVERSATION (continue this context; resolve “it”, “here”, and named variables from the prior turns):
+${chatConversationHistory || '(no prior conversation)'}` : ''}
 ${handoffPromptContext}
 
 CURRENT_EDITOR_CODE:
@@ -18706,8 +19334,8 @@ ${currentEditorText || (editorLanguage === 'r' ? '# empty script' : '')}
 \`\`\`
 ${targetBlockSection}${relatedBlocksSection}${datasetSection}
 
-CONVERSATION_HISTORY (maintain context from this ongoing discussion):
-${chatConversationHistory || '(no prior conversation)'}
+${rIdeChatFreeMode ? '' : `CONVERSATION_HISTORY (maintain context from this ongoing discussion):
+${chatConversationHistory || '(no prior conversation)'}`}
 
 RECENT_EDITOR_HISTORY:
 ${onlineHistoryContext || '(none)'}
@@ -18716,7 +19344,7 @@ ATTACHED_FILES_AND_IMAGES:
 ${attachmentPromptContext || '(none)'}`;
 
         // Truncate safely to prevent web UI textarea limits (usually 8-10k) from blocking injection
-        const promptLimit = pendingHandoff ? 48000 : 8000;
+        const promptLimit = pendingHandoff ? 48000 : (rIdeChatFreeMode ? 48000 : 8000);
         if (onlinePrompt.length > promptLimit) {
           console.warn(`[IDE Chat] Prompt length (${onlinePrompt.length}) exceeds safe limit. Truncating context...`);
           onlinePrompt = onlinePrompt.substring(0, promptLimit) + '\n...[Context Truncated for Size]...';
@@ -18957,6 +19585,14 @@ ${attachmentPromptContext || '(none)'}`;
             thought: parsed.thought,
             thoughtDuration: `${elapsedSeconds}s`,
             model: selectedModel || getREditorAssistantLabel(rEditorAISource),
+            freeModeCode: rIdeChatFreeMode && /```[a-zA-Z0-9_-]*\s*\n[\s\S]+?```/.test(discussionContent),
+            ...(rIdeChatFreeMode ? {
+              freeModeApplyTarget: {
+                language: requestLanguage,
+                tabId: requestEditorTabId,
+                cursor: requestEditorCursor
+              }
+            } : {}),
             ...(discussionCode ? { appliedMode: 'discussion', revertCode: currentEditorText } : {})
           });
           const index = streamingMessageId
@@ -19658,6 +20294,15 @@ ${attachmentPromptContext || '(none)'}`;
                 );
               }
 
+              const freeModeCodeRenderOptions = message.freeModeCode
+                ? {
+                  onApplyCode: (code, lang) => handleApplyFreeModeCodeBlock(message.id, code, lang, message.freeModeApplyTarget),
+                  canApplyCode: (lang) => canApplyFreeModeCodeLanguage(lang, message.freeModeApplyTarget?.language || editorLanguage),
+                  applyDisabled: Boolean(message.streaming || isRIdeChatLoading || rIdePendingChange),
+                  applyTitle: 'Append this code block to the active editor'
+                }
+                : {};
+
               // 5. Assistant message - "the answe of the ai as this"
               return (
                 <div
@@ -19694,9 +20339,9 @@ ${attachmentPromptContext || '(none)'}`;
                     {message.streaming && !message.text ? (
                       <span className="text-zinc-500">Thinking<span className="animate-pulse">…</span></span>
                     ) : message.streaming ? (
-                      renderAIAnswerContent(message.text)
+                      renderAIAnswerContent(message.text, freeModeCodeRenderOptions)
                     ) : (
-                      renderAIAnswerContent(message.text)
+                      renderAIAnswerContent(message.text, freeModeCodeRenderOptions)
                     )}
                     {message.streaming && message.text && (
                       <span className="ml-1 inline-block text-zinc-400 animate-pulse" aria-label="Generating response">▍</span>
@@ -22444,6 +23089,7 @@ except Exception as _ngr_error:
     { id: 'box', label: 'Box Plot', desc: 'Shows median, quartiles, spread, and outliers', xType: 'numeric', icon: Layout, chartFamily: 'numerical' },
     { id: 'violin', label: 'Violin Plot', desc: 'Shows distribution shape + summary statistics (single numeric variable)', xType: 'numeric', icon: Activity, chartFamily: 'numerical' },
     { id: 'grouped_violin', label: 'Grouped Violin (Cat × Num)', desc: 'Compares numeric distributions across categories', xType: 'categorical', yType: 'numeric', icon: Activity, chartFamily: 'mixed' },
+    { id: 'grouped_box', label: 'Box Plot (Cat × Num)', desc: 'Compares numeric medians, quartiles, spread, and outliers across categories', xType: 'categorical', yType: 'numeric', icon: Layout, chartFamily: 'mixed' },
     { id: 'density', label: 'Density Plot', desc: 'Smooth distribution curve', xType: 'numeric', icon: Activity, chartFamily: 'numerical' },
     { id: 'dot', label: 'Dot Plot', desc: 'Shows individual data points or frequency', xType: 'any', icon: PlusCircle, chartFamily: 'mixed' },
     { id: 'stem', label: 'Stem-and-Leaf', desc: 'Displays distribution while keeping original values (small datasets)', xType: 'numeric', icon: Code, chartFamily: 'numerical' },
@@ -22493,7 +23139,7 @@ except Exception as _ngr_error:
     'bar', 'pie', 'histogram', 'box', 'violin', 'density', 'dot', 'stem', 'frequency_polygon', 'pareto'
   ]), []);
   const exploratoryBivariateIds = useMemo(() => new Set([
-    'scatter', 'line', 'area', 'grouped_violin', 'stacked_bar', 'grouped_bar', 'mosaic', 'cat_heatmap'
+    'scatter', 'line', 'area', 'grouped_violin', 'grouped_box', 'stacked_bar', 'grouped_bar', 'mosaic', 'cat_heatmap'
   ]), []);
   const exploratoryChartOptionsFiltered = useMemo(() => {
     if (!isExploratorySubMode) return exploratoryChartOptions;
@@ -23531,6 +24177,7 @@ except Exception as _ngr_error:
       line: 'Line Chart',
       area: 'Area Chart',
       grouped_violin: 'Grouped Violin Plot',
+      grouped_box: 'Box Plot (Cat × Num)',
       frequency_polygon: 'Frequency Polygon',
       pareto: 'Pareto Chart',
       stacked_bar: 'Stacked Bar',
@@ -37926,7 +38573,7 @@ except Exception as _ngr_error:
     if (safePlotKey === 'one_value_plot' && activeOneValueDataType === 'categorical_multiclass') return 'Series';
     if (safePlotKey === 'exploratory_chart_plot' || safePlotKey.startsWith('exploratory_multi_')) {
       if (['stacked_bar', 'grouped_bar', 'mosaic', 'cat_heatmap'].includes(chartType)) return yName;
-      if (['grouped_violin', 'bar', 'pie', 'pareto'].includes(chartType)) return xName;
+      if (['grouped_violin', 'grouped_box', 'bar', 'pie', 'pareto'].includes(chartType)) return xName;
     }
     return '';
   }, [
@@ -37970,21 +38617,22 @@ except Exception as _ngr_error:
       : [];
     const dedup = new Set();
     const items = [];
-    const addItem = (key, label, manualColorKey = '') => {
+    const addItem = (key, label, manualColorKey = '', style = {}) => {
       const safeKey = String(key || '').trim();
       if (!safeKey || dedup.has(safeKey)) return;
       dedup.add(safeKey);
       items.push({
         key: safeKey,
         label: String(label || safeKey).trim() || safeKey,
-        manualColorKey: String(manualColorKey || '').trim()
+        manualColorKey: String(manualColorKey || '').trim(),
+        ...style
       });
     };
-    const addLevelsFromVariable = (varName) => {
+    const addLevelsFromVariable = (varName, style = {}) => {
       const safeVar = String(varName || '').trim();
       if (!safeVar) return;
       getCategoricalLevelsForLegendVariable(safeVar).forEach((levelName) => {
-        addItem(levelName, levelName, `level::${safeVar}::${levelName}`);
+        addItem(levelName, levelName, `level::${safeVar}::${levelName}`, style);
       });
     };
     const addLevelsFromAnyVariable = (varName) => {
@@ -38083,10 +38731,84 @@ except Exception as _ngr_error:
       }
     } else if (safePlotKey === 'exploratory_chart_plot' || safePlotKey.startsWith('exploratory_multi_')) {
       if (['stacked_bar', 'grouped_bar', 'mosaic', 'cat_heatmap'].includes(chartType)) {
-        addLevelsFromVariable(yName);
-      } else if (['grouped_violin', 'bar', 'pie', 'pareto'].includes(chartType)) {
-        addLevelsFromVariable(xName);
+        addLevelsFromVariable(yName, { markType: 'fill', symbol: 'square' });
+      } else if (['grouped_violin', 'grouped_box', 'bar', 'pie', 'pareto'].includes(chartType)) {
+        addLevelsFromVariable(xName, { markType: 'fill', symbol: 'square' });
       }
+
+      const elementEnabled = (key, fallback = false) => {
+        const elementConfig = plotLabelStateByKey?.[safePlotKey]?.elements || {};
+        return elementConfig[key] == null ? fallback : Boolean(elementConfig[key]);
+      };
+      const addStatisticElement = (key, label, color) => {
+        if (!elementEnabled(`show_${key}_label`)) return;
+        addItem(`element::${key}`, label, '', {
+          markType: 'line',
+          lineType: 'dashed',
+          lineWidth: 0.8,
+          color
+        });
+      };
+      const chartSummary = result?.exploratory_chart?.summary || {};
+      const relationshipGroupsRaw = chartSummary?.relationship?.groups;
+      const relationshipGroups = Array.isArray(relationshipGroupsRaw)
+        ? relationshipGroupsRaw
+        : (relationshipGroupsRaw && typeof relationshipGroupsRaw === 'object' ? [relationshipGroupsRaw] : []);
+      const hasSummaryOutlier = (summary) => {
+        const min = Number(summary?.min);
+        const max = Number(summary?.max);
+        const q1 = Number(summary?.q1);
+        const q3 = Number(summary?.q3);
+        if (![min, max, q1, q3].every(Number.isFinite)) return false;
+        const iqr = q3 - q1;
+        return min < q1 - 1.5 * iqr || max > q3 + 1.5 * iqr;
+      };
+      if (chartType === 'grouped_box' || chartType === 'box') {
+        if (elementEnabled('show_box', true)) {
+          addItem('element::box', 'Box and whiskers', '', { markType: 'box', color: '#334155' });
+        }
+        const outliersDetected = relationshipGroups.some(hasSummaryOutlier)
+          || hasSummaryOutlier(chartType === 'box' ? chartSummary?.x_summary : null);
+        if (outliersDetected) {
+          addItem('element::outliers', 'Outliers', '', { markType: 'point', symbol: 'circle', color: '#334155' });
+        }
+      } else if (chartType === 'grouped_violin' || chartType === 'violin') {
+        if (elementEnabled('show_violin', true)) {
+          addItem('element::violin', 'Violin distribution', '', { markType: 'fill', color: '#2563eb' });
+        }
+        if (elementEnabled('show_inner_box', true)) {
+          addItem('element::inner_box', 'Inner box', '', { markType: 'box', color: '#0f766e' });
+        }
+      } else if (chartType === 'histogram') {
+        if (elementEnabled('show_histogram', true)) {
+          addItem('element::histogram', 'Histogram bars', '', { markType: 'fill', color: '#2563eb' });
+        }
+        if (elementEnabled('show_density')) {
+          addItem('element::density', 'Density curve', '', { markType: 'line', lineType: 'solid', color: '#0f766e' });
+        }
+      } else if (chartType === 'density') {
+        addItem('element::density', 'Density curve', '', { markType: 'line', lineType: 'solid', color: '#0f766e' });
+      } else if (chartType === 'scatter') {
+        addItem('element::points', 'Observations', '', { markType: 'point', symbol: 'circle', color: '#2563eb' });
+      } else if (chartType === 'line' || chartType === 'area' || chartType === 'frequency_polygon') {
+        addItem(`element::${chartType}`, chartType === 'area' ? 'Area series' : 'Data line', '', {
+          markType: 'line', lineType: 'solid', color: '#2563eb'
+        });
+      } else if (chartType === 'bar' || chartType === 'grouped_bar' || chartType === 'stacked_bar' || chartType === 'pareto') {
+        addItem('element::bars', 'Bars', '', { markType: 'fill', symbol: 'square', color: '#2563eb' });
+      } else if (chartType === 'pie') {
+        addItem('element::slices', 'Pie slices', '', { markType: 'fill', symbol: 'square', color: '#2563eb' });
+      } else if (chartType === 'mosaic' || chartType === 'cat_heatmap') {
+        addItem('element::tiles', 'Tiles', '', { markType: 'fill', symbol: 'square', color: '#2563eb' });
+      } else if (chartType === 'dot' || chartType === 'stem') {
+        addItem('element::observations', 'Observations', '', { markType: 'point', symbol: 'circle', color: '#2563eb' });
+      }
+      addStatisticElement('mean', 'Mean', '#2563eb');
+      addStatisticElement('median', 'Median', '#0f766e');
+      addStatisticElement('q1', 'Q1', '#7c3aed');
+      addStatisticElement('q3', 'Q3', '#ea580c');
+      addStatisticElement('min', 'Minimum', '#b45309');
+      addStatisticElement('max', 'Maximum', '#92400e');
     }
 
     if (items.length === 0) {
@@ -38123,7 +38845,8 @@ except Exception as _ngr_error:
     result?.auto_cluster_sizes,
     result?.cluster_sizes,
     result?.mca_auto_cluster_sizes,
-    result?.mca_category_coordinates
+    result?.mca_category_coordinates,
+    result?.exploratory_chart?.summary
   ]);
 
   const activeLegendPaletteConfig = useMemo(
@@ -38195,13 +38918,21 @@ except Exception as _ngr_error:
       const fallbackColor = MANUAL_COLOR_FALLBACKS[idx % MANUAL_COLOR_FALLBACKS.length];
       const resolvedColor = isValidHexColor(existing?.color)
         ? existing.color
-        : (isValidHexColor(manualColorCandidate) ? manualColorCandidate : fallbackColor);
+        : (isValidHexColor(manualColorCandidate)
+          ? manualColorCandidate
+          : (isValidHexColor(entry.color) ? entry.color : fallbackColor));
       return normalizeLegendItem({
         id: existing?.id || `legend_item_${Date.now()}_${idx + 1}`,
         key: safeKey,
+        analysisKey: safeKey,
+        colorKey: String(entry.manualColorKey || entry.colorKey || existing?.colorKey || '').trim(),
         label: String(entry.label || safeKey),
         color: resolvedColor,
-        enabled: existing?.enabled !== false
+        markType: existing?.markType || entry.markType,
+        symbol: existing?.symbol || entry.symbol,
+        lineType: existing?.lineType || entry.lineType,
+        lineWidth: existing?.lineWidth ?? entry.lineWidth,
+        enabled: existing?.enabled ?? entry.enabled ?? true
       }, idx);
     });
 
@@ -42265,7 +42996,7 @@ except Exception as _ngr_error:
               Legend Label Colors
             </div>
             <div className="text-[10px] text-gray-400">
-              Detect legend labels from the active fullscreen plot and set title/text/item colors.
+              Adjust title, text, and detected label colors for this plot.
             </div>
             <div className="space-y-1.5">
               <div>
@@ -42284,24 +43015,6 @@ except Exception as _ngr_error:
                   (nextColor) => updateLegendPaletteForActiveContext({ textColor: nextColor })
                 )}
               </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={applyDetectedLegendPaletteItems}
-                disabled={detectedLegendPaletteItems.length === 0}
-                className="text-[10px] px-2.5 py-1 rounded-md font-black uppercase tracking-wider border border-gray-600/70 bg-gray-900 text-gray-300 hover:bg-gray-800 disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                Detect Legend Labels
-              </button>
-              <button
-                type="button"
-                onClick={() => updateLegendPaletteForActiveContext({ items: [] })}
-                disabled={(activeLegendPaletteConfig?.items || []).length === 0}
-                className="text-[10px] px-2.5 py-1 rounded-md font-black uppercase tracking-wider border border-gray-600/70 bg-gray-900 text-gray-300 hover:bg-gray-800 disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                Clear Legend Labels
-              </button>
             </div>
             <div className="max-h-44 overflow-y-auto pr-1 space-y-1.5 custom-scrollbar">
               {(activeLegendPaletteConfig?.items || []).length > 0 ? (
@@ -42332,7 +43045,7 @@ except Exception as _ngr_error:
                 })
               ) : detectedLegendPaletteItems.length > 0 ? (
                 <div className="text-xs text-gray-400">
-                  {detectedLegendPaletteItems.length} legend labels detected. Click `Detect Legend Labels` to create the color set.
+                  {detectedLegendPaletteItems.length} legend labels detected. Use Detect Legend Labels in the Legend panel to add them to a group.
                 </div>
               ) : (
                 <div className="text-xs text-gray-400">

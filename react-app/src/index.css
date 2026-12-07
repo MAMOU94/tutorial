@@ -2973,12 +2973,13 @@
   }
 
   .plot-editor-gallery-panel-only {
-    overflow: hidden;
+    overflow: visible;
     background: #0a0a0a;
   }
 
   .plot-editor-panel-only-container {
     transform: none !important;
+    overflow: visible !important;
   }
 
   .plot-editor-gallery-embedded .plot-editor-container {
@@ -3226,6 +3227,37 @@
     background: #121212;
     border-left: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: -8px 0 24px -10px rgba(0, 0, 0, 0.9);
+  }
+
+  .plot-editor-legend-drawer {
+    background: #121212;
+    border-right: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: -12px 0 32px -12px rgba(0, 0, 0, 0.8);
+  }
+
+  .plot-editor-legend-scroll {
+    overflow-y: scroll !important;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #64748b #171717;
+  }
+
+  .plot-editor-legend-scroll::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  .plot-editor-legend-scroll::-webkit-scrollbar-track {
+    background: #171717;
+  }
+
+  .plot-editor-legend-scroll::-webkit-scrollbar-thumb {
+    background: #64748b;
+    border: 2px solid #171717;
+    border-radius: 999px;
+  }
+
+  .plot-editor-legend-scroll::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
   }
 
   .plot-editor-panel-header {

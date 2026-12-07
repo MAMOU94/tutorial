@@ -643,7 +643,7 @@ export default function PlotsGalleryPanel({
                 {/* Editor panel – slides in from the right using GPU-composited @keyframes */}
                 <div
                   key={`editor-${editorPlotIdentity}`}
-                  className="plot-gallery-editor-panel-entering relative h-full min-w-0 overflow-hidden border-l border-zinc-800/80 bg-[#0a0a0a]"
+                  className="plot-gallery-editor-panel-entering relative h-full min-w-0 overflow-visible border-l border-zinc-800/80 bg-[#0a0a0a]"
                   style={{ width: '100%' }}
                 >
                   {renderEditor(

@@ -48,7 +48,7 @@ import { isMissingDataValue } from '../utils/dataQuality';
 const DEFAULT_FLOATING_TOOL_PRESET = { width: 320, minWidth: 320, defaultX: 24, defaultY: 140, minHeight: 220 };
 
 const FLOATING_TOOL_PRESETS = {
-  rows: { width: 1480, minWidth: 520, defaultX: 24, defaultY: 138, minHeight: 320 },
+  rows: { width: 1800, minWidth: 520, defaultX: 24, defaultY: 138, minHeight: 320 },
   select: { width: 720, minWidth: 560, defaultX: 28, defaultY: 240, minHeight: 260 },
   clean: { width: 760, minWidth: 360, defaultX: 372, defaultY: 240, minHeight: 220 },
   columns: { width: 840, minWidth: 480, defaultX: 28, defaultY: 240, minHeight: 360 },
@@ -1008,7 +1008,7 @@ function FloatingToolWindow({
   const translateY = state.y + (!isAiPanel && !isVisible ? -24 : 0);
 
   return (
-      <section
+    <section
       ref={panelRef}
       role="dialog"
       aria-label={title}
@@ -1711,285 +1711,285 @@ const MemoizedVirtualTable = React.memo(({
         className={`data-grid-viewport flex-1 min-h-0 min-w-0 max-w-full overflow-x-hidden overflow-y-auto ${totalVisibleRows === 0 ? (isAyuTheme ? 'data-grid-empty-viewport-ayu' : 'bg-white') : (isRTheme ? 'bg-[#d9d9d9]' : 'bg-slate-50/20')}`}
         style={{ width: '100%' }}
       >
-      <table
-        className={`data-grid-table text-left text-sm whitespace-nowrap border-collapse data-grid-white table-fixed ${isResizingColumn ? 'is-column-resizing' : ''}`}
-        style={{ width: `${tableMinWidth}px`, minWidth: `${tableMinWidth}px` }}
-      >
-        <colgroup>
-          {hasVisibleColumns && <col style={{ width: '40px' }} />}
-          {hasVisibleColumns && <col style={{ width: `${rowIndexWidth}px` }} />}
-          {selectedColumns.map((columnName) => (
-            <col
-              key={`data-grid-col-${columnName}`}
-              ref={(node) => {
-                if (node) {
-                  columnWidthColRefs.current[columnName] = node;
-                } else {
-                  delete columnWidthColRefs.current[columnName];
-                }
-              }}
-              style={{ width: `${getColumnWidth(columnName)}px` }}
-            />
-          ))}
-        </colgroup>
-        {hasVisibleColumns && <thead className={`data-grid-header sticky top-0 z-10 shadow-sm ${isRTheme ? 'bg-[#0b1220] text-cyan-100/80' : 'bg-slate-100 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400'
-          }`}>
-          <tr>
-            <th className={`data-grid-utility-header-cell sticky left-0 z-20 px-3 py-2 border-b w-10 text-center ${isRTheme ? 'bg-[#0b1220] border-cyan-900/40' : 'bg-slate-100 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800'}`}>
-              <input
-                ref={visibleRowsCheckboxRef}
-                type="checkbox"
-                checked={allVisibleRowsSelected}
-                onChange={(e) => toggleVisibleRowsSelection(e.target.checked)}
-                className={`rounded cursor-pointer ${isRTheme ? 'border-cyan-700 text-cyan-400 focus:ring-cyan-500' : 'border-slate-300 text-blue-600 focus:ring-blue-500'}`}
+        <table
+          className={`data-grid-table text-left text-sm whitespace-nowrap border-collapse data-grid-white table-fixed ${isResizingColumn ? 'is-column-resizing' : ''}`}
+          style={{ width: `${tableMinWidth}px`, minWidth: `${tableMinWidth}px` }}
+        >
+          <colgroup>
+            {hasVisibleColumns && <col style={{ width: '40px' }} />}
+            {hasVisibleColumns && <col style={{ width: `${rowIndexWidth}px` }} />}
+            {selectedColumns.map((columnName) => (
+              <col
+                key={`data-grid-col-${columnName}`}
+                ref={(node) => {
+                  if (node) {
+                    columnWidthColRefs.current[columnName] = node;
+                  } else {
+                    delete columnWidthColRefs.current[columnName];
+                  }
+                }}
+                style={{ width: `${getColumnWidth(columnName)}px` }}
               />
-            </th>
-            <th className={`data-grid-utility-header-cell sticky left-[40px] z-20 relative px-3 py-2 border-b text-sm font-medium w-12 text-center ${isRTheme ? 'bg-[#0b1220] border-cyan-900/40' : 'bg-slate-100 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800'}`}>
-              #
-              {onInsertColumn && (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onInsertColumn(null);
-                  }}
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                  className={`column-insert-btn ${isResizingColumn ? 'hidden' : ''}`}
-                  title="Insert empty column at start"
-                  aria-label="Insert empty column at start"
-                >
-                  <Plus size={10} strokeWidth={2.8} />
-                </button>
-              )}
-            </th>
-            {selectedColumns.map((c, columnIndex) => {
-              const isHeaderEditing = editingHeader === c;
-              const colorMeta = columnColorStyles?.[c];
-              const headerKey = `header::${c}`;
-              const headerStyle = {
-                ...(colorMeta ? {
-                  backgroundColor: colorMeta.headerTint || undefined,
-                  borderBottomColor: colorMeta.headerBorder || undefined,
-                  '--data-grid-header-text': colorMeta.headerText,
-                  color: colorMeta.headerText
-                } : {}),
-                ...(cellColorStyles?.[headerKey] || {}),
-                ...(cellFontStyles?.[headerKey] || {}),
-                ...(cellTextStyles?.[headerKey] || {}),
-                '--data-grid-header-text': cellTextStyles?.[headerKey]?.color
-                  || cellColorStyles?.[headerKey]?.color
-                  || colorMeta?.headerText
-              };
-              const isColumnSelected = Boolean(
-                rangeSelectionBounds
-                && rangeSelectionBounds.rowStart === 0
-                && rangeSelectionBounds.rowEnd === Math.max(0, totalVisibleRows - 1)
-                && columnIndex >= rangeSelectionBounds.colStart
-                && columnIndex <= rangeSelectionBounds.colEnd
-              );
-              return (
-                <th
-                  key={c}
-                  data-colored-header={colorMeta ? 'true' : 'false'}
-                  data-column-selected={isColumnSelected ? 'true' : 'false'}
-                  className={`data-grid-column-header-cell relative px-4 py-2 border-b text-sm font-bold ${isRTheme ? 'border-cyan-900/40 text-cyan-100' : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'} ${isColumnSelected ? 'data-grid-column-header-selected' : ''}`}
-                  style={headerStyle}
-                  onContextMenu={(event) => onColumnHeaderContextMenu?.(c, event)}
-                  onDoubleClick={() => beginHeaderEdit(c)}
-                >
-                  <div className="data-grid-column-header-inner">
-                    {isHeaderEditing ? (
-                      <input
-                        autoFocus
-                        value={editingHeaderValue}
-                        onChange={(e) => setEditingHeaderValue(e.target.value)}
-                        onBlur={() => commitHeaderEdit()}
-                        placeholder="Column name"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            commitHeaderEdit();
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault();
-                            cancelHeaderEdit();
-                          }
-                        }}
-                        className={`data-grid-column-header-input w-full text-sm px-2 py-1 font-medium rounded border ${isRTheme
-                          ? 'bg-white border-slate-400 text-black'
-                          : 'bg-white border-slate-300 text-slate-700'
-                          }`}
-                        style={{
-                          fontFamily: headerStyle.fontFamily,
-                          fontSize: headerStyle.fontSize,
-                          textAlign: headerStyle.textAlign
-                        }}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={(event) => onColumnHeaderSelect?.(c, event)}
-                        onDoubleClick={() => beginHeaderEdit(c)}
-                        className={`data-grid-column-header-button w-full text-left ${colorMeta ? 'data-grid-column-header-button-colored' : (isRTheme ? 'hover:text-cyan-200' : 'hover:text-slate-900')} transition-colors`}
-                        style={{
-                          fontFamily: headerStyle.fontFamily,
-                          fontSize: headerStyle.fontSize,
-                          color: headerStyle.color,
-                          textAlign: headerStyle.textAlign
-                        }}
-                        title={c === '' ? 'Double-click to name this unnamed column' : 'Click to rename column'}
-                        aria-label={c === '' ? 'Unnamed column. Double-click to name it' : `Column ${c}. Click to select or double-click to rename`}
-                      >
-                        <span className="block truncate">{c}</span>
-                        {/* ── Column type badge ───────────────────────────────────────────
+            ))}
+          </colgroup>
+          {hasVisibleColumns && <thead className={`data-grid-header sticky top-0 z-10 shadow-sm ${isRTheme ? 'bg-[#0b1220] text-cyan-100/80' : 'bg-slate-100 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400'
+            }`}>
+            <tr>
+              <th className={`data-grid-utility-header-cell sticky left-0 z-20 px-3 py-2 border-b w-10 text-center ${isRTheme ? 'bg-[#0b1220] border-cyan-900/40' : 'bg-slate-100 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800'}`}>
+                <input
+                  ref={visibleRowsCheckboxRef}
+                  type="checkbox"
+                  checked={allVisibleRowsSelected}
+                  onChange={(e) => toggleVisibleRowsSelection(e.target.checked)}
+                  className={`rounded cursor-pointer ${isRTheme ? 'border-cyan-700 text-cyan-400 focus:ring-cyan-500' : 'border-slate-300 text-blue-600 focus:ring-blue-500'}`}
+                />
+              </th>
+              <th className={`data-grid-utility-header-cell sticky left-[40px] z-20 relative px-3 py-2 border-b text-sm font-medium w-12 text-center ${isRTheme ? 'bg-[#0b1220] border-cyan-900/40' : 'bg-slate-100 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800'}`}>
+                #
+                {onInsertColumn && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onInsertColumn(null);
+                    }}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    className={`column-insert-btn ${isResizingColumn ? 'hidden' : ''}`}
+                    title="Insert empty column at start"
+                    aria-label="Insert empty column at start"
+                  >
+                    <Plus size={10} strokeWidth={2.8} />
+                  </button>
+                )}
+              </th>
+              {selectedColumns.map((c, columnIndex) => {
+                const isHeaderEditing = editingHeader === c;
+                const colorMeta = columnColorStyles?.[c];
+                const headerKey = `header::${c}`;
+                const headerStyle = {
+                  ...(colorMeta ? {
+                    backgroundColor: colorMeta.headerTint || undefined,
+                    borderBottomColor: colorMeta.headerBorder || undefined,
+                    '--data-grid-header-text': colorMeta.headerText,
+                    color: colorMeta.headerText
+                  } : {}),
+                  ...(cellColorStyles?.[headerKey] || {}),
+                  ...(cellFontStyles?.[headerKey] || {}),
+                  ...(cellTextStyles?.[headerKey] || {}),
+                  '--data-grid-header-text': cellTextStyles?.[headerKey]?.color
+                    || cellColorStyles?.[headerKey]?.color
+                    || colorMeta?.headerText
+                };
+                const isColumnSelected = Boolean(
+                  rangeSelectionBounds
+                  && rangeSelectionBounds.rowStart === 0
+                  && rangeSelectionBounds.rowEnd === Math.max(0, totalVisibleRows - 1)
+                  && columnIndex >= rangeSelectionBounds.colStart
+                  && columnIndex <= rangeSelectionBounds.colEnd
+                );
+                return (
+                  <th
+                    key={c}
+                    data-colored-header={colorMeta ? 'true' : 'false'}
+                    data-column-selected={isColumnSelected ? 'true' : 'false'}
+                    className={`data-grid-column-header-cell relative px-4 py-2 border-b text-sm font-bold ${isRTheme ? 'border-cyan-900/40 text-cyan-100' : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'} ${isColumnSelected ? 'data-grid-column-header-selected' : ''}`}
+                    style={headerStyle}
+                    onContextMenu={(event) => onColumnHeaderContextMenu?.(c, event)}
+                    onDoubleClick={() => beginHeaderEdit(c)}
+                  >
+                    <div className="data-grid-column-header-inner">
+                      {isHeaderEditing ? (
+                        <input
+                          autoFocus
+                          value={editingHeaderValue}
+                          onChange={(e) => setEditingHeaderValue(e.target.value)}
+                          onBlur={() => commitHeaderEdit()}
+                          placeholder="Column name"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitHeaderEdit();
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              cancelHeaderEdit();
+                            }
+                          }}
+                          className={`data-grid-column-header-input w-full text-sm px-2 py-1 font-medium rounded border ${isRTheme
+                            ? 'bg-white border-slate-400 text-black'
+                            : 'bg-white border-slate-300 text-slate-700'
+                            }`}
+                          style={{
+                            fontFamily: headerStyle.fontFamily,
+                            fontSize: headerStyle.fontSize,
+                            textAlign: headerStyle.textAlign
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(event) => onColumnHeaderSelect?.(c, event)}
+                          onDoubleClick={() => beginHeaderEdit(c)}
+                          className={`data-grid-column-header-button w-full text-left ${colorMeta ? 'data-grid-column-header-button-colored' : (isRTheme ? 'hover:text-cyan-200' : 'hover:text-slate-900')} transition-colors`}
+                          style={{
+                            fontFamily: headerStyle.fontFamily,
+                            fontSize: headerStyle.fontSize,
+                            color: headerStyle.color,
+                            textAlign: headerStyle.textAlign
+                          }}
+                          title={c === '' ? 'Double-click to name this unnamed column' : 'Click to rename column'}
+                          aria-label={c === '' ? 'Unnamed column. Double-click to name it' : `Column ${c}. Click to select or double-click to rename`}
+                        >
+                          <span className="block truncate">{c}</span>
+                          {/* ── Column type badge ───────────────────────────────────────────
                             Shows the detected or manually-set type. Clicking cycles:
                             auto → continuous → discrete → nominal → ordinal → binary → auto */}
-                        {onColumnTypeOverride && (() => {
-                          const override = columnTypeOverrides[c];
-                          // Manual cycle remains available when the automatic type needs correction.
-                          const cycleNext = { continuous: 'discrete', discrete: 'nominal', nominal: 'ordinal', ordinal: 'binary', binary: null };
-                          const nextType = override ? cycleNext[override] : 'continuous';
-                          // Prefer the exact automatic type inferred from the dataset.
-                          const isOrdinalAuto = !override && ordinalColumns.includes(c);
-                          const isNumericAuto = !override && numericColumns?.includes(c);
-                          const effectiveType = override || columnDataTypes?.[c] || (isOrdinalAuto ? 'ordinal' : (isNumericAuto ? 'continuous' : 'nominal'));
-                          const typeMeta = {
-                            continuous: { family: 'quantitative', label: 'q cont', icon: '#', style: 'bg-sky-500/20 text-sky-300 border-sky-500/30 hover:bg-sky-500/35' },
-                            discrete: { family: 'quantitative', label: 'q disc', icon: '#', style: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/35' },
-                            nominal: { family: 'qualitative', label: 'q nom', icon: 'A', style: 'bg-violet-500/20 text-violet-300 border-violet-500/30 hover:bg-violet-500/35' },
-                            ordinal: { family: 'qualitative', label: 'q ord', icon: '≤', style: 'bg-amber-500/20 text-amber-300 border-amber-500/30 hover:bg-amber-500/35' },
-                            binary: { family: 'qualitative', label: 'q bin', icon: 'A', style: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/30 hover:bg-fuchsia-500/35' },
-                            identifier: { family: 'identifier', label: 'id', icon: 'ID', style: 'bg-slate-500/20 text-slate-300 border-slate-500/30 hover:bg-slate-500/35' }
-                          }[effectiveType] || { family: 'unknown', label: 'unknown', icon: '?', style: 'bg-slate-500/20 text-slate-300 border-slate-500/30' };
-                          const isManual = Boolean(override);
-                          return (
-                            <button
-                              type="button"
-                              title={`Type: ${typeMeta.family} · ${effectiveType}${isManual ? ' (manual override)' : ' (auto-detected)'}. Click to change.`}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                onColumnTypeOverride(c, nextType);
-                              }}
-                              className={`mt-0.5 inline-flex items-center gap-0.5 rounded border px-1 py-0 text-[9px] font-bold uppercase tracking-wide transition-colors ${typeMeta.style} ${isManual ? 'ring-1 ring-white/20' : 'opacity-70 hover:opacity-100'}`}
-                              aria-label={`Column type: ${typeMeta.family}, ${effectiveType}. Click to change.`}
-                            >
-                              <span>{typeMeta.icon}</span>
-                              <span>{typeMeta.label}</span>
-                            </button>
-                          );
-                        })()}
-                      </button>
-                    )}
-                  </div>
-                  <div
-                    className="column-resize-handle"
-                    onPointerDown={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      event.currentTarget.setPointerCapture?.(event.pointerId);
-                      resizeStateRef.current = {
-                        column: c,
-                        startX: event.clientX,
-                        startWidth: getColumnWidth(c)
-                      };
-                      setIsResizingColumn(true);
-                    }}
-                  >
-                    {onInsertColumn && (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          onInsertColumn(c);
-                        }}
-                        onPointerDown={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                        }}
-                        className={`column-insert-btn ${isResizingColumn ? 'hidden' : ''}`}
-                        title="Insert empty column"
-                        aria-label="Insert empty column"
-                      >
-                        <Plus size={10} strokeWidth={2.8} />
-                      </button>
-                    )}
-                  </div>
-                </th>
-              );
-            })}
-          </tr>
-        </thead>}
-        <tbody className={`data-grid-body ${isRTheme ? 'divide-y divide-white/70' : 'divide-y divide-slate-800'}`}>
-          {!hasVisibleColumns ? null : totalVisibleRows === 0 ? (
-            <tr>
-              <td colSpan={selectedColumns.length + 2} className={`data-grid-empty ${isAyuTheme ? 'data-grid-empty-ayu' : 'bg-white'}`} aria-hidden="true" />
-            </tr>
-          ) : (
-            <>
-              {virtualTopSpacer > 0 && (
-                <tr>
-                  <td colSpan={selectedColumns.length + 2} style={{ height: `${virtualTopSpacer}px` }} />
-                </tr>
-              )}
-              {virtualRows.map(({ rowIndex: originalIndex, visiblePosition }) => {
-                const row = fullData?.[originalIndex] || {};
-                const isSelected = isRowChecked(originalIndex);
-                return (
-                  <MemoizedDataGridRow
-                    key={`row_${originalIndex}`}
-                    originalIndex={originalIndex}
-                    visibleRowPosition={visiblePosition}
-                    row={row}
-                    selectedColumns={selectedColumns}
-                    isSelected={isSelected}
-                    isRTheme={isRTheme}
-                    editingColumnName={editingCell?.rowIndex === originalIndex ? editingCell.columnName : null}
-                    jumpToColumnName={jumpToCellTarget?.rowIndex === originalIndex ? jumpToCellTarget.columnName : null}
-                    rangeSelectionBounds={rangeSelectionBounds}
-                    columnColorStyles={columnColorStyles}
-                    cellColorStyles={cellColorStyles}
-                    cellFontStyles={cellFontStyles}
-                    cellTextStyles={cellTextStyles}
-                    formattingDefaults={formattingDefaults}
-                    columnCellColorStyles={columnCellColorStyles}
-                    columnFontStyles={columnFontStyles}
-                    columnTextStyles={columnTextStyles}
-                    cellColorRanges={cellColorRanges}
-                    cellFontRanges={cellFontRanges}
-                    cellTextRanges={cellTextRanges}
-                    toggleRow={toggleRow}
-                    beginCellEdit={beginCellEdit}
-                    onCellPointerDown={onCellPointerDown}
-                    onCellPointerEnter={onCellPointerEnter}
-                    onCellPointerUp={onCellPointerUp}
-                    onCellContextMenu={onCellContextMenu}
-                    onRowHeaderContextMenu={onRowHeaderContextMenu}
-                    onRowHeaderSelect={onRowHeaderSelect}
-                    onInsertRow={onInsertRow}
-                    onColumnResizeStart={handleColumnResizeStart}
-                    commitCellEdit={commitCellEdit}
-                    navigateCellEdit={navigateCellEdit}
-                    cancelCellEdit={cancelCellEdit}
-                    editingValueRef={editingValueRef}
-                  />
+                          {onColumnTypeOverride && (() => {
+                            const override = columnTypeOverrides[c];
+                            // Manual cycle remains available when the automatic type needs correction.
+                            const cycleNext = { continuous: 'discrete', discrete: 'nominal', nominal: 'ordinal', ordinal: 'binary', binary: null };
+                            const nextType = override ? cycleNext[override] : 'continuous';
+                            // Prefer the exact automatic type inferred from the dataset.
+                            const isOrdinalAuto = !override && ordinalColumns.includes(c);
+                            const isNumericAuto = !override && numericColumns?.includes(c);
+                            const effectiveType = override || columnDataTypes?.[c] || (isOrdinalAuto ? 'ordinal' : (isNumericAuto ? 'continuous' : 'nominal'));
+                            const typeMeta = {
+                              continuous: { family: 'quantitative', label: 'q cont', icon: '#', style: 'bg-sky-500/20 text-sky-300 border-sky-500/30 hover:bg-sky-500/35' },
+                              discrete: { family: 'quantitative', label: 'q disc', icon: '#', style: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/35' },
+                              nominal: { family: 'qualitative', label: 'q nom', icon: 'A', style: 'bg-violet-500/20 text-violet-300 border-violet-500/30 hover:bg-violet-500/35' },
+                              ordinal: { family: 'qualitative', label: 'q ord', icon: '≤', style: 'bg-amber-500/20 text-amber-300 border-amber-500/30 hover:bg-amber-500/35' },
+                              binary: { family: 'qualitative', label: 'q bin', icon: 'A', style: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/30 hover:bg-fuchsia-500/35' },
+                              identifier: { family: 'identifier', label: 'id', icon: 'ID', style: 'bg-slate-500/20 text-slate-300 border-slate-500/30 hover:bg-slate-500/35' }
+                            }[effectiveType] || { family: 'unknown', label: 'unknown', icon: '?', style: 'bg-slate-500/20 text-slate-300 border-slate-500/30' };
+                            const isManual = Boolean(override);
+                            return (
+                              <button
+                                type="button"
+                                title={`Type: ${typeMeta.family} · ${effectiveType}${isManual ? ' (manual override)' : ' (auto-detected)'}. Click to change.`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onColumnTypeOverride(c, nextType);
+                                }}
+                                className={`mt-0.5 inline-flex items-center gap-0.5 rounded border px-1 py-0 text-[9px] font-bold uppercase tracking-wide transition-colors ${typeMeta.style} ${isManual ? 'ring-1 ring-white/20' : 'opacity-70 hover:opacity-100'}`}
+                                aria-label={`Column type: ${typeMeta.family}, ${effectiveType}. Click to change.`}
+                              >
+                                <span>{typeMeta.icon}</span>
+                                <span>{typeMeta.label}</span>
+                              </button>
+                            );
+                          })()}
+                        </button>
+                      )}
+                    </div>
+                    <div
+                      className="column-resize-handle"
+                      onPointerDown={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        event.currentTarget.setPointerCapture?.(event.pointerId);
+                        resizeStateRef.current = {
+                          column: c,
+                          startX: event.clientX,
+                          startWidth: getColumnWidth(c)
+                        };
+                        setIsResizingColumn(true);
+                      }}
+                    >
+                      {onInsertColumn && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onInsertColumn(c);
+                          }}
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                          }}
+                          className={`column-insert-btn ${isResizingColumn ? 'hidden' : ''}`}
+                          title="Insert empty column"
+                          aria-label="Insert empty column"
+                        >
+                          <Plus size={10} strokeWidth={2.8} />
+                        </button>
+                      )}
+                    </div>
+                  </th>
                 );
               })}
-              {virtualBottomSpacer > 0 && (
-                <tr>
-                  <td colSpan={selectedColumns.length + 2} style={{ height: `${virtualBottomSpacer}px` }} />
-                </tr>
-              )}
-            </>
-          )}
-        </tbody>
-      </table>
+            </tr>
+          </thead>}
+          <tbody className={`data-grid-body ${isRTheme ? 'divide-y divide-white/70' : 'divide-y divide-slate-800'}`}>
+            {!hasVisibleColumns ? null : totalVisibleRows === 0 ? (
+              <tr>
+                <td colSpan={selectedColumns.length + 2} className={`data-grid-empty ${isAyuTheme ? 'data-grid-empty-ayu' : 'bg-white'}`} aria-hidden="true" />
+              </tr>
+            ) : (
+              <>
+                {virtualTopSpacer > 0 && (
+                  <tr>
+                    <td colSpan={selectedColumns.length + 2} style={{ height: `${virtualTopSpacer}px` }} />
+                  </tr>
+                )}
+                {virtualRows.map(({ rowIndex: originalIndex, visiblePosition }) => {
+                  const row = fullData?.[originalIndex] || {};
+                  const isSelected = isRowChecked(originalIndex);
+                  return (
+                    <MemoizedDataGridRow
+                      key={`row_${originalIndex}`}
+                      originalIndex={originalIndex}
+                      visibleRowPosition={visiblePosition}
+                      row={row}
+                      selectedColumns={selectedColumns}
+                      isSelected={isSelected}
+                      isRTheme={isRTheme}
+                      editingColumnName={editingCell?.rowIndex === originalIndex ? editingCell.columnName : null}
+                      jumpToColumnName={jumpToCellTarget?.rowIndex === originalIndex ? jumpToCellTarget.columnName : null}
+                      rangeSelectionBounds={rangeSelectionBounds}
+                      columnColorStyles={columnColorStyles}
+                      cellColorStyles={cellColorStyles}
+                      cellFontStyles={cellFontStyles}
+                      cellTextStyles={cellTextStyles}
+                      formattingDefaults={formattingDefaults}
+                      columnCellColorStyles={columnCellColorStyles}
+                      columnFontStyles={columnFontStyles}
+                      columnTextStyles={columnTextStyles}
+                      cellColorRanges={cellColorRanges}
+                      cellFontRanges={cellFontRanges}
+                      cellTextRanges={cellTextRanges}
+                      toggleRow={toggleRow}
+                      beginCellEdit={beginCellEdit}
+                      onCellPointerDown={onCellPointerDown}
+                      onCellPointerEnter={onCellPointerEnter}
+                      onCellPointerUp={onCellPointerUp}
+                      onCellContextMenu={onCellContextMenu}
+                      onRowHeaderContextMenu={onRowHeaderContextMenu}
+                      onRowHeaderSelect={onRowHeaderSelect}
+                      onInsertRow={onInsertRow}
+                      onColumnResizeStart={handleColumnResizeStart}
+                      commitCellEdit={commitCellEdit}
+                      navigateCellEdit={navigateCellEdit}
+                      cancelCellEdit={cancelCellEdit}
+                      editingValueRef={editingValueRef}
+                    />
+                  );
+                })}
+                {virtualBottomSpacer > 0 && (
+                  <tr>
+                    <td colSpan={selectedColumns.length + 2} style={{ height: `${virtualBottomSpacer}px` }} />
+                  </tr>
+                )}
+              </>
+            )}
+          </tbody>
+        </table>
       </div>
       {hasHorizontalOverflow && <div
         ref={horizontalScrollbarRef}
@@ -2028,6 +2028,7 @@ export default function DataExplorer({
   selectedColumns,
   selectAllRows,
   deselectAllRows,
+  invertVisibleRowsSelection,
   selectFirstNRows,
   selectLastNRows,
   toggleRow,
@@ -2079,6 +2080,9 @@ export default function DataExplorer({
   databaseManualWritePending = false,
   onDatabaseWriteTimingChange,
   onRunDatabaseWrite,
+  onPrepareManualDatabaseSql,
+  onManualDatabaseSqlWrite,
+  onDatabaseManualAiWriteStateChange,
   addColumnName, setAddColumnName,
   addColumnValue, setAddColumnValue,
   handleAddColumn,
@@ -2157,6 +2161,7 @@ export default function DataExplorer({
   visibleRowsCheckboxRef,
   allVisibleRowsSelected,
   viewerNotice,
+  onDismissViewerNotice,
   theme = 'ayu-dark',
   isRTheme = false,
   onEditorSelectionContextChange,
@@ -2265,6 +2270,7 @@ export default function DataExplorer({
   const cellColorPickerInputRef = useRef(null);
   const cellColorPaletteRef = useRef(null);
   const aiClearRef = useRef(null);
+  const manualDatabaseWriteScanRef = useRef(null);
   const [aiChatMode, setAiChatMode] = useState('agent');
   const [isResizingColumn, setIsResizingColumn] = useState(false);
   const [cellColors, setCellColors] = useState(() => {
@@ -3013,6 +3019,186 @@ export default function DataExplorer({
       : fullData.map((_, rowIndex) => rowIndex),
     [fullData, selectedDataRowIndices]
   );
+  const handleManualDatabaseAiWrite = async () => {
+    if (databaseAccessMode !== 'read-write') {
+      onDatabaseManualAiWriteStateChange?.(false, 'Enable Data Explorer Read / write mode before running database edits.');
+      return;
+    }
+    if (databaseWriteTiming !== 'manual') {
+      onDatabaseManualAiWriteStateChange?.(false, 'Switch database write timing to Manual before running Play.');
+      return;
+    }
+    if (!databaseSource?.target) {
+      onDatabaseManualAiWriteStateChange?.(false, 'Load a database table in Data Explorer before running Play.');
+      return;
+    }
+    if (databaseWriteDisabledReason) {
+      onDatabaseManualAiWriteStateChange?.(false, databaseWriteDisabledReason);
+      return;
+    }
+    if (typeof onManualDatabaseSqlWrite !== 'function') {
+      onDatabaseManualAiWriteStateChange?.(false, 'Advanced Mode SQL write handler is not connected.');
+      return;
+    }
+    const primaryKeys = Array.isArray(databaseSource.primaryKeys) ? databaseSource.primaryKeys : [];
+    const databaseColumns = Array.isArray(databaseSource.databaseColumns) ? databaseSource.databaseColumns : [];
+    const currentDatabaseColumns = Array.from(new Set([
+      ...(Array.isArray(selectedColumns) ? selectedColumns.filter((column) => columns.includes(column)) : columns),
+      ...primaryKeys,
+      ...(databaseSource.hiddenColumns || []).filter((column) => fullData.some((row) => Object.prototype.hasOwnProperty.call(row || {}, column)))
+    ]));
+    const schemaChanged = databaseColumns.some((column) => !currentDatabaseColumns.includes(column))
+      || currentDatabaseColumns.some((column) => !databaseColumns.includes(column));
+    if (schemaChanged) {
+      onRunDatabaseWrite?.();
+      return;
+    }
+    if (!primaryKeys.length) {
+      onDatabaseManualAiWriteStateChange?.(false, 'Manual AI database writes require a primary key.');
+      return;
+    }
+    const rowKey = (row) => JSON.stringify(primaryKeys.map((key) => row?.[key]));
+    const originalByKey = new Map((databaseSource.originalRows || []).map((row) => [rowKey(row), row]));
+    const currentByKey = new Map((fullData || []).map((row) => [rowKey(row), row]));
+    const changedRows = [];
+    const insertedRows = [];
+    for (const row of fullData || []) {
+      const key = rowKey(row);
+      const original = originalByKey.get(key);
+      if (!original) {
+        insertedRows.push(row);
+        continue;
+      }
+      const changes = Object.fromEntries(currentDatabaseColumns
+        .filter((column) => !primaryKeys.includes(column) && !Object.is(original[column], row?.[column]))
+        .map((column) => [column, row?.[column] ?? null]));
+      if (Object.keys(changes).length) {
+        changedRows.push({ key: Object.fromEntries(primaryKeys.map((column) => [column, original[column]])), changes });
+      }
+    }
+    const deletedKeys = (databaseSource.originalRows || [])
+      .filter((row) => !currentByKey.has(rowKey(row)))
+      .map((row) => Object.fromEntries(primaryKeys.map((column) => [column, row[column]])));
+    if (!changedRows.length && !insertedRows.length && !deletedKeys.length) {
+      const scanPrompt = [
+        'The user pressed DEM Manual database Play with a row/cell selection, but no database value, row, or schema changes are pending.',
+        'Scan the active Data Explorer grid, its structure, and the current selection. Return a brief summary of the row count, relevant columns and observed data, and the selected scope. Do not produce SQL, DATA_ACTION blocks, or propose a database edit. Explain that selection alone does not change database data.',
+        `Active table: ${[databaseSource.target.catalog, databaseSource.target.schema, databaseSource.target.table].filter(Boolean).join('.')}. Dialect: ${databaseSource.dialect || 'database default'}. Rows loaded: ${fullData.length}. Columns: ${JSON.stringify(currentDatabaseColumns)}. Primary keys: ${JSON.stringify(primaryKeys)}.`,
+        `Current selection: ${JSON.stringify({ checked_rows_mode: selectedRowsMode, checked_row_count: selectedRowCountLive, selected_row_indices: selectedDataRowIndices.slice(0, 50), selected_cell_range: cellSelectionBounds ? { row_start: cellSelectionBounds.rowStart, row_end: cellSelectionBounds.rowEnd, column_start: cellSelectionBounds.colStart, column_end: cellSelectionBounds.colEnd } : null })}`
+      ].join('\n');
+      onDatabaseManualAiWriteStateChange?.(true);
+      try {
+        if (typeof manualDatabaseWriteScanRef.current !== 'function') {
+          throw new Error('The DEM Data Agent is not ready. Open Data Agent once, choose a model/provider, then try Play again.');
+        }
+        const scan = await manualDatabaseWriteScanRef.current(scanPrompt, 'Scan selected DEM rows and report whether there are database edits to save.');
+        await onDatabaseManualAiWriteStateChange?.(false, `no-change:${scan} Scan completed; no database write was attempted because no cell edits, row changes, or schema changes are pending.`);
+      } catch (error) {
+        await onDatabaseManualAiWriteStateChange?.(false, error?.message || 'The DEM Data Agent could not scan the current selection.');
+      }
+      return;
+    }
+    const operationGroups = [changedRows.length > 0, insertedRows.length > 0, deletedKeys.length > 0].filter(Boolean).length;
+    const selectionLimit = Math.min(400, Math.floor(900 / Math.max(1, primaryKeys.length)));
+    if (changedRows.length > selectionLimit || deletedKeys.length > selectionLimit || insertedRows.length > selectionLimit || operationGroups > 1) {
+      const reason = operationGroups > 1
+        ? 'the pending changes need more than one SQL statement'
+        : `an operation exceeds the ${selectionLimit}-row limit`;
+      onDatabaseManualAiWriteStateChange?.(false, `fallback: ${changedRows.length} row(s) to update, ${insertedRows.length} to insert, and ${deletedKeys.length} to delete; ${reason}. Saving the full change set with the database's transactional writer.`);
+      onRunDatabaseWrite?.();
+      return;
+    }
+    const operation = changedRows.length ? 'update' : (deletedKeys.length ? 'delete' : 'insert');
+    const selectionKeys = operation === 'update'
+      ? changedRows.map(({ key }) => key)
+      : (operation === 'delete' ? deletedKeys : []);
+    const pendingChanges = operation === 'update'
+      ? { updates: changedRows }
+      : (operation === 'delete'
+        ? { deletes: deletedKeys }
+        : {
+          inserts: insertedRows.map((row) => Object.fromEntries(
+            currentDatabaseColumns
+              .filter((column) => !primaryKeys.includes(column) || (row?.[column] !== null && row?.[column] !== undefined && String(row[column]).trim() !== ''))
+              .map((column) => [column, row?.[column] ?? null])
+          ))
+        });
+    const selectedRows = selectedRowsMode === 'subset'
+      ? selectedDataRowIndices
+      : [];
+    const selectedRowPreview = selectedRows.slice(0, 50).map((rowIndex) => ({
+      row_index: rowIndex,
+      primary_key: Object.fromEntries(primaryKeys.map((column) => [column, fullData[rowIndex]?.[column] ?? null])),
+      values: Object.fromEntries(currentDatabaseColumns.slice(0, 30).map((column) => [column, fullData[rowIndex]?.[column] ?? null]))
+    }));
+    const selectedCellPreview = [];
+    if (cellSelectionBounds) {
+      const selectedCellColumns = effectiveSelectedColumns.slice(cellSelectionBounds.colStart, cellSelectionBounds.colEnd + 1);
+      for (let visibleRow = cellSelectionBounds.rowStart; visibleRow <= cellSelectionBounds.rowEnd && selectedCellPreview.length < 50; visibleRow += 1) {
+        const rowIndex = resolveVisibleRowIndex(visibleRow);
+        if (rowIndex < 0) continue;
+        selectedCellPreview.push({
+          row_index: rowIndex,
+          primary_key: Object.fromEntries(primaryKeys.map((column) => [column, fullData[rowIndex]?.[column] ?? null])),
+          values: Object.fromEntries(selectedCellColumns.map((column) => [column, fullData[rowIndex]?.[column] ?? null]))
+        });
+      }
+    }
+    const selectionContext = {
+      checked_rows_mode: selectedRowsMode,
+      checked_row_count: selectedRowCountLive,
+      checked_rows_preview: selectedRowPreview,
+      selected_cell_range: cellSelectionBounds ? {
+        row_start: cellSelectionBounds.rowStart,
+        row_end: cellSelectionBounds.rowEnd,
+        column_start: cellSelectionBounds.colStart,
+        column_end: cellSelectionBounds.colEnd,
+        rows_included: selectedCellPreview
+      } : null
+    };
+    const activeTable = [databaseSource.target.catalog, databaseSource.target.schema, databaseSource.target.table].filter(Boolean).join('.');
+    const selectionJson = JSON.stringify(selectionContext);
+    const pendingChangesJson = JSON.stringify(pendingChanges);
+    const tableDetails = `Active table: ${activeTable}. Dialect: ${databaseSource.dialect || 'database default'}. Rows loaded in DEM: ${fullData.length}. ${operation} operation rows: ${selectionKeys.length || insertedRows.length}. Columns: ${currentDatabaseColumns.join(', ')}. Primary keys: ${primaryKeys.join(', ')}.`;
+    const instruction = [
+      'Generate exactly one runnable SQL DML statement for this single operation. Use only the active table and real column names. For UPDATE, use CASE expressions so each primary-key row receives its exact changed values, and use WHERE __DEM_SELECTED_ROWS__ as the complete WHERE condition. For DELETE, use WHERE __DEM_SELECTED_ROWS__ as the complete condition. For INSERT, create one multi-row INSERT. Do not use DDL, other tables, extra changes, or placeholders. Return SQL code only; the app will place it in the Advanced Mode SQL editor and run it.',
+      tableDetails,
+      `Current DEM selection JSON (row previews capped at 50; cell-range previews capped at 50 rows): ${selectionJson}`,
+      `Exact pending changes JSON: ${pendingChangesJson}`
+    ].join('\n');
+    const scanPrompt = [
+      'Scan the current DEM database grid before the Advanced Mode SQL agent writes the pending edit.',
+      'Inspect the supplied grid context, row and column counts, column types and examples, active database schema and primary keys, and current row/cell selection. Summarize the relevant structure and identify exactly which rows and columns the pending edit affects.',
+      'Then give the Advanced Mode SQL agent one precise natural-language instruction to apply only these pending edits. Do not write SQL or modify data. Do not invent extra changes.',
+      tableDetails,
+      `DEM grid and selection details: ${selectionJson}`,
+      `Exact pending edit JSON: ${pendingChangesJson}`
+    ].join('\n');
+    onDatabaseManualAiWriteStateChange?.(true);
+    try {
+      onPrepareManualDatabaseSql?.({ checkOnly: true });
+      if (typeof manualDatabaseWriteScanRef.current !== 'function') {
+        throw new Error('The DEM Data Agent is not ready. Open Data Agent once, choose a model/provider, then try Play again.');
+      }
+      const demAgentAnalysis = await manualDatabaseWriteScanRef.current(scanPrompt, 'Scan the DEM grid and prepare the SQL handoff for pending edits.');
+      onPrepareManualDatabaseSql?.();
+      const result = await onManualDatabaseSqlWrite?.({
+        target: databaseSource.target,
+        operation,
+        selectionKeys,
+        instruction: [
+          'The DEM Data Agent scanned the active grid and provided this analysis and handoff instruction:',
+          demAgentAnalysis,
+          'Advanced SQL task. Follow the DEM handoff, but apply only the exact pending edit JSON and the safety rules below:',
+          instruction
+        ].join('\n\n')
+      });
+      if (!result?.success) throw new Error(result?.error || 'Advanced Mode did not generate and run the SQL edit.');
+      await onDatabaseManualAiWriteStateChange?.(false, 'success');
+    } catch (error) {
+      await onDatabaseManualAiWriteStateChange?.(false, error?.message || 'The AI database edit failed. Your grid changes remain pending.');
+    }
+  };
   const visibleRowPositionLookup = useMemo(() => {
     if (!hasFilteredSubset || !Array.isArray(effectiveFilteredRowIndices) || effectiveFilteredRowIndices.length === 0) {
       return null;
@@ -5219,7 +5405,7 @@ export default function DataExplorer({
         ? commandRect.bottom - shellRect.top - 8
         : headerRect
           ? headerRect.bottom - shellRect.top
-        : preset.defaultY;
+          : preset.defaultY;
     } else if (toolKey === 'summary') {
       const panelWidth = widthOverride || preset.width;
       const panelHeight = heightOverride || preset.minHeight || 220;
@@ -6235,8 +6421,8 @@ export default function DataExplorer({
                           className="inline-flex items-center justify-center p-1.5 text-zinc-400 transition duration-150 hover:text-zinc-200 active:scale-90 active:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
                           disabled={databaseAccessMode !== 'read-write' || Boolean(databaseWriteDisabledReason) || databaseManualWritePending}
                           aria-label={databaseManualWritePending ? 'Writing database changes' : 'Run database edit'}
-                          title={databaseWriteDisabledReason || (databaseManualWritePending ? 'Writing current grid data to the database…' : 'Write the current grid data to the database now')}
-                          onClick={onRunDatabaseWrite}
+                          title={databaseWriteDisabledReason || (databaseManualWritePending ? 'Scanning DEM data and applying SQL to pending edits…' : 'Use the DEM and Advanced Mode agents to scan and write pending grid edits')}
+                          onClick={handleManualDatabaseAiWrite}
                         >
                           {databaseManualWritePending ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
                         </button>
@@ -6600,7 +6786,7 @@ export default function DataExplorer({
                 {typeof handleSaveDatasetPdf === 'function' && (
                   <button
                     type="button"
-                  onClick={() => handleSaveDatasetPdf?.({ columnColors, useFullData: true })}
+                    onClick={() => handleSaveDatasetPdf?.({ columnColors, useFullData: true })}
                     disabled={isApplyingDplyrTidyr || isSavingDatasetPdf || fullData.length === 0 || columns.length === 0 || selectedColumns.length === 0}
                     className="toolbar-menu-trigger toolbar-header-action disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Export PDF"
@@ -6693,12 +6879,15 @@ export default function DataExplorer({
             >
               <DataExplorerAIAgent
                 clearRef={aiClearRef}
+                databaseWriteScanRef={manualDatabaseWriteScanRef}
                 fullData={fullData}
-                columns={effectiveSelectedColumns}
+                columns={databaseSource?.target && databaseAccessMode === 'read-write' && databaseWriteTiming === 'manual' && !databaseWriteDisabledReason
+                  ? columns
+                  : effectiveSelectedColumns}
                 allColumns={columns}
                 selectedRowIndices={selectedDataRowIndices}
                 additionalContext={databaseSource?.target && databaseAccessMode === 'read-write' && !databaseWriteDisabledReason
-                  ? `DATABASE SQL DML GUIDANCE (active table: ${[databaseSource.target.catalog, databaseSource.target.schema, databaseSource.target.table].filter(Boolean).join('.')}): When the user asks for SQL, explain or generate standard DML statements using this table and its real columns: SELECT ... FROM table WHERE ... ORDER BY ...; INSERT INTO table (columns) VALUES (values); UPDATE table SET column = value WHERE primary_key = value; DELETE FROM table WHERE primary_key = value; and dialect-appropriate UPSERT/MERGE when requested. Include a WHERE clause for targeted UPDATE and DELETE statements. SQL examples are not executed by this agent. For actual edits in DEM, use the supported DATA_ACTION protocol so the app can apply and write the changes safely; never claim raw SQL was run.`
+                  ? `Connected database table: ${[databaseSource.target.catalog, databaseSource.target.schema, databaseSource.target.table].filter(Boolean).join('.')}. Dialect: ${databaseSource.dialect || 'database default'}. Columns: ${(databaseSource.databaseColumns || columns).join(', ')}. Primary keys: ${(databaseSource.primaryKeys || []).join(', ') || '(none)'}. Rows loaded in DEM: ${fullData.length}. In this chat, use DATA_ACTION blocks only for in-grid DEM edits; do not claim raw SQL was executed directly here—database SQL is generated and run through Advanced Mode when the user presses Manual Play.`
                   : ''}
                 theme={theme}
                 isRTheme={isRTheme}
@@ -6991,36 +7180,36 @@ export default function DataExplorer({
 
               <div className="rows-quality-scans-grid">
                 <div className="toolbar-menu-section toolbar-quality-panel rows-quality-scan-section">
-                <span className="toolbar-menu-label">Missing Values</span>
-                {rowQualitySummary.topMissingCells.length > 0 ? (
-                  <div className="toolbar-quality-list toolbar-quality-list-horizontal-flow">
-                    {rowQualitySummary.topMissingCells.map(({ rowIndex, columnName }, idx) => (
-                      <div key={`quality-missing-cell-${rowIndex}-${columnName}-${idx}`} className="toolbar-quality-item">
-                        <div className="toolbar-quality-copy">
-                          <strong>Row {rowIndex + 1} x {columnName}</strong>
-                          <span>Missing value</span>
+                  <span className="toolbar-menu-label">Missing Values</span>
+                  {rowQualitySummary.topMissingCells.length > 0 ? (
+                    <div className="toolbar-quality-list toolbar-quality-list-horizontal-flow">
+                      {rowQualitySummary.topMissingCells.map(({ rowIndex, columnName }, idx) => (
+                        <div key={`quality-missing-cell-${rowIndex}-${columnName}-${idx}`} className="toolbar-quality-item">
+                          <div className="toolbar-quality-copy">
+                            <strong>Row {rowIndex + 1} x {columnName}</strong>
+                            <span>Missing value</span>
+                          </div>
+                          <div className="toolbar-quality-actions">
+                            <button
+                              type="button"
+                              className="toolbar-quality-jump"
+                              onClick={() => jumpToMissingCell(rowIndex, columnName)}
+                            >
+                              Go to cell
+                            </button>
+                          </div>
                         </div>
-                        <div className="toolbar-quality-actions">
-                          <button
-                            type="button"
-                            className="toolbar-quality-jump"
-                            onClick={() => jumpToMissingCell(rowIndex, columnName)}
-                          >
-                            Go to cell
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="toolbar-quality-empty">
-                    {rowQualitySummary.scanning
-                      ? 'Scanning for missing values…'
-                      : rowQualitySummary.totalRows === 0
-                        ? 'No selected rows to evaluate.'
-                        : 'No missing values found in the selected rows.'}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="toolbar-quality-empty">
+                      {rowQualitySummary.scanning
+                        ? 'Scanning for missing values…'
+                        : rowQualitySummary.totalRows === 0
+                          ? 'No selected rows to evaluate.'
+                          : 'No missing values found in the selected rows.'}
+                    </div>
+                  )}
                 </div>
 
                 <div className="toolbar-menu-section toolbar-quality-panel rows-quality-scan-section">
@@ -7154,6 +7343,14 @@ export default function DataExplorer({
                       className={`control-btn ${visibleSelectedCount === 0 ? 'is-active' : ''}`}
                     >
                       None
+                    </button>
+                    <button
+                      type="button"
+                      onClick={invertVisibleRowsSelection}
+                      className="control-btn"
+                      title="Reverse selection for rows visible under the current search"
+                    >
+                      Invert
                     </button>
                   </div>
                   <div className="segmented-group selection-stepper">
@@ -7743,21 +7940,35 @@ export default function DataExplorer({
               {viewerNotice.text}
             </div>
           ) : viewerNotice && (
-            <div className={`viewer-notice viewer-notice-compact mx-3 mt-2 flex items-center gap-2 px-3 py-2 text-[12px] font-semibold border ${viewerNotice.type === 'success'
-              ? (isRTheme
-                ? 'bg-emerald-900/16 text-emerald-300 border-emerald-800/25'
-                : 'bg-emerald-50/85 text-emerald-700 border-emerald-100 dark:bg-emerald-900/18 dark:text-emerald-300 dark:border-emerald-900/35')
-              : viewerNotice.type === 'warning'
+            <div
+              role={viewerNotice.type === 'error' ? 'alert' : 'status'}
+              aria-live={viewerNotice.type === 'error' ? 'assertive' : 'polite'}
+              className={`viewer-notice viewer-notice-compact mx-3 mt-2 flex items-start gap-2 px-3 py-2 text-[12px] font-semibold border ${viewerNotice.type === 'success'
                 ? (isRTheme
-                  ? 'bg-amber-900/16 text-amber-200 border-amber-800/25'
-                  : 'bg-amber-50/90 text-amber-800 border-amber-200 dark:bg-amber-900/18 dark:text-amber-200 dark:border-amber-900/35')
-                : (isRTheme
-                  ? 'bg-rose-900/16 text-rose-300 border-rose-800/25'
-                  : 'bg-red-50/85 text-red-700 border-red-100 dark:bg-rose-900/18 dark:text-rose-300 dark:border-rose-900/35')
-              }`}>
-              <span className={`inline-block w-1.5 h-1.5 rounded-full ${viewerNotice.type === 'success' ? 'bg-emerald-400' : viewerNotice.type === 'warning' ? 'bg-amber-400' : 'bg-rose-400'
+                  ? 'bg-emerald-900/16 text-emerald-300 border-emerald-800/25'
+                  : 'bg-emerald-50/85 text-emerald-700 border-emerald-100 dark:bg-emerald-900/18 dark:text-emerald-300 dark:border-emerald-900/35')
+                : viewerNotice.type === 'warning'
+                  ? (isRTheme
+                    ? 'bg-amber-900/16 text-amber-200 border-amber-800/25'
+                    : 'bg-amber-50/90 text-amber-800 border-amber-200 dark:bg-amber-900/18 dark:text-amber-200 dark:border-amber-900/35')
+                  : (isRTheme
+                    ? 'bg-rose-900/16 text-rose-300 border-rose-800/25'
+                    : 'bg-red-50/85 text-red-700 border-red-100 dark:bg-rose-900/18 dark:text-rose-300 dark:border-rose-900/35')
+                }`}>
+              <span className={`mt-1.5 inline-block w-1.5 h-1.5 shrink-0 rounded-full ${viewerNotice.type === 'success' ? 'bg-emerald-400' : viewerNotice.type === 'warning' ? 'bg-amber-400' : 'bg-rose-400'
                 }`} />
-              {viewerNotice.text}
+              <span className="min-w-0 flex-1 break-words">{viewerNotice.text}</span>
+              {typeof onDismissViewerNotice === 'function' && (
+                <button
+                  type="button"
+                  onClick={onDismissViewerNotice}
+                  className="ml-auto shrink-0 rounded p-0.5 opacity-70 transition-opacity hover:opacity-100"
+                  aria-label="Dismiss notice"
+                  title="Dismiss"
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
           )}
         </>
@@ -8596,76 +8807,76 @@ export default function DataExplorer({
           className={`flex h-10 min-h-10 shrink-0 items-center overflow-x-auto border-t px-3 ${isStudioWindow ? '' : 'mb-9'} ${isRTheme || isAyuTheme ? 'border-[#2f3437] bg-[#101112]' : 'border-slate-200 bg-slate-100 dark:border-[#2f3437] dark:bg-[#101112]'}`}
         >
           <div className="flex w-max shrink-0 items-center gap-1">
-          {normalizedSheetNames.map((sheet) => (
-            <div
-              key={sheet}
-              role="presentation"
-              className={`group relative flex h-8 max-w-64 shrink-0 items-center gap-1 rounded-md border border-t-2 px-2.5 ${sheet === activeSheetValue
-                ? (isRTheme || isAyuTheme ? 'border-[#303638] border-t-[#13c8d0] bg-[#1b1d1e] text-[#e8f0f0]' : 'border-slate-300 border-t-[#0ea5a8] bg-white text-slate-800 dark:border-[#34393b] dark:border-t-[#13c8d0] dark:bg-[#1b1d1e] dark:text-[#e8f0f0]')
-                : (isRTheme || isAyuTheme ? 'border-transparent text-[#a6adae] hover:bg-[#1a1c1d]' : 'border-transparent text-slate-500 hover:bg-white/70 dark:text-[#9ca3a4] dark:hover:bg-[#1a1c1d]')
-                }`}
-            >
-              {editingSheetName === sheet ? (
-                <>
-                  <input
-                    type="text"
-                    value={sheetRenameValue}
-                    autoFocus
-                    onChange={(event) => setSheetRenameValue(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') commitSheetRename();
-                      if (event.key === 'Escape') cancelSheetRename();
-                    }}
-                    aria-label={`Rename ${sheet}`}
-                    className="data-explorer-sheet-rename-input w-28 rounded-md border border-[#383d3f] bg-[#111314] px-1.5 py-1 text-xs font-medium text-[#f1f5f5] outline-none shadow-none selection:bg-cyan-700/60 selection:text-white focus:border-[#13c8d0] focus:ring-1 focus:ring-cyan-500/40"
-                  />
-                  <button type="button" onClick={commitSheetRename} className="text-emerald-400" title="Save sheet name" aria-label="Save sheet name">✓</button>
-                  <button type="button" onClick={cancelSheetRename} title="Cancel rename" aria-label="Cancel rename">×</button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={sheet === activeSheetValue}
-                    disabled={isApplyingDplyrTidyr}
-                    onClick={() => handleSheetChange?.(sheet)}
-                    onDoubleClick={() => beginSheetRename(sheet)}
-                    className="max-w-44 truncate text-left text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-500"
-                    title={`${sheet} (double-click to rename)`}
-                  >
-                    {sheet}
-                  </button>
-                  <button
-                    type="button"
-                    className="inline-flex h-5 w-5 items-center justify-center rounded hover:bg-slate-500/20"
-                    disabled={isApplyingDplyrTidyr}
-                    onClick={() => beginSheetRename(sheet)}
-                    title={`Rename ${sheet}`}
-                    aria-label={`Rename ${sheet}`}
-                  ><PencilLine size={11} /></button>
-                  <button
-                    type="button"
-                    className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
-                    disabled={isApplyingDplyrTidyr || normalizedSheetNames.length <= 1}
-                    onClick={() => handleDeleteSheet?.(sheet)}
-                    title={normalizedSheetNames.length <= 1 ? 'Keep at least one sheet' : `Delete ${sheet}`}
-                    aria-label={normalizedSheetNames.length <= 1 ? 'Keep at least one sheet' : `Delete ${sheet}`}
-                  ><X size={11} /></button>
-                </>
-              )}
-            </div>
-          ))}
-          {canCreateSheet && (
-            <button
-              type="button"
-              className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border ${isRTheme ? 'border-cyan-900/50 text-cyan-200 hover:bg-cyan-950/50' : 'border-slate-300 text-slate-500 hover:bg-white dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'}`}
-              disabled={isApplyingDplyrTidyr}
-              title="Insert a new sheet"
-              aria-label="Insert a new sheet"
-              onClick={handleAddSheet}
-            >+</button>
-          )}
+            {normalizedSheetNames.map((sheet) => (
+              <div
+                key={sheet}
+                role="presentation"
+                className={`group relative flex h-8 max-w-64 shrink-0 items-center gap-1 rounded-md border border-t-2 px-2.5 ${sheet === activeSheetValue
+                  ? (isRTheme || isAyuTheme ? 'border-[#303638] border-t-[#13c8d0] bg-[#1b1d1e] text-[#e8f0f0]' : 'border-slate-300 border-t-[#0ea5a8] bg-white text-slate-800 dark:border-[#34393b] dark:border-t-[#13c8d0] dark:bg-[#1b1d1e] dark:text-[#e8f0f0]')
+                  : (isRTheme || isAyuTheme ? 'border-transparent text-[#a6adae] hover:bg-[#1a1c1d]' : 'border-transparent text-slate-500 hover:bg-white/70 dark:text-[#9ca3a4] dark:hover:bg-[#1a1c1d]')
+                  }`}
+              >
+                {editingSheetName === sheet ? (
+                  <>
+                    <input
+                      type="text"
+                      value={sheetRenameValue}
+                      autoFocus
+                      onChange={(event) => setSheetRenameValue(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') commitSheetRename();
+                        if (event.key === 'Escape') cancelSheetRename();
+                      }}
+                      aria-label={`Rename ${sheet}`}
+                      className="data-explorer-sheet-rename-input w-28 rounded-md border border-[#383d3f] bg-[#111314] px-1.5 py-1 text-xs font-medium text-[#f1f5f5] outline-none shadow-none selection:bg-cyan-700/60 selection:text-white focus:border-[#13c8d0] focus:ring-1 focus:ring-cyan-500/40"
+                    />
+                    <button type="button" onClick={commitSheetRename} className="text-emerald-400" title="Save sheet name" aria-label="Save sheet name">✓</button>
+                    <button type="button" onClick={cancelSheetRename} title="Cancel rename" aria-label="Cancel rename">×</button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={sheet === activeSheetValue}
+                      disabled={isApplyingDplyrTidyr}
+                      onClick={() => handleSheetChange?.(sheet)}
+                      onDoubleClick={() => beginSheetRename(sheet)}
+                      className="max-w-44 truncate text-left text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-500"
+                      title={`${sheet} (double-click to rename)`}
+                    >
+                      {sheet}
+                    </button>
+                    <button
+                      type="button"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded hover:bg-slate-500/20"
+                      disabled={isApplyingDplyrTidyr}
+                      onClick={() => beginSheetRename(sheet)}
+                      title={`Rename ${sheet}`}
+                      aria-label={`Rename ${sheet}`}
+                    ><PencilLine size={11} /></button>
+                    <button
+                      type="button"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                      disabled={isApplyingDplyrTidyr || normalizedSheetNames.length <= 1}
+                      onClick={() => handleDeleteSheet?.(sheet)}
+                      title={normalizedSheetNames.length <= 1 ? 'Keep at least one sheet' : `Delete ${sheet}`}
+                      aria-label={normalizedSheetNames.length <= 1 ? 'Keep at least one sheet' : `Delete ${sheet}`}
+                    ><X size={11} /></button>
+                  </>
+                )}
+              </div>
+            ))}
+            {canCreateSheet && (
+              <button
+                type="button"
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border ${isRTheme ? 'border-cyan-900/50 text-cyan-200 hover:bg-cyan-950/50' : 'border-slate-300 text-slate-500 hover:bg-white dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+                disabled={isApplyingDplyrTidyr}
+                title="Insert a new sheet"
+                aria-label="Insert a new sheet"
+                onClick={handleAddSheet}
+              >+</button>
+            )}
           </div>
         </div>
       )}
@@ -10073,37 +10284,108 @@ export default function DataExplorer({
           font-size: 0.68rem;
           line-height: 1.35;
         }
+        .floating-tool-window-rows .floating-tool-window-header {
+          padding: 0.62rem 0.78rem 0.58rem;
+        }
+        .floating-tool-window-rows .floating-tool-window-icon {
+          width: 24px;
+          height: 24px;
+        }
+        .floating-tool-window-rows .floating-tool-window-copy strong {
+          font-size: 0.82rem;
+        }
+        .floating-tool-window-rows .floating-tool-window-copy span {
+          font-size: 0.68rem;
+        }
         .floating-tool-window-rows .floating-tool-window-body {
           display: grid;
-          grid-template-columns: minmax(280px, 0.9fr) minmax(420px, 1.1fr);
+          grid-template-columns: minmax(240px, 0.56fr) minmax(380px, 1.44fr);
           grid-template-rows: auto minmax(0, 1fr);
           grid-template-areas:
             "dataset missing"
             "quality missing";
-          gap: 0.72rem;
+          gap: 0.55rem;
+          padding: 0.62rem;
           align-items: stretch;
         }
         .floating-tool-window-rows .toolbar-menu-section + .toolbar-menu-section {
           margin-top: 0;
-          padding-top: 0;
+          padding-top: 0.54rem;
           border-top: none;
         }
         .floating-tool-window-rows .toolbar-menu-section {
           height: auto;
+          gap: 0.36rem;
+          padding: 0.54rem 0.64rem;
+          border-radius: 0.62rem;
+        }
+        .floating-tool-window-rows .toolbar-menu-label {
+          font-size: 0.58rem;
         }
         .floating-tool-window-rows .rows-dataset-section {
           grid-area: dataset;
           align-self: start;
         }
+        .floating-tool-window-rows .toolbar-dataset-mini-table {
+          font-size: 0.74rem;
+        }
+        .floating-tool-window-rows .toolbar-dataset-mini-table th,
+        .floating-tool-window-rows .toolbar-dataset-mini-table td {
+          padding: 0.26rem 0.45rem;
+        }
+        .floating-tool-window-rows .toolbar-dataset-mini-table thead th {
+          font-size: 0.62rem;
+        }
+        .floating-tool-window-rows .toolbar-dataset-mini-table tbody th {
+          font-size: 0.7rem;
+        }
+        .floating-tool-window-rows .toolbar-dataset-mini-table tbody td {
+          font-size: 0.78rem;
+        }
         .floating-tool-window-rows .rows-quality-section {
           grid-area: quality;
           align-self: start;
         }
+        .floating-tool-window-rows .rows-quality-section .toolbar-menu-copy {
+          margin: 0;
+          font-size: 0.7rem;
+          line-height: 1.3;
+        }
+        .floating-tool-window-rows .toolbar-quality-meter {
+          height: 0.44rem;
+        }
+        .floating-tool-window-rows .toolbar-quality-legend {
+          flex-wrap: wrap;
+          margin-top: 0.25rem;
+          gap: 0.25rem 0.45rem;
+          font-size: 0.72rem;
+        }
+        .floating-tool-window-rows .toolbar-stats-grid-compact {
+          margin-top: 0.35rem;
+          gap: 0.36rem;
+        }
+        .floating-tool-window-rows .toolbar-stats-grid-compact .toolbar-stat-card {
+          gap: 0.14rem;
+          padding: 0.44rem 0.56rem;
+          border-radius: 0.58rem;
+        }
+        .floating-tool-window-rows .toolbar-stats-grid-compact .toolbar-stat-label {
+          font-size: 0.58rem;
+          letter-spacing: 0.06em;
+        }
+        .floating-tool-window-rows .toolbar-stats-grid-compact .toolbar-stat-card strong {
+          font-size: 0.92rem;
+          line-height: 1.1;
+        }
+        .floating-tool-window-rows .toolbar-stats-grid-compact .toolbar-stat-meta {
+          font-size: 0.67rem;
+          white-space: normal;
+        }
         .floating-tool-window-rows .rows-quality-scans-grid {
           grid-area: missing;
           display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 0.72rem;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 0.55rem;
           min-width: 0;
           min-height: 0;
         }
@@ -10754,20 +11036,17 @@ export default function DataExplorer({
           gap: 0.55rem;
         }
         .floating-tool-window-rows .toolbar-quality-list-horizontal-flow {
-          display: block;
-          column-width: 280px;
-          column-gap: 0.62rem;
+          display: flex;
+          flex-direction: column;
           height: min(48vh, 360px);
-          overflow-x: auto;
-          overflow-y: hidden;
+          overflow-x: hidden;
+          overflow-y: auto;
           padding-right: 0.12rem;
         }
         .floating-tool-window-rows .toolbar-quality-list-horizontal-flow .toolbar-quality-item {
-          display: inline-flex;
+          display: flex;
           width: 100%;
           margin: 0 0 0.55rem;
-          break-inside: avoid;
-          page-break-inside: avoid;
         }
         .toolbar-quality-item {
           display: flex;
@@ -13699,6 +13978,9 @@ export default function DataExplorer({
             display: flex;
             flex-direction: column;
           }
+          .floating-tool-window-rows .rows-quality-scans-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
           .floating-tool-window-rows .toolbar-quality-list-horizontal-flow {
             display: flex;
             flex-direction: column;
@@ -13757,6 +14039,9 @@ export default function DataExplorer({
           .toolbar-quality-grid,
           .toolbar-stats-grid {
             grid-template-columns: minmax(0, 1fr);
+          }
+          .floating-tool-window-rows .toolbar-stats-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
           }
           .toolbar-quality-legend {
             flex-direction: column;
