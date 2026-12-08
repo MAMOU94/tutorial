@@ -3383,6 +3383,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
 
   const [editorPanelOpen, setEditorPanelOpen] = useState(true);
   const [legendDrawerOpen, setLegendDrawerOpen] = useState(false);
+  const [selectedLegendItemId, setSelectedLegendItemId] = useState('');
   const [activeEditorSection, setActiveEditorSection] = useState(panelOnly ? 'labels' : '');
   const [panelWidth, setPanelWidth] = useState(520);
   const editorDrawerWidth = panelOnly ? 520 : panelWidth;
@@ -3449,6 +3450,11 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     setLegendDrawerOpen(false);
     setActiveEditorSection(key);
     setOpenSections((prev) => ({ ...prev, [key]: true }));
+  };
+  const openLegendItemEditor = (itemId) => {
+    setSelectedLegendItemId(String(itemId || ''));
+    setActiveEditorSection('');
+    setLegendDrawerOpen(true);
   };
 
   // Auto-apply draft changes after 600ms of inactivity (saves without needing to click Apply)
@@ -4203,12 +4209,19 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                             const dash = { solid: 'solid', dashed: 'dashed', dotted: 'dotted', dotdash: 'dashed', longdash: 'dashed', twodash: 'dashed' }[item.lineType] || 'solid';
                             const isLine = item.markType === 'line';
                             return (
-                              <div key={item.id || `legend_preview_${index}`} className="flex items-start gap-2 text-[10px]" style={{ color: editorDraft.legend.textColor || '#334155' }}>
+                              <button
+                                key={item.id || `legend_preview_${index}`}
+                                type="button"
+                                onClick={(event) => { event.stopPropagation(); openLegendItemEditor(item.id); }}
+                                title={`Edit ${item.label || item.key} legend settings`}
+                                className="flex w-full items-start gap-2 rounded-sm text-left text-[10px] hover:bg-slate-500/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-slate-500"
+                                style={{ color: editorDraft.legend.textColor || '#334155' }}
+                              >
                                 <span className="relative flex h-3 w-6 shrink-0 items-center justify-center">
                                   {isLine ? <span className="w-full" style={{ borderTop: `${Math.max(1, Number(item.lineWidth || 0.8) * 1.5)}px ${dash} ${item.color || '#2563eb'}` }} /> : <span className="h-2.5 w-2.5" style={{ background: item.markType === 'fill' ? `${item.color || '#2563eb'}66` : item.color || '#2563eb', border: item.markType === 'box' ? `1px solid ${item.color || '#2563eb'}` : 'none', borderRadius: item.symbol === 'circle' ? '50%' : item.symbol === 'diamond' ? '1px' : '2px', transform: item.symbol === 'diamond' ? 'rotate(45deg)' : 'none' }} />}
                                 </span>
                                 <span className="min-w-0 break-words [overflow-wrap:anywhere]">{item.label || item.key}</span>
-                              </div>
+                              </button>
                             );
                           })}
                         </div>
@@ -4768,23 +4781,31 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   </div>
 
                   <div className="space-y-1.5">
-                    {(editorDraft?.legend?.items || []).filter((item) => item.enabled !== false && (detectedLegendItems.length === 0 || detectedLegendItems.some((detectedItem) => String(detectedItem?.key || '') === String(item.analysisKey || item.key)))).map((item, idx) => (
-                      <div key={item.id || `legend_item_${idx}`} className="rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-2 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            {item.label || item.key || `Item ${idx + 1}`}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => removeLegendItem(item.id)}
-                              className="p-1 text-red-400 hover:text-red-300 transition-colors"
-                              title="Remove legend item"
-                            >
-                              <X size={12} />
-                            </button>
-                          </div>
+                    {(editorDraft?.legend?.items || []).filter((item) => item.enabled !== false && (detectedLegendItems.length === 0 || detectedLegendItems.some((detectedItem) => String(detectedItem?.key || '') === String(item.analysisKey || item.key)))).map((item, idx) => {
+                      const isSelected = selectedLegendItemId === item.id;
+                      return (
+                      <div key={item.id || `legend_item_${idx}`} className="rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedLegendItemId(isSelected ? '' : item.id)}
+                            aria-expanded={isSelected}
+                            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11px] text-slate-200 hover:bg-white/[0.05]"
+                          >
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: item.color || '#94a3b8' }} />
+                            <span className="min-w-0 flex-1 truncate">{item.label || item.key || `Item ${idx + 1}`}</span>
+                            <span className="shrink-0 text-[9px] text-slate-500">{item.markType || 'point'}</span>
+                            <ChevronDown size={12} className={`shrink-0 text-slate-500 transition-transform ${isSelected ? 'rotate-180' : ''}`} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { if (selectedLegendItemId === item.id) setSelectedLegendItemId(''); removeLegendItem(item.id); }}
+                            className="rounded p-1 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-200"
+                            title="Remove legend item"
+                            aria-label={`Remove ${item.label || item.key || 'legend item'}`}
+                          ><X size={12} /></button>
                         </div>
+                        {isSelected && <div className="mt-1.5 space-y-1.5 border-t border-white/[0.06] pt-1.5">
                         <div className="grid grid-cols-2 gap-1.5">
                           <div title="Analysis key" className="truncate rounded-md border border-white/[0.1] bg-[#141414] px-2 py-1 text-[10px] font-mono text-slate-500">{item.analysisKey || item.key}</div>
                           <input
@@ -4812,7 +4833,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                               <option value="fill">Fill</option>
                             </select>
                           </label>
-                          <div className="text-[9px] text-slate-400">
+                          {item.markType === 'point' && <div className="text-[9px] text-slate-400">
                             <div className="mb-0.5">Point Symbol</div>
                             <div role="group" aria-label={`Point symbol for ${item.label || item.key}`} className="flex items-center gap-1">
                               {[
@@ -4837,8 +4858,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                                 </button>
                               ))}
                             </div>
-                          </div>
-                          <label className="text-[9px] text-slate-400">
+                          </div>}
+                          {item.markType === 'line' && <label className="text-[9px] text-slate-400">
                             Line Style
                             <select
                               value={item.lineType || 'solid'}
@@ -4852,8 +4873,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                               <option value="longdash">Long dash</option>
                               <option value="twodash">Two dash</option>
                             </select>
-                          </label>
-                          <label className="text-[9px] text-slate-400">
+                          </label>}
+                          {(item.markType === 'line' || item.markType === 'point') && <label className="text-[9px] text-slate-400">
                             Line Width: {Number(item.lineWidth || 0.8).toFixed(2)}
                             <input
                               type="range"
@@ -4865,10 +4886,12 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                               className="mt-1 w-full accent-slate-500"
                               aria-label={`Line width for legend item ${item.label || idx + 1}`}
                             />
-                          </label>
+                          </label>}
                         </div>
+                        </div>}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {editorDraft?.legend?.renderer === 'r' && <div className="text-[10px] text-slate-500">R draws the selected symbol or line style for each analyzed legend entry.</div>}
