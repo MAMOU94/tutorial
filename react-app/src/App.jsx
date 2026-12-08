@@ -4294,7 +4294,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
             onClick={e => e.stopPropagation()}
           >
             {/* Editor header */}
-            <div className="plot-editor-panel-header flex items-center justify-between px-3 py-1.5 h-11 shrink-0" style={{ position: 'absolute', top: 0, right: 0, width: panelOnly ? 'min(380px, 100vw)' : Math.max(panelWidth, 380), maxWidth: 'calc(100vw - 24px)', zIndex: 110 }}>
+            <div className="plot-editor-panel-header flex items-center justify-between px-3 py-1.5 h-11 shrink-0" style={{ position: 'absolute', top: 0, right: 0, width: Math.max(panelWidth, 380), maxWidth: 'calc(100vw - 24px)', zIndex: 110 }}>
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
                 Plot Customizer
               </span>
