@@ -3823,12 +3823,11 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     if (typeof onTapImage !== 'function') return;
     if (isApplyingPreview || isApplyingTap) return;
     setIsApplyingTap(true);
+    setPreviewStatus('');
     try {
       const outcome = await onTapImage();
-      if (outcome && typeof outcome === 'object' && typeof outcome.message === 'string' && outcome.message.trim()) {
-        setPreviewStatus(outcome.message.trim());
-      } else {
-        setPreviewStatus('Palette updated.');
+      if (outcome && typeof outcome === 'object' && outcome.ok === false) {
+        setPreviewStatus(String(outcome.message || 'Failed to update plot colors.'));
       }
     } catch (err) {
       setPreviewStatus(err?.message ? String(err.message) : 'Failed to update plot colors.');
@@ -9182,7 +9181,6 @@ function App() {
   const cycleFullscreenPlotPalette = async () => {
     const nextPalette = getNextPaletteOption(colorSchemeRef.current || colorScheme);
     const nextPaletteValue = String(nextPalette?.value || '').trim().toLowerCase() || 'set3';
-    const nextPaletteLabel = String(nextPalette?.label || nextPaletteValue);
 
     colorSchemeRef.current = nextPaletteValue;
     setColorScheme(nextPaletteValue);
@@ -9196,10 +9194,7 @@ function App() {
     if (outcome && typeof outcome === 'object' && outcome.ok === false) {
       return outcome;
     }
-    return {
-      ok: true,
-      message: `Palette: ${nextPaletteLabel} (tap again to continue).`
-    };
+    return { ok: true };
   };
 
   const renderColorEditorRow = (
