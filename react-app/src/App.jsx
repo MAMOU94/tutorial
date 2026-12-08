@@ -3384,6 +3384,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   const [editorPanelOpen, setEditorPanelOpen] = useState(true);
   const [legendDrawerOpen, setLegendDrawerOpen] = useState(false);
   const [selectedLegendItemId, setSelectedLegendItemId] = useState('');
+  const [detectedLegendPickerOpen, setDetectedLegendPickerOpen] = useState(false);
+  const [detectedLegendGroupId, setDetectedLegendGroupId] = useState('');
   const [activeEditorSection, setActiveEditorSection] = useState(panelOnly ? 'labels' : '');
   const [panelWidth, setPanelWidth] = useState(520);
   const editorDrawerWidth = panelOnly ? 520 : panelWidth;
@@ -3391,6 +3393,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     setActiveEditorSection(panelOnly ? 'labels' : '');
     setLegendDrawerOpen(false);
     setSelectedLegendItemId('');
+    setDetectedLegendPickerOpen(false);
+    setDetectedLegendGroupId('');
     if (panelOnly) setOpenSections((previous) => ({ ...previous, labels: true }));
   }, [editor?.plotKey, panelOnly]);
   const isResizingRef = useRef(false);
@@ -3455,6 +3459,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   const openLegendItemEditor = (itemId) => {
     setSelectedLegendItemId(String(itemId || ''));
     setActiveEditorSection('');
+    setDetectedLegendPickerOpen(false);
     setLegendDrawerOpen(true);
   };
   const activeLegendItem = (editorDraft?.legend?.items || []).find((item) => item.id === selectedLegendItemId) || null;
@@ -3638,46 +3643,23 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     return selected ? current.find((item) => item.analysisKey === key && (item.groupId || '') === groupId)?.id || '' : '';
   };
 
-  const renderDetectedLegendSelector = (groupId = '') => (
-    <div className="space-y-1.5 rounded-lg border border-white/[0.06] bg-[#171615] p-2">
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">Detected legend labels</div>
-        <div className="text-[9px] text-slate-500">Select entries for this group</div>
-      </div>
-      {detectedLegendItems.length > 0 ? detectedLegendItems.map((detectedItem, index) => {
-        const selectedItem = (editorDraft?.legend?.items || []).find((item) => (
-          String(item.analysisKey || item.key) === String(detectedItem.key)
-          && (item.groupId || '') === groupId
-        ));
-        return (
-          <div key={detectedItem.key || `detected_legend_${index}`} className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1 transition-colors hover:border-white/[0.14]">
-            <input
-              type="checkbox"
-              checked={selectedItem?.enabled === true && (selectedItem?.groupId || '') === groupId}
-              onChange={(event) => setDetectedLegendItemSelected(detectedItem, event.target.checked, groupId)}
-              aria-label={`Add ${detectedItem.label || detectedItem.key} to this legend group`}
-              className="ml-1 h-3.5 w-3.5 shrink-0 rounded border-white/20 bg-[#141414] text-white focus:ring-zinc-500/40"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                const itemId = selectedItem?.enabled
-                  ? selectedItem.id
-                  : setDetectedLegendItemSelected(detectedItem, true, groupId);
-                if (itemId) setSelectedLegendItemId(itemId);
-              }}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-white/[0.05]"
-              title={`Edit ${detectedItem.label || detectedItem.key} legend settings`}
-            >
-              <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-200">{detectedItem.label || detectedItem.key}</span>
-              <span className="max-w-[38%] truncate text-[9px] text-slate-500" title={detectedItem.key}>{selectedItem?.markType || detectedItem.kind || detectedItem.markType || detectedItem.key}</span>
-              <ChevronRight size={12} className="shrink-0 text-slate-500" />
-            </button>
-          </div>
-        );
-      }) : <div className="rounded-lg border border-dashed border-white/[0.08] px-2 py-3 text-center text-[10px] text-slate-500">No legend elements were detected for this plot.</div>}
-    </div>
-  );
+  const renderDetectedLegendSelector = (groupId = '') => {
+    const selectedCount = (editorDraft?.legend?.items || []).filter((item) => (
+      item.enabled !== false && (item.groupId || '') === groupId
+    )).length;
+    return (
+      <button
+        type="button"
+        onClick={() => { setDetectedLegendGroupId(groupId); setDetectedLegendPickerOpen(true); }}
+        className="flex w-full items-center gap-2 rounded-lg border border-white/[0.06] bg-[#171615] px-2.5 py-2 text-left hover:border-white/[0.14] hover:bg-white/[0.03]"
+      >
+        <Palette size={12} className="shrink-0 text-slate-400" />
+        <span className="min-w-0 flex-1 text-[10px] font-bold uppercase tracking-wider text-slate-300">Detected Legend Labels</span>
+        <span className="text-[9px] text-slate-500">{selectedCount} selected</span>
+        <ChevronRight size={12} className="shrink-0 text-slate-500" />
+      </button>
+    );
+  };
 
   const patchLegendItem = (itemId, patch = {}) => {
     const current = Array.isArray(editorDraft?.legend?.items) ? editorDraft.legend.items : [];
@@ -4354,8 +4336,10 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 const handleSelect = () => {
                   if (item.key === 'legend') {
                     setActiveEditorSection('');
+                    setDetectedLegendPickerOpen(false);
                     setLegendDrawerOpen((open) => !open);
                   } else {
+                    setDetectedLegendPickerOpen(false);
                     setLegendDrawerOpen(false);
                     toggleEditorSection(item.key);
                   }
@@ -4662,6 +4646,71 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 </div>
               </AccordionSection>
 
+            </div>
+          </div>
+        )}
+        {editorPanelOpen && (
+          <div
+            className={`plot-editor-legend-drawer absolute bottom-0 z-[100] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${detectedLegendPickerOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : '-translate-x-4 opacity-0 pointer-events-none'}`}
+            style={{
+              top: '44px',
+              right: `calc(80px + min(${editorDrawerWidth}px, calc(100% - 80px)))`,
+              width: `min(240px, calc(100% - 80px - min(${editorDrawerWidth}px, calc(100% - 80px))))`
+            }}
+            aria-hidden={!detectedLegendPickerOpen}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/[0.08] px-1 pb-2">
+              <div className="min-w-0">
+                <div className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-200">Detected Legend Labels</div>
+                <div className="text-[9px] text-slate-500">Select an entry to edit it</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetectedLegendPickerOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+                title="Close detected labels"
+                aria-label="Close detected labels"
+              ><X size={13} /></button>
+            </div>
+            <div className="plot-editor-legend-scroll min-h-0 flex-1 space-y-1 overflow-y-auto custom-scrollbar">
+              {detectedLegendItems.length > 0 ? detectedLegendItems.map((detectedItem, index) => {
+                const selectedItem = (editorDraft?.legend?.items || []).find((item) => (
+                  String(item.analysisKey || item.key) === String(detectedItem.key)
+                  && (item.groupId || '') === detectedLegendGroupId
+                ));
+                return (
+                  <div key={detectedItem.key || `detected_legend_picker_${index}`} className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1">
+                    <input
+                      type="checkbox"
+                      checked={selectedItem?.enabled === true}
+                      onChange={(event) => {
+                        setDetectedLegendItemSelected(detectedItem, event.target.checked, detectedLegendGroupId);
+                        if (!event.target.checked && selectedLegendItemId === selectedItem?.id) setSelectedLegendItemId('');
+                      }}
+                      aria-label={`Add ${detectedItem.label || detectedItem.key} to this legend group`}
+                      className="ml-1 h-3.5 w-3.5 shrink-0 rounded border-white/20 bg-[#141414] text-white focus:ring-zinc-500/40"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const itemId = selectedItem?.enabled
+                          ? selectedItem.id
+                          : setDetectedLegendItemSelected(detectedItem, true, detectedLegendGroupId);
+                        if (!itemId) return;
+                        setSelectedLegendItemId(itemId);
+                        setDetectedLegendPickerOpen(false);
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-white/[0.05]"
+                      title={`Edit ${detectedItem.label || detectedItem.key} legend settings`}
+                    >
+                      <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-200">{detectedItem.label || detectedItem.key}</span>
+                      <span className="max-w-[35%] truncate text-[9px] text-slate-500">{selectedItem?.markType || detectedItem.kind || detectedItem.markType || detectedItem.key}</span>
+                      <ChevronRight size={12} className="shrink-0 text-slate-500" />
+                    </button>
+                  </div>
+                );
+              }) : <div className="rounded-lg border border-dashed border-white/[0.08] px-2 py-3 text-center text-[10px] text-slate-500">No legend elements were detected for this plot.</div>}
             </div>
           </div>
         )}
