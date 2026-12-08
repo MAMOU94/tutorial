@@ -3635,6 +3635,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       }
     }
     updateLegendItems(current);
+    return selected ? current.find((item) => item.analysisKey === key && (item.groupId || '') === groupId)?.id || '' : '';
   };
 
   const renderDetectedLegendSelector = (groupId = '') => (
@@ -3649,16 +3650,30 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
           && (item.groupId || '') === groupId
         ));
         return (
-          <label key={detectedItem.key || `detected_legend_${index}`} className="flex cursor-pointer items-center gap-2 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-2 transition-colors hover:border-white/[0.14]">
+          <div key={detectedItem.key || `detected_legend_${index}`} className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1 transition-colors hover:border-white/[0.14]">
             <input
               type="checkbox"
               checked={selectedItem?.enabled === true && (selectedItem?.groupId || '') === groupId}
               onChange={(event) => setDetectedLegendItemSelected(detectedItem, event.target.checked, groupId)}
-              className="h-3.5 w-3.5 shrink-0 rounded border-white/20 bg-[#141414] text-white focus:ring-zinc-500/40"
+              aria-label={`Add ${detectedItem.label || detectedItem.key} to this legend group`}
+              className="ml-1 h-3.5 w-3.5 shrink-0 rounded border-white/20 bg-[#141414] text-white focus:ring-zinc-500/40"
             />
-            <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-200">{detectedItem.label || detectedItem.key}</span>
-            <span className="max-w-[38%] truncate text-[9px] text-slate-500" title={detectedItem.key}>{detectedItem.kind || detectedItem.markType || detectedItem.key}</span>
-          </label>
+            <button
+              type="button"
+              onClick={() => {
+                const itemId = selectedItem?.enabled
+                  ? selectedItem.id
+                  : setDetectedLegendItemSelected(detectedItem, true, groupId);
+                if (itemId) setSelectedLegendItemId(itemId);
+              }}
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-white/[0.05]"
+              title={`Edit ${detectedItem.label || detectedItem.key} legend settings`}
+            >
+              <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-200">{detectedItem.label || detectedItem.key}</span>
+              <span className="max-w-[38%] truncate text-[9px] text-slate-500" title={detectedItem.key}>{selectedItem?.markType || detectedItem.kind || detectedItem.markType || detectedItem.key}</span>
+              <ChevronRight size={12} className="shrink-0 text-slate-500" />
+            </button>
+          </div>
         );
       }) : <div className="rounded-lg border border-dashed border-white/[0.08] px-2 py-3 text-center text-[10px] text-slate-500">No legend elements were detected for this plot.</div>}
     </div>
@@ -4784,31 +4799,6 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     ))}
                   </div>
 
-                  <div className="space-y-1">
-                    {(editorDraft?.legend?.items || []).filter((item) => item.enabled !== false && (detectedLegendItems.length === 0 || detectedLegendItems.some((detectedItem) => String(detectedItem?.key || '') === String(item.analysisKey || item.key)))).map((item, idx) => (
-                      <div key={item.id || `legend_item_${idx}`} className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedLegendItemId(item.id)}
-                          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-[11px] text-slate-200 hover:bg-white/[0.05]"
-                          title={`Edit ${item.label || item.key} legend settings`}
-                        >
-                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: item.color || '#94a3b8' }} />
-                          <span className="min-w-0 flex-1 truncate">{item.label || item.key || `Item ${idx + 1}`}</span>
-                          <span className="shrink-0 text-[9px] text-slate-500">{item.markType || 'point'}</span>
-                          <ChevronRight size={12} className="shrink-0 text-slate-500" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeLegendItem(item.id)}
-                          className="rounded p-1 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-200"
-                          title="Remove legend item"
-                          aria-label={`Remove ${item.label || item.key || 'legend item'}`}
-                        ><X size={12} /></button>
-                      </div>
-                    ))}
-                  </div>
-
                   {editorDraft?.legend?.renderer === 'r' && <div className="text-[10px] text-slate-500">R draws the selected symbol or line style for each analyzed legend entry.</div>}
 
                 </div>
@@ -4825,6 +4815,13 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                         <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: activeLegendItem.color || '#94a3b8' }} />
                         <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-200">{activeLegendItem.label || activeLegendItem.key}</span>
                         <span className="text-[9px] text-slate-500">{activeLegendItem.markType || 'point'}</span>
+                        <button
+                          type="button"
+                          onClick={() => { const itemId = activeLegendItem.id; setSelectedLegendItemId(''); removeLegendItem(itemId); }}
+                          className="rounded p-1 text-slate-500 hover:bg-white/[0.06] hover:text-slate-200"
+                          title="Remove legend entry"
+                          aria-label={`Remove ${activeLegendItem.label || activeLegendItem.key} from legend`}
+                        ><X size={12} /></button>
                       </div>
                       <div className="space-y-2 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-2">
                         <div className="grid grid-cols-2 gap-1.5">
