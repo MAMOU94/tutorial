@@ -3810,11 +3810,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       if (outcome && typeof outcome === 'object' && outcome.ok === false) {
         setPreviewStatus(String(outcome.message || 'Could not refresh plot preview.'));
       } else {
-        setPreviewStatus(
-          outcome && typeof outcome === 'object' && typeof outcome.message === 'string' && outcome.message.trim()
-            ? outcome.message
-            : 'Plot preview updated.'
-        );
+        setPreviewStatus(outcome && typeof outcome.message === 'string' ? outcome.message.trim() : '');
       }
     } catch (err) {
       setPreviewStatus(err?.message ? String(err.message) : 'Failed to refresh plot preview.');
@@ -9186,7 +9182,7 @@ function App() {
       return { ...prev, url: refreshedUrl };
     });
 
-    return { ok: true, message: 'Review updated instantly for this plot only.' };
+    return { ok: true };
   };
 
   const cycleFullscreenPlotPalette = async () => {
