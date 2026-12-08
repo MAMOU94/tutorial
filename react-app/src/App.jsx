@@ -1294,11 +1294,13 @@ const DEFAULT_PLOT_EDITOR_STATE = Object.freeze({
   xLabel: '',
   xLabelColor: '#111111',
   xLabelUnits: '',
+  xUnitsSize: 11,
   xUnitsOffsetX: 0,
   xUnitsOffsetY: 0,
   yLabel: '',
   yLabelColor: '#111111',
   yLabelUnits: '',
+  yUnitsSize: 11,
   yUnitsOffsetX: 0,
   yUnitsOffsetY: 0,
   info: '',
@@ -3209,11 +3211,13 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     xLabel: '',
     xLabelColor: '#111111',
     xLabelUnits: '',
+    xUnitsSize: 11,
     xUnitsOffsetX: 0,
     xUnitsOffsetY: 0,
     yLabel: '',
     yLabelColor: '#111111',
     yLabelUnits: '',
+    yUnitsSize: 11,
     yUnitsOffsetX: 0,
     yUnitsOffsetY: 0,
     info: '',
@@ -3258,11 +3262,13 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       xLabel: String(editor?.xLabel || ''),
       xLabelColor: normalizeLabelColor(editor?.xLabelColor),
       xLabelUnits: String(editor?.xLabelUnits || ''),
+      xUnitsSize: normalizeSizeValue(editor?.xUnitsSize, 11),
       xUnitsOffsetX: normalizeOffsetValue(editor?.xUnitsOffsetX),
       xUnitsOffsetY: normalizeOffsetValue(editor?.xUnitsOffsetY),
       yLabel: String(editor?.yLabel || ''),
       yLabelColor: normalizeLabelColor(editor?.yLabelColor),
       yLabelUnits: String(editor?.yLabelUnits || ''),
+      yUnitsSize: normalizeSizeValue(editor?.yUnitsSize, 11),
       yUnitsOffsetX: normalizeOffsetValue(editor?.yUnitsOffsetX),
       yUnitsOffsetY: normalizeOffsetValue(editor?.yUnitsOffsetY),
       info: String(editor?.info || ''),
@@ -3307,11 +3313,13 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     editor?.xLabel,
     editor?.xLabelColor,
     editor?.xLabelUnits,
+    editor?.xUnitsSize,
     editor?.xUnitsOffsetX,
     editor?.xUnitsOffsetY,
     editor?.yLabel,
     editor?.yLabelColor,
     editor?.yLabelUnits,
+    editor?.yUnitsSize,
     editor?.yUnitsOffsetX,
     editor?.yUnitsOffsetY,
     editor?.info,
@@ -3455,11 +3463,13 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
         xLabel: String(editorDraft.xLabel || ''),
         xLabelColor: normalizeLabelColor(editorDraft.xLabelColor),
         xLabelUnits: String(editorDraft.xLabelUnits || ''),
+        xUnitsSize: normalizeSizeValue(editorDraft.xUnitsSize, 11),
         xUnitsOffsetX: normalizeOffsetValue(editorDraft.xUnitsOffsetX),
         xUnitsOffsetY: normalizeOffsetValue(editorDraft.xUnitsOffsetY),
         yLabel: String(editorDraft.yLabel || ''),
         yLabelColor: normalizeLabelColor(editorDraft.yLabelColor),
         yLabelUnits: String(editorDraft.yLabelUnits || ''),
+        yUnitsSize: normalizeSizeValue(editorDraft.yUnitsSize, 11),
         yUnitsOffsetX: normalizeOffsetValue(editorDraft.yUnitsOffsetX),
         yUnitsOffsetY: normalizeOffsetValue(editorDraft.yUnitsOffsetY),
         info: String(editorDraft.info || ''),
@@ -3690,11 +3700,13 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       xLabel: String(editorDraft?.xLabel || ''),
       xLabelColor: normalizeLabelColor(editorDraft?.xLabelColor),
       xLabelUnits: String(editorDraft?.xLabelUnits || ''),
+      xUnitsSize: normalizeSizeValue(editorDraft?.xUnitsSize, 11),
       xUnitsOffsetX: normalizeOffsetValue(editorDraft?.xUnitsOffsetX),
       xUnitsOffsetY: normalizeOffsetValue(editorDraft?.xUnitsOffsetY),
       yLabel: String(editorDraft?.yLabel || ''),
       yLabelColor: normalizeLabelColor(editorDraft?.yLabelColor),
       yLabelUnits: String(editorDraft?.yLabelUnits || ''),
+      yUnitsSize: normalizeSizeValue(editorDraft?.yUnitsSize, 11),
       yUnitsOffsetX: normalizeOffsetValue(editorDraft?.yUnitsOffsetX),
       yUnitsOffsetY: normalizeOffsetValue(editorDraft?.yUnitsOffsetY),
       info: String(editorDraft?.info || ''),
@@ -3758,11 +3770,13 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       xLabel: String(editor?.defaultXLabel || ''),
       xLabelColor: normalizeLabelColor(editor?.defaultXLabelColor),
       xLabelUnits: String(editor?.defaultXLabelUnits || ''),
+      xUnitsSize: normalizeSizeValue(editor?.defaultXUnitsSize, 11),
       xUnitsOffsetX: normalizeOffsetValue(editor?.defaultXUnitsOffsetX),
       xUnitsOffsetY: normalizeOffsetValue(editor?.defaultXUnitsOffsetY),
       yLabel: String(editor?.defaultYLabel || ''),
       yLabelColor: normalizeLabelColor(editor?.defaultYLabelColor),
       yLabelUnits: String(editor?.defaultYLabelUnits || ''),
+      yUnitsSize: normalizeSizeValue(editor?.defaultYUnitsSize, 11),
       yUnitsOffsetX: normalizeOffsetValue(editor?.defaultYUnitsOffsetX),
       yUnitsOffsetY: normalizeOffsetValue(editor?.defaultYUnitsOffsetY),
       info: String(editor?.defaultInfo || ''),
@@ -3945,8 +3959,9 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
             ctx.fillStyle = normalizeLabelColor(editorDraft.xLabelColor);
             const offX = Number(editorDraft.xUnitsOffsetX) || 0;
             const offY = Number(editorDraft.xUnitsOffsetY) || 0;
+            const unitsFontSize = Math.round(fontSize * (normalizeSizeValue(editorDraft.xUnitsSize, 11) / 11));
             ctx.save();
-            ctx.font = `bold italic ${fontSize}px sans-serif`;
+            ctx.font = `bold italic ${unitsFontSize}px sans-serif`;
             ctx.textAlign = 'center';
             const cx = W * 0.5 + offX;
             const cy = H - (H * 0.035 + offY);
@@ -3959,8 +3974,9 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
             ctx.fillStyle = normalizeLabelColor(editorDraft.yLabelColor);
             const offX = Number(editorDraft.yUnitsOffsetX) || 0;
             const offY = Number(editorDraft.yUnitsOffsetY) || 0;
+            const unitsFontSize = Math.round(fontSize * (normalizeSizeValue(editorDraft.yUnitsSize, 11) / 11));
             ctx.save();
-            ctx.font = `bold italic ${fontSize}px sans-serif`;
+            ctx.font = `bold italic ${unitsFontSize}px sans-serif`;
             ctx.textAlign = 'center';
             const cx = W * 0.02 + offX;
             const cy = H * 0.5 + offY;
@@ -4211,9 +4227,10 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                         pointerEvents: 'none',
                         userSelect: 'none',
                         lineHeight: 1.2,
-                        color: normalizeLabelColor(editorDraft.xLabelColor)
+                        color: normalizeLabelColor(editorDraft.xLabelColor),
+                        fontSize: `${normalizeSizeValue(editorDraft.xUnitsSize, 11)}px`
                       }}
-                      className="text-[11px] font-bold italic whitespace-nowrap"
+                      className="font-bold italic whitespace-nowrap"
                     >
                       ({editorDraft.xLabelUnits})
                     </div>
@@ -4231,9 +4248,10 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                         pointerEvents: 'none',
                         userSelect: 'none',
                         lineHeight: 1.2,
-                        color: normalizeLabelColor(editorDraft.yLabelColor)
+                        color: normalizeLabelColor(editorDraft.yLabelColor),
+                        fontSize: `${normalizeSizeValue(editorDraft.yUnitsSize, 11)}px`
                       }}
-                      className="text-[11px] font-bold italic whitespace-nowrap"
+                      className="font-bold italic whitespace-nowrap"
                     >
                       ({editorDraft.yLabelUnits})
                     </div>
@@ -4412,25 +4430,24 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                             />
                           </div>
                           {Boolean(editorDraft[`${field}Units`]) && (
-                            <div className="flex items-center justify-end gap-2 bg-[#1a1a1a] p-1.5 rounded-lg border border-white/[0.06]">
-                              <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400 shrink-0">Unit Nudge X</label>
-                              <input
-                                type="number"
-                                min={-500}
-                                max={500}
-                                value={editorDraft[field === 'xLabel' ? 'xUnitsOffsetX' : 'yUnitsOffsetX'] ?? 0}
-                                onChange={e => setEditorDraft(prev => ({ ...prev, [field === 'xLabel' ? 'xUnitsOffsetX' : 'yUnitsOffsetX']: e.target.value }))}
-                                className="w-14 bg-[#141414] border border-white/[0.1] rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-100 text-center"
-                              />
-                              <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400 shrink-0 ml-1">Y</label>
-                              <input
-                                type="number"
-                                min={-500}
-                                max={500}
-                                value={editorDraft[field === 'xLabel' ? 'xUnitsOffsetY' : 'yUnitsOffsetY'] ?? 0}
-                                onChange={e => setEditorDraft(prev => ({ ...prev, [field === 'xLabel' ? 'xUnitsOffsetY' : 'yUnitsOffsetY']: e.target.value }))}
-                                className="w-14 bg-[#141414] border border-white/[0.1] rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-100 text-center"
-                              />
+                            <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1.5">
+                              {[
+                                { key: field === 'xLabel' ? 'xUnitsSize' : 'yUnitsSize', label: 'Size', min: 6, max: 72, fallback: 11 },
+                                { key: field === 'xLabel' ? 'xUnitsOffsetX' : 'yUnitsOffsetX', label: 'Horizontal', min: -500, max: 500, fallback: 0 },
+                                { key: field === 'xLabel' ? 'xUnitsOffsetY' : 'yUnitsOffsetY', label: 'Vertical', min: -500, max: 500, fallback: 0 }
+                              ].map(({ key, label: controlLabel, min, max, fallback }) => (
+                                <label key={key} className="min-w-0 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                                  {controlLabel}
+                                  <input
+                                    type="number"
+                                    min={min}
+                                    max={max}
+                                    value={editorDraft[key] ?? fallback}
+                                    onChange={event => setEditorDraft(prev => ({ ...prev, [key]: event.target.value }))}
+                                    className="mt-1 w-full bg-[#141414] border border-white/[0.1] rounded-md px-1.5 py-1 text-[11px] font-medium normal-case tracking-normal text-slate-100 text-center"
+                                  />
+                                </label>
+                              ))}
                             </div>
                           )}
                         </div>
@@ -8519,9 +8536,11 @@ function App() {
       x: String(safeState.xLabel || '').trim(),
       x_color: normalizeEditorLabelColor(safeState.xLabelColor),
       x_units: String(safeState.xLabelUnits || '').trim(),
+      x_units_size: normalizeEditorTextSize(safeState.xUnitsSize, DEFAULT_PLOT_EDITOR_STATE.xUnitsSize),
       y: String(safeState.yLabel || '').trim(),
       y_color: normalizeEditorLabelColor(safeState.yLabelColor),
       y_units: String(safeState.yLabelUnits || '').trim(),
+      y_units_size: normalizeEditorTextSize(safeState.yUnitsSize, DEFAULT_PLOT_EDITOR_STATE.yUnitsSize),
       caption: String(safeState.info || ''),
       caption_color: normalizeEditorLabelColor(safeState.infoColor),
       title_size: normalizeEditorTextSize(safeState.titleSize, DEFAULT_PLOT_EDITOR_STATE.titleSize),
@@ -8795,11 +8814,13 @@ function App() {
     if (Object.prototype.hasOwnProperty.call(draft, 'xLabel')) next.xLabel = String(draft.xLabel || '');
     if (Object.prototype.hasOwnProperty.call(draft, 'xLabelColor')) next.xLabelColor = normalizeEditorLabelColor(draft.xLabelColor);
     if (Object.prototype.hasOwnProperty.call(draft, 'xLabelUnits')) next.xLabelUnits = String(draft.xLabelUnits || '');
+    if (Object.prototype.hasOwnProperty.call(draft, 'xUnitsSize')) next.xUnitsSize = normalizeEditorTextSize(draft.xUnitsSize, DEFAULT_PLOT_EDITOR_STATE.xUnitsSize);
     if (Object.prototype.hasOwnProperty.call(draft, 'xUnitsOffsetX')) next.xUnitsOffsetX = normalizeEditorOffset(draft.xUnitsOffsetX);
     if (Object.prototype.hasOwnProperty.call(draft, 'xUnitsOffsetY')) next.xUnitsOffsetY = normalizeEditorOffset(draft.xUnitsOffsetY);
     if (Object.prototype.hasOwnProperty.call(draft, 'yLabel')) next.yLabel = String(draft.yLabel || '');
     if (Object.prototype.hasOwnProperty.call(draft, 'yLabelColor')) next.yLabelColor = normalizeEditorLabelColor(draft.yLabelColor);
     if (Object.prototype.hasOwnProperty.call(draft, 'yLabelUnits')) next.yLabelUnits = String(draft.yLabelUnits || '');
+    if (Object.prototype.hasOwnProperty.call(draft, 'yUnitsSize')) next.yUnitsSize = normalizeEditorTextSize(draft.yUnitsSize, DEFAULT_PLOT_EDITOR_STATE.yUnitsSize);
     if (Object.prototype.hasOwnProperty.call(draft, 'yUnitsOffsetX')) next.yUnitsOffsetX = normalizeEditorOffset(draft.yUnitsOffsetX);
     if (Object.prototype.hasOwnProperty.call(draft, 'yUnitsOffsetY')) next.yUnitsOffsetY = normalizeEditorOffset(draft.yUnitsOffsetY);
     if (Object.prototype.hasOwnProperty.call(draft, 'info')) next.info = String(draft.info || '');
@@ -9067,11 +9088,13 @@ function App() {
         xLabel: String(draftState.xLabel || ''),
         xLabelColor: normalizeEditorLabelColor(draftState.xLabelColor),
         xLabelUnits: String(draftState.xLabelUnits || ''),
+        xUnitsSize: normalizeEditorTextSize(draftState.xUnitsSize, DEFAULT_PLOT_EDITOR_STATE.xUnitsSize),
         xUnitsOffsetX: normalizeEditorOffset(draftState.xUnitsOffsetX),
         xUnitsOffsetY: normalizeEditorOffset(draftState.xUnitsOffsetY),
         yLabel: String(draftState.yLabel || ''),
         yLabelColor: normalizeEditorLabelColor(draftState.yLabelColor),
         yLabelUnits: String(draftState.yLabelUnits || ''),
+        yUnitsSize: normalizeEditorTextSize(draftState.yUnitsSize, DEFAULT_PLOT_EDITOR_STATE.yUnitsSize),
         yUnitsOffsetX: normalizeEditorOffset(draftState.yUnitsOffsetX),
         yUnitsOffsetY: normalizeEditorOffset(draftState.yUnitsOffsetY),
         info: String(draftState.info || ''),
@@ -11642,11 +11665,13 @@ function App() {
     xLabel: String(activeFullscreenEditorState.xLabel || ''),
     xLabelColor: normalizeEditorLabelColor(activeFullscreenEditorState.xLabelColor),
     xLabelUnits: String(activeFullscreenEditorState.xLabelUnits || ''),
+    xUnitsSize: normalizeEditorTextSize(activeFullscreenEditorState.xUnitsSize, DEFAULT_PLOT_EDITOR_STATE.xUnitsSize),
     xUnitsOffsetX: normalizeEditorOffset(activeFullscreenEditorState.xUnitsOffsetX),
     xUnitsOffsetY: normalizeEditorOffset(activeFullscreenEditorState.xUnitsOffsetY),
     yLabel: String(activeFullscreenEditorState.yLabel || ''),
     yLabelColor: normalizeEditorLabelColor(activeFullscreenEditorState.yLabelColor),
     yLabelUnits: String(activeFullscreenEditorState.yLabelUnits || ''),
+    yUnitsSize: normalizeEditorTextSize(activeFullscreenEditorState.yUnitsSize, DEFAULT_PLOT_EDITOR_STATE.yUnitsSize),
     yUnitsOffsetX: normalizeEditorOffset(activeFullscreenEditorState.yUnitsOffsetX),
     yUnitsOffsetY: normalizeEditorOffset(activeFullscreenEditorState.yUnitsOffsetY),
     info: String(activeFullscreenEditorState.info || ''),
@@ -11688,11 +11713,13 @@ function App() {
     defaultXLabel: DEFAULT_PLOT_EDITOR_STATE.xLabel,
     defaultXLabelColor: DEFAULT_PLOT_EDITOR_STATE.xLabelColor,
     defaultXLabelUnits: DEFAULT_PLOT_EDITOR_STATE.xLabelUnits,
+    defaultXUnitsSize: DEFAULT_PLOT_EDITOR_STATE.xUnitsSize,
     defaultXUnitsOffsetX: DEFAULT_PLOT_EDITOR_STATE.xUnitsOffsetX,
     defaultXUnitsOffsetY: DEFAULT_PLOT_EDITOR_STATE.xUnitsOffsetY,
     defaultYLabel: DEFAULT_PLOT_EDITOR_STATE.yLabel,
     defaultYLabelColor: DEFAULT_PLOT_EDITOR_STATE.yLabelColor,
     defaultYLabelUnits: DEFAULT_PLOT_EDITOR_STATE.yLabelUnits,
+    defaultYUnitsSize: DEFAULT_PLOT_EDITOR_STATE.yUnitsSize,
     defaultYUnitsOffsetX: DEFAULT_PLOT_EDITOR_STATE.yUnitsOffsetX,
     defaultYUnitsOffsetY: DEFAULT_PLOT_EDITOR_STATE.yUnitsOffsetY,
     defaultInfo: DEFAULT_PLOT_EDITOR_STATE.info,
