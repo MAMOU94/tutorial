@@ -4283,52 +4283,6 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
               : { width: 80, minWidth: 80, maxWidth: 80, flexShrink: 0 }}
             onClick={e => e.stopPropagation()}
           >
-            {/* Editor header */}
-            <div className="plot-editor-panel-header flex items-center justify-end px-3 py-1.5 h-11 shrink-0" style={{ position: 'absolute', top: 0, right: 80, width: `min(${editorDrawerWidth}px, calc(100vw - 120px))`, zIndex: 110 }}>
-              <div className="flex items-center justify-end gap-1.5 shrink-0">
-                {typeof editor?.onPreview === 'function' && (
-                  <button
-                    type="button"
-                    onClick={handleApplyPreview}
-                    disabled={isApplyingPreview}
-                    className="plot-editor-apply-btn disabled:opacity-60 disabled:cursor-not-allowed"
-                  >
-                    {isApplyingPreview ? <RefreshCw size={11} className="animate-spin" /> : <Play size={11} />}
-                    <span>{isApplyingPreview ? 'Applying…' : 'Apply'}</span>
-                  </button>
-                )}
-                {editorLanguage === 'r' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleDownloadPlot}
-                      className="plot-editor-download-btn"
-                      title="Download current plot image"
-                    >
-                      <Download size={11} />
-                      <span>Download</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleEditorReset}
-                      className="plot-editor-reset-btn"
-                    >
-                      <span>Reset</span>
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="plot-editor-close-btn"
-                  title="Close plot editor"
-                  aria-label="Close plot editor"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-            </div>
-
             {/* Status feedback */}
             {previewStatus && (
               <div className="mx-3 mt-2 text-[10px] font-medium text-zinc-300 bg-zinc-900 border border-zinc-700/60 rounded-lg px-2.5 py-1.5 shrink-0">
@@ -4374,6 +4328,41 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   </button>
                 );
               })}
+            </div>
+          </div>
+        )}
+        {editorPanelOpen && (
+          <div
+            className="plot-editor-panel-header absolute top-0 right-[80px] z-[110] flex h-11 items-center justify-end px-3 py-1.5"
+            style={{ position: 'absolute', top: 0, right: 80, width: `min(${editorDrawerWidth}px, calc(100% - 80px))` }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex shrink-0 items-center justify-end gap-1.5">
+              {typeof editor?.onPreview === 'function' && (
+                <button
+                  type="button"
+                  onClick={handleApplyPreview}
+                  disabled={isApplyingPreview}
+                  className="plot-editor-apply-btn disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {isApplyingPreview ? <RefreshCw size={11} className="animate-spin" /> : <Play size={11} />}
+                  <span>{isApplyingPreview ? 'Applying…' : 'Apply'}</span>
+                </button>
+              )}
+              {editorLanguage === 'r' && (
+                <>
+                  <button type="button" onClick={handleDownloadPlot} className="plot-editor-download-btn" title="Download current plot image">
+                    <Download size={11} />
+                    <span>Download</span>
+                  </button>
+                  <button type="button" onClick={handleEditorReset} className="plot-editor-reset-btn">
+                    <span>Reset</span>
+                  </button>
+                </>
+              )}
+              <button type="button" onClick={onClose} className="plot-editor-close-btn" title="Close plot editor" aria-label="Close plot editor">
+                <X size={15} />
+              </button>
             </div>
           </div>
         )}
