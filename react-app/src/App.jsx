@@ -10,7 +10,7 @@ import {
   AlertCircle, CheckCircle, CheckCircle2, Check, HelpCircle, ChevronRight, ChevronDown, Copy, Undo2,
   Filter, Download, Package, Maximize2, Minimize2, Minus, Square, RefreshCw, Wrench, Cpu,
   PieChart, TrendingUp, Network, Search, Calendar, DollarSign, Clock,
-  ArrowUp, ArrowDown, ExternalLink, Zap, Key, Layout, Settings, LogIn, LogOut, User, Users,
+  ArrowUp, ArrowDown, ArrowLeft, ExternalLink, Zap, Key, Layout, Settings, LogIn, LogOut, User, Users,
   BarChart as ChartBarIcon, Bot, Send, BookOpen, Shield, ShieldCheck, Sparkles, FlaskConical,
   UploadCloud, Palette, Upload, Info, FileQuestion, FileBarChart2, Code, FileCode, Eye, EyeOff, Play, PlusCircle, Globe, Terminal, MessageSquare, Brain, Type,
   SlidersHorizontal, BarChart3, BarChart2, ScatterChart, GitCompare, Grid2x2, Target,
