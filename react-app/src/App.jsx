@@ -4288,18 +4288,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
             onClick={e => e.stopPropagation()}
           >
             {/* Editor header */}
-            <div className="plot-editor-panel-header flex items-center justify-between px-3 py-1.5 h-11 shrink-0" style={{ position: 'absolute', top: 0, right: 80, width: `min(${editorDrawerWidth}px, calc(100vw - 120px))`, zIndex: 110 }}>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {panelOnly && (
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="plot-editor-close-btn"
-                    title="Close editor panel"
-                  >
-                    <X size={15} />
-                  </button>
-                )}
+            <div className="plot-editor-panel-header flex items-center justify-end px-3 py-1.5 h-11 shrink-0" style={{ position: 'absolute', top: 0, right: 80, width: `min(${editorDrawerWidth}px, calc(100vw - 120px))`, zIndex: 110 }}>
+              <div className="flex items-center justify-end gap-1.5 shrink-0">
                 {typeof editor?.onPreview === 'function' && (
                   <button
                     type="button"
@@ -4331,6 +4321,15 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="plot-editor-close-btn"
+                  title="Close plot editor"
+                  aria-label="Close plot editor"
+                >
+                  <X size={15} />
+                </button>
               </div>
             </div>
 
