@@ -4344,24 +4344,24 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   onClick={handleApplyPreview}
                   disabled={isApplyingPreview}
                   className="plot-editor-apply-btn disabled:opacity-60 disabled:cursor-not-allowed"
+                  title={isApplyingPreview ? 'Applying changes' : 'Apply changes'}
+                  aria-label={isApplyingPreview ? 'Applying changes' : 'Apply changes'}
                 >
-                  {isApplyingPreview ? <RefreshCw size={11} className="animate-spin" /> : <Play size={11} />}
-                  <span>{isApplyingPreview ? 'Applying…' : 'Apply'}</span>
+                  {isApplyingPreview ? <RefreshCw size={13} className="animate-spin" /> : <Play size={13} />}
                 </button>
               )}
               {editorLanguage === 'r' && (
                 <>
-                  <button type="button" onClick={handleDownloadPlot} className="plot-editor-download-btn" title="Download current plot image">
-                    <Download size={11} />
-                    <span>Download</span>
+                  <button type="button" onClick={handleDownloadPlot} className="plot-editor-download-btn" title="Download plot" aria-label="Download plot">
+                    <Download size={13} />
                   </button>
-                  <button type="button" onClick={handleEditorReset} className="plot-editor-reset-btn">
-                    <span>Reset</span>
+                  <button type="button" onClick={handleEditorReset} className="plot-editor-reset-btn" title="Reset plot settings" aria-label="Reset plot settings">
+                    <RefreshCw size={13} />
                   </button>
                 </>
               )}
               <button type="button" onClick={onClose} className="plot-editor-close-btn" title="Close plot editor" aria-label="Close plot editor">
-                <X size={15} />
+                <X size={14} />
               </button>
             </div>
           </div>
