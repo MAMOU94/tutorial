@@ -4348,6 +4348,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   aria-label={isApplyingPreview ? 'Applying changes' : 'Apply changes'}
                 >
                   {isApplyingPreview ? <RefreshCw size={13} className="animate-spin" /> : <Play size={13} />}
+                  <span>Apply</span>
                 </button>
               )}
               {editorLanguage === 'r' && (
