@@ -3376,14 +3376,14 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   const [editorPanelOpen, setEditorPanelOpen] = useState(true);
   const [legendDrawerOpen, setLegendDrawerOpen] = useState(false);
   const [activeEditorSection, setActiveEditorSection] = useState('');
-  const [panelWidth, setPanelWidth] = useState(380);
+  const [panelWidth, setPanelWidth] = useState(520);
   useEffect(() => {
     setActiveEditorSection('');
     setLegendDrawerOpen(false);
   }, [editor?.plotKey]);
   const isResizingRef = useRef(false);
   const resizeStartXRef = useRef(0);
-  const resizeStartWidthRef = useRef(380);
+  const resizeStartWidthRef = useRef(520);
 
   const onResizeMouseDown = useCallback((e) => {
     e.preventDefault();
@@ -3404,6 +3404,19 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   }, [panelWidth]);
+  const renderDrawerResizeHandle = (label) => (
+    <button
+      type="button"
+      aria-label={`Resize ${label} panel`}
+      title={`Drag to resize ${label} panel`}
+      onMouseDown={onResizeMouseDown}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft') setPanelWidth((width) => Math.min(720, width + 20));
+        if (event.key === 'ArrowRight') setPanelWidth((width) => Math.max(240, width - 20));
+      }}
+      className="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize border-0 bg-transparent p-0 transition-colors hover:bg-cyan-500/80 focus-visible:bg-cyan-500/80 focus-visible:outline-none"
+    />
+  );
 
   const [openSections, setOpenSections] = useState({
     labels: false,
@@ -4271,22 +4284,6 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
           </div>
         </div>
 
-        {/* ── RESIZE HANDLE ──────────────────────────────────── */}
-        {editorPanelOpen && !panelOnly && (
-          <div
-            onMouseDown={onResizeMouseDown}
-            className="w-[4px] shrink-0 cursor-col-resize bg-black/40 hover:bg-cyan-500/80 active:bg-cyan-500 border-l border-r border-white/[0.06] transition-colors group relative z-10 select-none"
-            title="Drag to resize editor panel"
-          >
-            {/* grip dots */}
-            <div className="absolute inset-y-0 left-0 right-0 flex flex-col items-center justify-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-              {[0, 1, 2].map(i => (
-                <div key={i} className="w-0.5 h-0.5 rounded-full bg-cyan-400" />
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* ── RIGHT: Editor panel ──────────────────────────── */}
         {editorPanelOpen && (
           <div
@@ -4398,11 +4395,10 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
           <div
             className={`plot-editor-legend-drawer absolute bottom-0 z-[90] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${activeEditorSection ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-5 opacity-0 pointer-events-none'}`}
             aria-hidden={!activeEditorSection}
-            style={panelOnly
-              ? { top: '44px', right: '80px', width: 'min(400px, calc(100% - 80px))' }
-              : { top: '44px', right: '80px', width: `min(${panelWidth}px, calc(100% - 160px))` }}
+            style={{ top: '44px', right: '80px', width: `min(${panelWidth}px, calc(100% - 80px))` }}
             onClick={(event) => event.stopPropagation()}
           >
+            {renderDrawerResizeHandle(activeEditorSection || 'editor')}
             <div className="plot-editor-legend-scroll min-h-0 flex-1 overflow-y-auto custom-scrollbar p-2.5 space-y-1.5">
 
               <AccordionSection sectionKey="labels" icon={<Type size={13} />} label="Labels" openSections={openSections} toggleSection={toggleEditorSection} activeSectionKey={activeEditorSection || '__none__'}>
@@ -4646,12 +4642,11 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
         {editorPanelOpen && (
           <div
             className={`plot-editor-legend-drawer absolute bottom-0 z-[90] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${legendDrawerOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-5 opacity-0 pointer-events-none'}`}
-            style={panelOnly
-              ? { top: '44px', right: '80px', width: 'min(400px, calc(100% - 80px))' }
-              : { top: '44px', right: '80px', width: `min(${panelWidth}px, calc(100% - 160px))` }}
+            style={{ top: '44px', right: '80px', width: `min(${panelWidth}px, calc(100% - 80px))` }}
             aria-hidden={!legendDrawerOpen}
             onClick={(event) => event.stopPropagation()}
           >
+            {renderDrawerResizeHandle('Legend')}
             <div className="plot-editor-legend-scroll min-h-0 flex-1 overflow-y-auto custom-scrollbar">
               {React.cloneElement(
                             <AccordionSection sectionKey="legend" icon={<Palette size={13} />} label="Legend" openSections={openSections} toggleSection={toggleSection}>
