@@ -9735,7 +9735,7 @@ function App() {
         { key: 'show_mean_point', label: 'Show Mean Point', defaultValue: true, helperText: 'Diamond marker for group means.' },
         { key: 'show_median', label: 'Show Median Marker', defaultValue: true, helperText: 'Horizontal median marker per group.' },
         { key: 'show_violin_right', label: 'Show Violin (Right)', defaultValue: false, helperText: 'Display violin layer shifted to the right of each box.' },
-        { key: 'show_points_left', label: 'Show Points (Left)', defaultValue: false, helperText: 'Display raw points shifted to the left of each box.' },
+        { key: 'show_points_left', label: 'Show Points (Left)', defaultValue: true, helperText: 'Display raw points shifted to the left of each box.' },
         { key: 'show_stat_guides_mean', label: 'Show Mean Stat Line', defaultValue: false, helperText: 'Draw a short line inside each box at group mean.' },
         { key: 'show_stat_guides_median', label: 'Show Median Stat Line', defaultValue: false, helperText: 'Draw a short line inside each box at group median.' },
         { key: 'show_stat_guides_q1', label: 'Show Q1 Stat Line', defaultValue: false, helperText: 'Draw a short line inside each box at first quartile.' },
@@ -9771,7 +9771,7 @@ function App() {
         { key: 'show_mean_point', label: 'Show Mean Point', defaultValue: true, helperText: 'Diamond marker for group means.' },
         { key: 'show_median', label: 'Show Median Marker', defaultValue: true, helperText: 'Horizontal median marker per group.' },
         { key: 'show_violin_right', label: 'Show Violin (Right)', defaultValue: false, helperText: 'Display violin layer shifted to the right of each box.' },
-        { key: 'show_points_left', label: 'Show Points (Left)', defaultValue: false, helperText: 'Display raw points shifted to the left of each box.' },
+        { key: 'show_points_left', label: 'Show Points (Left)', defaultValue: true, helperText: 'Display raw points shifted to the left of each box.' },
         { key: 'show_stat_guides_mean', label: 'Show Mean Stat Line', defaultValue: false, helperText: 'Draw a short line inside each box at group mean.' },
         { key: 'show_stat_guides_median', label: 'Show Median Stat Line', defaultValue: false, helperText: 'Draw a short line inside each box at group median.' },
         { key: 'show_stat_guides_q1', label: 'Show Q1 Stat Line', defaultValue: false, helperText: 'Draw a short line inside each box at first quartile.' },
@@ -38559,8 +38559,11 @@ except Exception as _ngr_error:
     );
 
     if (safePlotKey === 'interaction_plot') return String(groupVar2 || groupVar || '').trim();
-    if (['two_group_publication_plot', 'mean_ci_plot', 'anova_plot', 'tukey_plot', 'games_howell_plot', 'dunn_plot'].includes(safePlotKey)) {
-      return String(groupVar || '').trim();
+    if (['two_group_publication_plot', 'mean_ci_plot', 'anova_plot', 'tukey_plot', 'games_howell_plot', 'dunn_plot', 'mann_whitney_boxplot'].includes(safePlotKey)) {
+      if (safePlotKey === 'anova_plot' && /two-way/i.test(String(result?.test_type || ''))) {
+        return String(result?.factor2 || groupVar2 || '').trim();
+      }
+      return String(result?.grouping_variable || result?.factor1 || groupVar || '').trim();
     }
     if (safePlotKey === 'analysis_plot') {
       if (resultMode === 'multivariate_ca') return 'Type';
@@ -38588,6 +38591,9 @@ except Exception as _ngr_error:
     activeOneValueDataType,
     plotLabelStateByKey,
     result?.mode,
+    result?.test_type,
+    result?.factor1,
+    result?.factor2,
     result?.grouping_variable,
     result?.auto_cluster_before_pca,
     result?.auto_cluster_before_pca_biplot,
@@ -38682,8 +38688,98 @@ except Exception as _ngr_error:
       addItem('Expected', 'Expected');
     } else if (safePlotKey === 'interaction_plot') {
       addLevelsFromVariable(groupVar2 || groupVar);
-    } else if (['two_group_publication_plot', 'mean_ci_plot', 'anova_plot', 'tukey_plot', 'games_howell_plot', 'dunn_plot'].includes(safePlotKey)) {
-      addLevelsFromVariable(groupVar);
+    } else if (['two_group_publication_plot', 'mean_ci_plot', 'anova_plot', 'tukey_plot', 'games_howell_plot', 'dunn_plot', 'mann_whitney_boxplot'].includes(safePlotKey)) {
+      const isFactorialAnovaPlot = safePlotKey === 'anova_plot' && /two-way/i.test(String(result?.test_type || ''));
+      const legendGroupingName = isFactorialAnovaPlot
+        ? (result?.factor2 || groupVar2)
+        : (result?.grouping_variable || result?.factor1 || groupVar);
+      const itemCountBeforeLevels = items.length;
+      addLevelsFromVariable(legendGroupingName);
+      if (items.length === itemCountBeforeLevels) addLevelsFromAnyVariable(legendGroupingName);
+
+      const elementConfig = plotLabelStateByKey?.[safePlotKey]?.elements || {};
+      const elementEnabled = (key, fallback = false) => (
+        elementConfig[key] == null ? fallback : Boolean(elementConfig[key])
+      );
+      const addBoxLayer = (fallback = true) => {
+        if (!elementEnabled('show_box', fallback) || elementEnabled('show_violin_replace_box', false)) return;
+        addItem('element::box', 'Box and whiskers', '', { markType: 'box', color: '#334155' });
+      };
+
+      if (['tukey_plot', 'dunn_plot'].includes(safePlotKey)) {
+        addBoxLayer();
+        if (elementEnabled('show_violin_replace_box', false) || elementEnabled('show_violin_right', false)) {
+          addItem('element::violin', 'Violin distribution', '', { markType: 'fill', color: threeGroupPublicationColors?.boxBorderColor || '#1f2937' });
+        }
+        if (elementEnabled('show_raw_points', true)) {
+          addItem('element::raw_points', 'Raw observations', '', {
+            markType: 'point', symbol: 'circle',
+            ...(threeGroupPublicationColors?.jitterColorUseBox === false && isValidHexColor(threeGroupPublicationColors?.jitterColor)
+              ? { color: threeGroupPublicationColors.jitterColor }
+              : { color: '#334155' })
+          });
+        }
+        if (elementEnabled('show_points_left', true)) {
+          addItem('element::points_left', 'Offset observations', '', { markType: 'point', symbol: 'circle', color: '#334155' });
+        }
+        if (elementEnabled('show_mean_ci', true)) {
+          addItem('element::mean_ci', 'Mean confidence interval', '', {
+            markType: 'line', lineType: 'solid', lineWidth: 0.8,
+            color: threeGroupPublicationColors?.ciErrorbarColor || '#334155'
+          });
+        }
+        if (elementEnabled('show_mean_point', true)) {
+          addItem('element::mean_point', 'Mean', '', {
+            markType: 'point', symbol: 'diamond',
+            color: threeGroupPublicationColors?.ciPointColor || threeGroupPublicationColors?.meanOverlayColor || '#dc2626'
+          });
+        }
+        if (elementEnabled('show_median', true)) {
+          addItem('element::median', 'Median', '', {
+            markType: 'line', lineType: 'solid', lineWidth: 0.8,
+            color: threeGroupPublicationColors?.meanOverlayColor || '#dc2626'
+          });
+        }
+        const statGuideElements = [
+          ['show_stat_guides_mean', 'Mean line', 'guideMeanColor'],
+          ['show_stat_guides_median', 'Median line', 'guideMedianColor'],
+          ['show_stat_guides_q1', 'Q1 line', 'guideQ1Color'],
+          ['show_stat_guides_q3', 'Q3 line', 'guideQ3Color'],
+          ['show_stat_guides_ci_low', 'CI lower line', 'guideCiLowColor'],
+          ['show_stat_guides_ci_high', 'CI upper line', 'guideCiHighColor']
+        ];
+        statGuideElements.forEach(([key, label, colorKey]) => {
+          if (!elementEnabled(key, false)) return;
+          addItem(`element::${key.slice(5)}`, label, '', {
+            markType: 'line',
+            lineType: threeGroupPublicationColors?.guideLineType || 'dashed',
+            lineWidth: threeGroupPublicationColors?.guideLineWidth || 0.62,
+            color: threeGroupPublicationColors?.[colorKey] || '#2563eb'
+          });
+        });
+      } else if (safePlotKey === 'mann_whitney_boxplot') {
+        addBoxLayer();
+        if (elementEnabled('show_raw_points', true)) {
+          addItem('element::raw_points', 'Raw observations', '', { markType: 'point', symbol: 'circle', color: '#334155' });
+        }
+      } else if (safePlotKey === 'anova_plot') {
+        addBoxLayer();
+        if (!isFactorialAnovaPlot) {
+          addItem('element::mean_point', 'Mean', '', {
+            markType: 'point', symbol: 'circle',
+            color: threeGroupPublicationColors?.meanOverlayColor || '#dc2626'
+          });
+        }
+      } else if (safePlotKey === 'games_howell_plot') {
+        addBoxLayer();
+        addItem('element::mean_line', 'Mean line', '', {
+          markType: 'line', lineType: 'dashed', lineWidth: 0.8,
+          color: threeGroupPublicationColors?.meanOverlayColor || '#dc2626'
+        });
+        addItem('element::posthoc_letters', 'Post-hoc letters', '', {
+          markType: 'point', symbol: 'circle', color: threeGroupPublicationColors?.labelColor || '#0f172a'
+        });
+      }
     } else if (safePlotKey === 'analysis_plot') {
       if (resultMode === 'multivariate_ca') {
         addItem('Row', 'Row');
@@ -38882,7 +38978,11 @@ except Exception as _ngr_error:
     selectedDataRows,
     plotLabelStateByKey,
     result?.mode,
+    result?.test_type,
+    result?.factor1,
+    result?.factor2,
     result?.grouping_variable,
+    threeGroupPublicationColors,
     result?.auto_cluster_sizes,
     result?.cluster_sizes,
     result?.mca_auto_cluster_sizes,
