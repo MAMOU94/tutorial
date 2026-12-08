@@ -3390,6 +3390,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   useEffect(() => {
     setActiveEditorSection(panelOnly ? 'labels' : '');
     setLegendDrawerOpen(false);
+    setSelectedLegendItemId('');
     if (panelOnly) setOpenSections((previous) => ({ ...previous, labels: true }));
   }, [editor?.plotKey, panelOnly]);
   const isResizingRef = useRef(false);
@@ -3456,6 +3457,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     setActiveEditorSection('');
     setLegendDrawerOpen(true);
   };
+  const activeLegendItem = (editorDraft?.legend?.items || []).find((item) => item.id === selectedLegendItemId) || null;
 
   // Auto-apply draft changes after 600ms of inactivity (saves without needing to click Apply)
   const autoApplyTimerRef = useRef(null);
@@ -4659,6 +4661,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
             <div className="plot-editor-legend-scroll min-h-0 flex-1 overflow-y-auto custom-scrollbar">
               {React.cloneElement(
                             <AccordionSection sectionKey="legend" icon={<Palette size={13} />} label="Legend" openSections={openSections} toggleSection={toggleSection}>
+                <div className="relative h-[calc(100vh-120px)] min-h-[260px] overflow-hidden">
+                <div className={`absolute inset-0 overflow-y-auto custom-scrollbar pr-1 transition-all duration-300 ${activeLegendItem ? '-translate-x-full opacity-0 pointer-events-none' : 'translate-x-0 opacity-100'}`}>
                 <div className="space-y-2 pt-0.5">
                   <div className="text-[10px] text-slate-400">
                     Add a group to create a legend. Each group has its own title, selected plot elements, and position.
@@ -4780,122 +4784,113 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     ))}
                   </div>
 
-                  <div className="space-y-1.5">
-                    {(editorDraft?.legend?.items || []).filter((item) => item.enabled !== false && (detectedLegendItems.length === 0 || detectedLegendItems.some((detectedItem) => String(detectedItem?.key || '') === String(item.analysisKey || item.key)))).map((item, idx) => {
-                      const isSelected = selectedLegendItemId === item.id;
-                      return (
-                      <div key={item.id || `legend_item_${idx}`} className="rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1.5">
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedLegendItemId(isSelected ? '' : item.id)}
-                            aria-expanded={isSelected}
-                            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11px] text-slate-200 hover:bg-white/[0.05]"
-                          >
-                            <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: item.color || '#94a3b8' }} />
-                            <span className="min-w-0 flex-1 truncate">{item.label || item.key || `Item ${idx + 1}`}</span>
-                            <span className="shrink-0 text-[9px] text-slate-500">{item.markType || 'point'}</span>
-                            <ChevronDown size={12} className={`shrink-0 text-slate-500 transition-transform ${isSelected ? 'rotate-180' : ''}`} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { if (selectedLegendItemId === item.id) setSelectedLegendItemId(''); removeLegendItem(item.id); }}
-                            className="rounded p-1 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-200"
-                            title="Remove legend item"
-                            aria-label={`Remove ${item.label || item.key || 'legend item'}`}
-                          ><X size={12} /></button>
-                        </div>
-                        {isSelected && <div className="mt-1.5 space-y-1.5 border-t border-white/[0.06] pt-1.5">
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <div title="Analysis key" className="truncate rounded-md border border-white/[0.1] bg-[#141414] px-2 py-1 text-[10px] font-mono text-slate-500">{item.analysisKey || item.key}</div>
-                          <input
-                            type="text"
-                            value={item.label || ''}
-                            onChange={(e) => patchLegendItem(item.id, { label: e.target.value })}
-                            placeholder="Label"
-                            className="bg-[#141414] border border-white/[0.1] rounded-md px-2 py-1 text-[11px] font-medium text-slate-200"
-                          />
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded border border-white/[0.06] bg-[#141414] px-2 py-1 text-[9px] text-slate-500">Color follows the plot element</span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <label className="text-[9px] text-slate-400">
-                            Legend Mark
-                            <select
-                              value={item.markType || 'point'}
-                              onChange={(e) => patchLegendItem(item.id, { markType: e.target.value })}
-                              className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1 text-[10px] text-slate-200"
-                            >
-                              <option value="point">Point</option>
-                              <option value="line">Line</option>
-                              <option value="box">Box</option>
-                              <option value="fill">Fill</option>
-                            </select>
-                          </label>
-                          {item.markType === 'point' && <div className="text-[9px] text-slate-400">
-                            <div className="mb-0.5">Point Symbol</div>
-                            <div role="group" aria-label={`Point symbol for ${item.label || item.key}`} className="flex items-center gap-1">
-                              {[
-                                ['circle', <circle cx="8" cy="8" r="4.3" fill="currentColor" />],
-                                ['square', <rect x="3.7" y="3.7" width="8.6" height="8.6" rx="0.7" fill="currentColor" />],
-                                ['diamond', <polygon points="8,2.4 13.6,8 8,13.6 2.4,8" fill="currentColor" />],
-                                ['triangle', <polygon points="8,2.8 13.3,12.7 2.7,12.7" fill="currentColor" />],
-                                ['plus', <><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></>],
-                                ['cross', <><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></>]
-                              ].map(([symbol, shape]) => (
-                                <button
-                                  key={symbol}
-                                  type="button"
-                                  title={symbol[0].toUpperCase() + symbol.slice(1)}
-                                  aria-label={`${symbol[0].toUpperCase() + symbol.slice(1)} symbol`}
-                                  aria-pressed={(item.symbol || 'circle') === symbol}
-                                  onClick={() => patchLegendItem(item.id, { symbol })}
-                                  className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${(item.symbol || 'circle') === symbol ? 'border-cyan-400/70 bg-cyan-400/10' : 'border-white/10 bg-[#141414] hover:border-white/30'}`}
-                                  style={{ color: item.color || '#cbd5e1' }}
-                                >
-                                  <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4">{shape}</svg>
-                                </button>
-                              ))}
-                            </div>
-                          </div>}
-                          {item.markType === 'line' && <label className="text-[9px] text-slate-400">
-                            Line Style
-                            <select
-                              value={item.lineType || 'solid'}
-                              onChange={(e) => patchLegendItem(item.id, { lineType: e.target.value })}
-                              className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1 text-[10px] text-slate-200"
-                            >
-                              <option value="solid">Solid</option>
-                              <option value="dashed">Dashed</option>
-                              <option value="dotted">Dotted</option>
-                              <option value="dotdash">Dot dash</option>
-                              <option value="longdash">Long dash</option>
-                              <option value="twodash">Two dash</option>
-                            </select>
-                          </label>}
-                          {(item.markType === 'line' || item.markType === 'point') && <label className="text-[9px] text-slate-400">
-                            Line Width: {Number(item.lineWidth || 0.8).toFixed(2)}
-                            <input
-                              type="range"
-                              min="0.2"
-                              max="2"
-                              step="0.1"
-                              value={item.lineWidth || 0.8}
-                              onChange={(e) => patchLegendItem(item.id, { lineWidth: Number(e.target.value) })}
-                              className="mt-1 w-full accent-slate-500"
-                              aria-label={`Line width for legend item ${item.label || idx + 1}`}
-                            />
-                          </label>}
-                        </div>
-                        </div>}
+                  <div className="space-y-1">
+                    {(editorDraft?.legend?.items || []).filter((item) => item.enabled !== false && (detectedLegendItems.length === 0 || detectedLegendItems.some((detectedItem) => String(detectedItem?.key || '') === String(item.analysisKey || item.key)))).map((item, idx) => (
+                      <div key={item.id || `legend_item_${idx}`} className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLegendItemId(item.id)}
+                          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-[11px] text-slate-200 hover:bg-white/[0.05]"
+                          title={`Edit ${item.label || item.key} legend settings`}
+                        >
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: item.color || '#94a3b8' }} />
+                          <span className="min-w-0 flex-1 truncate">{item.label || item.key || `Item ${idx + 1}`}</span>
+                          <span className="shrink-0 text-[9px] text-slate-500">{item.markType || 'point'}</span>
+                          <ChevronRight size={12} className="shrink-0 text-slate-500" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeLegendItem(item.id)}
+                          className="rounded p-1 text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-slate-200"
+                          title="Remove legend item"
+                          aria-label={`Remove ${item.label || item.key || 'legend item'}`}
+                        ><X size={12} /></button>
                       </div>
-                      );
-                    })}
+                    ))}
                   </div>
 
                   {editorDraft?.legend?.renderer === 'r' && <div className="text-[10px] text-slate-500">R draws the selected symbol or line style for each analyzed legend entry.</div>}
 
+                </div>
+                </div>
+                <div className={`absolute inset-0 z-10 overflow-y-auto custom-scrollbar transition-all duration-300 ${activeLegendItem ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0 pointer-events-none'}`}>
+                  {activeLegendItem && (
+                    <div className="space-y-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedLegendItemId('')}
+                        className="flex w-full items-center gap-2 rounded-lg border border-white/[0.07] bg-[#171717] px-2.5 py-2 text-left text-[11px] font-medium text-slate-300 hover:bg-white/[0.06]"
+                      ><ArrowLeft size={13} />Back to legend entries</button>
+                      <div className="flex items-center gap-2 rounded-lg border border-white/[0.07] bg-[#171717] px-2.5 py-2">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: activeLegendItem.color || '#94a3b8' }} />
+                        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-200">{activeLegendItem.label || activeLegendItem.key}</span>
+                        <span className="text-[9px] text-slate-500">{activeLegendItem.markType || 'point'}</span>
+                      </div>
+                      <div className="space-y-2 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-2">
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div title="Analysis key" className="truncate rounded-md border border-white/[0.1] bg-[#141414] px-2 py-1 text-[10px] font-mono text-slate-500">{activeLegendItem.analysisKey || activeLegendItem.key}</div>
+                          <input
+                            type="text"
+                            value={activeLegendItem.label || ''}
+                            onChange={(event) => patchLegendItem(activeLegendItem.id, { label: event.target.value })}
+                            placeholder="Label"
+                            aria-label="Legend label"
+                            className="bg-[#141414] border border-white/[0.1] rounded-md px-2 py-1 text-[11px] font-medium text-slate-200"
+                          />
+                        </div>
+                        <div className="rounded border border-white/[0.06] bg-[#141414] px-2 py-1 text-[9px] text-slate-500">Color follows the plot element</div>
+                        <label className="block text-[9px] text-slate-400">
+                          Legend Mark
+                          <select
+                            value={activeLegendItem.markType || 'point'}
+                            onChange={(event) => patchLegendItem(activeLegendItem.id, { markType: event.target.value })}
+                            className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200"
+                          >
+                            <option value="point">Point</option><option value="line">Line</option><option value="box">Box</option><option value="fill">Fill</option>
+                          </select>
+                        </label>
+                        {activeLegendItem.markType === 'point' && <div className="text-[9px] text-slate-400">
+                          <div className="mb-1">Point Symbol</div>
+                          <div role="group" aria-label={`Point symbol for ${activeLegendItem.label || activeLegendItem.key}`} className="flex flex-wrap items-center gap-1">
+                            {[
+                              ['circle', <circle cx="8" cy="8" r="4.3" fill="currentColor" />],
+                              ['square', <rect x="3.7" y="3.7" width="8.6" height="8.6" rx="0.7" fill="currentColor" />],
+                              ['diamond', <polygon points="8,2.4 13.6,8 8,13.6 2.4,8" fill="currentColor" />],
+                              ['triangle', <polygon points="8,2.8 13.3,12.7 2.7,12.7" fill="currentColor" />],
+                              ['plus', <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />],
+                              ['cross', <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />]
+                            ].map(([symbol, shape]) => (
+                              <button
+                                key={symbol}
+                                type="button"
+                                title={symbol[0].toUpperCase() + symbol.slice(1)}
+                                aria-label={`${symbol[0].toUpperCase() + symbol.slice(1)} symbol`}
+                                aria-pressed={(activeLegendItem.symbol || 'circle') === symbol}
+                                onClick={() => patchLegendItem(activeLegendItem.id, { symbol })}
+                                className={`flex h-8 w-8 items-center justify-center rounded border transition-colors ${(activeLegendItem.symbol || 'circle') === symbol ? 'border-cyan-400/70 bg-cyan-400/10' : 'border-white/10 bg-[#141414] hover:border-white/30'}`}
+                                style={{ color: activeLegendItem.color || '#cbd5e1' }}
+                              ><svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4">{shape}</svg></button>
+                            ))}
+                          </div>
+                        </div>}
+                        {activeLegendItem.markType === 'line' && <label className="block text-[9px] text-slate-400">
+                          Line Style
+                          <select
+                            value={activeLegendItem.lineType || 'solid'}
+                            onChange={(event) => patchLegendItem(activeLegendItem.id, { lineType: event.target.value })}
+                            className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200"
+                          >
+                            <option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="dotdash">Dot dash</option><option value="longdash">Long dash</option><option value="twodash">Two dash</option>
+                          </select>
+                        </label>}
+                        {(activeLegendItem.markType === 'line' || activeLegendItem.markType === 'point') && <label className="block text-[9px] text-slate-400">
+                          Line Width: {Number(activeLegendItem.lineWidth || 0.8).toFixed(2)}
+                          <input type="range" min="0.2" max="2" step="0.1" value={activeLegendItem.lineWidth || 0.8} onChange={(event) => patchLegendItem(activeLegendItem.id, { lineWidth: Number(event.target.value) })} className="mt-1 w-full accent-slate-500" aria-label={`Line width for ${activeLegendItem.label || activeLegendItem.key}`} />
+                        </label>}
+                      </div>
+                    </div>
+                  )}
+                </div>
                 </div>
               </AccordionSection>,
               { openSections: { ...openSections, legend: true }, toggleSection: () => setLegendDrawerOpen(false) }
