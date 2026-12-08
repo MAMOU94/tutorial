@@ -4109,7 +4109,6 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
             alt={title}
             onClick={canTapToCycle ? handleTapImage : undefined}
             className={`max-w-[95vw] max-h-[85vh] object-contain rounded-2xl shadow-2xl ring-1 ring-white/10 ${canTapToCycle ? 'cursor-pointer' : ''}`}
-            title={canTapToCycle ? 'Tap to cycle plot colors' : undefined}
           />
           {title && <div className="mt-6 text-white font-semibold bg-white/15 backdrop-blur-md px-8 py-3 rounded-full border border-white/20 shadow-xl">{title}</div>}
         </div>
@@ -4131,15 +4130,9 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
           {/* top bar */}
           <div className="plot-editor-topbar flex items-center justify-between px-3.5 py-1.5 h-11 shrink-0 gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="plot-editor-preview-badge">Preview</div>
-              {title && (
+              {title && String(title).trim().toLowerCase() !== 'exploratory chart' && (
                 <div className="plot-editor-title-chip truncate max-w-[380px]" title={title}>
                   {title}
-                </div>
-              )}
-              {canTapToCycle && (
-                <div className="plot-editor-cycle-badge whitespace-nowrap">
-                  ✦ Tap Plot To Cycle Colors
                 </div>
               )}
             </div>
@@ -4175,7 +4168,6 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     alt={title}
                     onClick={canTapToCycle ? handleTapImage : undefined}
                     className={`plot-editor-image rounded-xl shadow-2xl ${canTapToCycle ? 'cursor-pointer transition-[filter] duration-150 hover:brightness-[1.02]' : ''} ${(isApplyingTap || isApplyingPreview) ? 'opacity-95' : ''}`}
-                    title={canTapToCycle ? 'Tap to cycle plot colors' : undefined}
                   />
                   {editorDraft?.legend?.renderer === 'javascript' && buildLegendDisplayRows(editorDraft?.legend).filter((row) => row.type === 'group').map(({ group }) => {
                     const groupItems = buildLegendDisplayRows(editorDraft?.legend).filter((row) => row.type === 'item' && row.item.groupId === group.id);
