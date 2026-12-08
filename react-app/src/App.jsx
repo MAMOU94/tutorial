@@ -38791,9 +38791,48 @@ except Exception as _ngr_error:
       } else if (chartType === 'scatter') {
         addItem('element::points', 'Observations', '', { markType: 'point', symbol: 'circle', color: '#2563eb' });
       } else if (chartType === 'line' || chartType === 'area' || chartType === 'frequency_polygon') {
-        addItem(`element::${chartType}`, chartType === 'area' ? 'Area series' : 'Data line', '', {
-          markType: 'line', lineType: 'solid', color: '#2563eb'
-        });
+        const palette = PALETTE_OPTIONS.find((entry) => entry.value === colorScheme);
+        const paletteStops = String(palette?.swatch || '').match(/#[0-9a-f]{6}/gi) || [];
+        const paletteColor = (role) => {
+          if (paletteStops.length === 0) return role === 'line' ? '#0f766e' : '#2563eb';
+          const index = palette?.group === 'diverging'
+            ? (role === 'line' ? 0 : paletteStops.length - 1)
+            : palette?.group === 'sequential'
+              ? (role === 'line' ? paletteStops.length - 1 : paletteStops.length - 1)
+              : (role === 'line' ? Math.min(1, paletteStops.length - 1) : 0);
+          return paletteStops[index];
+        };
+        const lineColor = isValidHexColor(exploratoryChartColors?.lineColor)
+          ? exploratoryChartColors.lineColor
+          : paletteColor('line');
+        const pointColor = isValidHexColor(exploratoryChartColors?.pointColor)
+          ? exploratoryChartColors.pointColor
+          : (isValidHexColor(exploratoryChartColors?.mainColor) ? exploratoryChartColors.mainColor : paletteColor('main'));
+        if (chartType === 'line' || chartType === 'area') {
+          if (chartType === 'area' && elementEnabled('show_area', true)) {
+            const areaColor = isValidHexColor(exploratoryChartColors?.areaFillColor)
+              ? exploratoryChartColors.areaFillColor
+              : paletteColor('main');
+            addItem('element::area', 'Area fill', '', { markType: 'fill', symbol: 'square', color: areaColor });
+          }
+          if (elementEnabled('show_line', true)) {
+            addItem('element::line', 'Data line', '', {
+              markType: 'line', lineType: 'solid', lineWidth: 0.8, color: lineColor
+            });
+          }
+          if (elementEnabled('show_points', chartType === 'line')) {
+            addItem('element::points', 'Data points', '', { markType: 'point', symbol: 'circle', color: pointColor });
+          }
+        } else {
+          if (elementEnabled('show_frequency_line', true)) {
+            addItem('element::frequency_line', 'Frequency line', '', {
+              markType: 'line', lineType: 'solid', lineWidth: 0.8, color: lineColor
+            });
+          }
+          if (elementEnabled('show_frequency_points')) {
+            addItem('element::frequency_points', 'Frequency points', '', { markType: 'point', symbol: 'circle', color: pointColor });
+          }
+        }
       } else if (chartType === 'bar' || chartType === 'grouped_bar' || chartType === 'stacked_bar' || chartType === 'pareto') {
         addItem('element::bars', 'Bars', '', { markType: 'fill', symbol: 'square', color: '#2563eb' });
       } else if (chartType === 'pie') {
@@ -38835,6 +38874,8 @@ except Exception as _ngr_error:
     groupVar,
     groupVar2,
     activeOneValueDataType,
+    colorScheme,
+    exploratoryChartColors,
     getCategoricalLevelsForLegendVariable,
     manualColorTargets,
     activeColumns,
