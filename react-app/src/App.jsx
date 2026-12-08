@@ -2942,10 +2942,11 @@ const Modal = ({ isOpen, onClose, title, children }) => {
 };
 
 /* Standalone accordion section — must live outside ImageModal to avoid hooks error #310 */
-const AccordionSection = ({ sectionKey, icon, label, children, openSections, toggleSection }) => {
+const AccordionSection = ({ sectionKey, icon, label, children, openSections, toggleSection, activeSectionKey = '' }) => {
+  if (activeSectionKey && activeSectionKey !== sectionKey) return null;
   const isOpen = openSections[sectionKey];
   return (
-    <div className={`rounded-lg ${isOpen ? 'overflow-visible' : 'overflow-hidden'} border border-white/[0.07] bg-[#181818] accordion-section`}>
+    <div data-section-key={sectionKey} className={`rounded-lg ${isOpen ? 'overflow-visible' : 'overflow-hidden'} border border-white/[0.07] bg-[#181818] accordion-section`}>
       <button
         type="button"
         onClick={() => toggleSection(sectionKey)}
@@ -3374,7 +3375,12 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
 
   const [editorPanelOpen, setEditorPanelOpen] = useState(true);
   const [legendDrawerOpen, setLegendDrawerOpen] = useState(false);
+  const [activeEditorSection, setActiveEditorSection] = useState('');
   const [panelWidth, setPanelWidth] = useState(380);
+  useEffect(() => {
+    setActiveEditorSection('');
+    setLegendDrawerOpen(false);
+  }, [editor?.plotKey]);
   const isResizingRef = useRef(false);
   const resizeStartXRef = useRef(0);
   const resizeStartWidthRef = useRef(380);
@@ -3411,6 +3417,16 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     customElements: false
   });
   const toggleSection = (key) => setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
+  const toggleEditorSection = (key) => {
+    if (activeEditorSection === key) {
+      setActiveEditorSection('');
+      setOpenSections((prev) => ({ ...prev, [key]: false }));
+      return;
+    }
+    setLegendDrawerOpen(false);
+    setActiveEditorSection(key);
+    setOpenSections((prev) => ({ ...prev, [key]: true }));
+  };
 
   // Auto-apply draft changes after 600ms of inactivity (saves without needing to click Apply)
   const autoApplyTimerRef = useRef(null);
@@ -4274,14 +4290,14 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
         {/* ── RIGHT: Editor panel ──────────────────────────── */}
         {editorPanelOpen && (
           <div
-            className={`plot-editor-panel flex flex-col overflow-hidden rounded-none ${embedded && !panelOnly ? 'plot-editor-panel-embedded' : ''}`}
+            className={`plot-editor-panel relative flex flex-col overflow-visible rounded-none ${embedded && !panelOnly ? 'plot-editor-panel-embedded' : ''}`}
             style={panelOnly
-              ? { width: '100%', minWidth: 0, maxWidth: 'none', flexShrink: 0 }
-              : { width: panelWidth, minWidth: 260, maxWidth: 680, flexShrink: 0 }}
+              ? { width: 76, minWidth: 76, maxWidth: 76, flexShrink: 0, marginLeft: 'auto' }
+              : { width: 76, minWidth: 76, maxWidth: 76, flexShrink: 0 }}
             onClick={e => e.stopPropagation()}
           >
             {/* Editor header */}
-            <div className="plot-editor-panel-header flex items-center justify-between px-3 py-1.5 h-11 shrink-0">
+            <div className="plot-editor-panel-header flex items-center justify-between px-3 py-1.5 h-11 shrink-0" style={{ position: 'absolute', top: 0, right: 0, width: panelOnly ? 'min(380px, 100vw)' : Math.max(panelWidth, 380), maxWidth: 'calc(100vw - 24px)', zIndex: 110 }}>
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
                 Plot Customizer
               </span>
@@ -4338,9 +4354,58 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
             )}
 
             {/* Accordion sections */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-2.5 space-y-1.5">
+            <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto custom-scrollbar px-1.5 pb-2 pt-11">
+              {[
+                { key: 'labels', label: 'Labels', icon: <Type size={14} /> },
+                { key: 'positioning', label: 'Position', icon: <Crosshair size={14} /> },
+                { key: 'sizes', label: 'Font sizes', icon: <Type size={14} /> },
+                { key: 'axes', label: 'Axis', icon: <SlidersHorizontal size={14} /> },
+                ...(typeof editor?.renderPalettePanel === 'function' ? [{ key: 'palette', label: 'Palette', icon: <Palette size={14} /> }] : []),
+                ...(typeof editor?.renderElementPanel === 'function' ? [{ key: 'elements', label: 'Plot elements', icon: <SlidersHorizontal size={14} /> }] : []),
+                { key: 'legend', label: 'Legend', icon: <Palette size={14} /> },
+                { key: 'customElements', label: 'Custom', icon: <PlusCircle size={14} /> },
+                { key: 'notes', label: 'Notes', icon: <FileText size={14} /> }
+              ].map((item) => {
+                const isActive = item.key === 'legend' ? legendDrawerOpen : activeEditorSection === item.key;
+                const handleSelect = () => {
+                  if (item.key === 'legend') {
+                    setActiveEditorSection('');
+                    setLegendDrawerOpen((open) => !open);
+                  } else {
+                    setLegendDrawerOpen(false);
+                    toggleEditorSection(item.key);
+                  }
+                };
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={handleSelect}
+                    aria-label={item.label}
+                    aria-pressed={isActive}
+                    title={item.label}
+                    className={`flex w-full shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-center transition-colors ${isActive ? 'bg-white/[0.12] text-white' : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'}`}
+                  >
+                    {item.icon}
+                    <span className="text-[8px] font-semibold leading-tight">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {editorPanelOpen && (
+          <div
+            className={`plot-editor-legend-drawer absolute bottom-0 z-[90] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${activeEditorSection ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-5 opacity-0 pointer-events-none'}`}
+            aria-hidden={!activeEditorSection}
+            style={panelOnly
+              ? { top: '44px', right: '80px', width: 'min(400px, calc(100% - 80px))' }
+              : { top: '44px', right: '80px', width: `min(${panelWidth}px, calc(100% - 160px))` }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="plot-editor-legend-scroll min-h-0 flex-1 overflow-y-auto custom-scrollbar p-2.5 space-y-1.5">
 
-              <AccordionSection sectionKey="labels" icon={<Type size={13} />} label="Labels" openSections={openSections} toggleSection={toggleSection}>
+              <AccordionSection sectionKey="labels" icon={<Type size={13} />} label="Labels" openSections={openSections} toggleSection={toggleEditorSection} activeSectionKey={activeEditorSection || '__none__'}>
                 <div className="space-y-2.5 pt-0.5">
                   {[{ field: 'title', colorField: 'titleColor', label: 'Title' }, { field: 'xLabel', colorField: 'xLabelColor', label: 'X Label' }, { field: 'yLabel', colorField: 'yLabelColor', label: 'Y Label' }, { field: 'info', colorField: 'infoColor', label: 'Info / Caption' }].map(({ field, colorField, label }) => (
                     <div key={field}>
@@ -4408,7 +4473,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 </div>
               </AccordionSection>
 
-              <AccordionSection sectionKey="positioning" icon={<ChevronRight size={13} />} label="Positioning" openSections={openSections} toggleSection={toggleSection}>
+              <AccordionSection sectionKey="positioning" icon={<ChevronRight size={13} />} label="Positioning" openSections={openSections} toggleSection={toggleEditorSection} activeSectionKey={activeEditorSection || '__none__'}>
                 <div className="space-y-2 pt-0.5">
                   <div className="px-1 text-[9px] text-stone-500">0% = left/top · 100% = right/bottom</div>
                   {[
@@ -4447,7 +4512,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 </div>
               </AccordionSection>
 
-              <AccordionSection sectionKey="sizes" icon={<Type size={13} />} label="Font Sizes (px)" openSections={openSections} toggleSection={toggleSection}>
+              <AccordionSection sectionKey="sizes" icon={<Type size={13} />} label="Font Sizes (px)" openSections={openSections} toggleSection={toggleEditorSection} activeSectionKey={activeEditorSection || '__none__'}>
                 <div className="space-y-1 pt-0.5">
                   {[{ field: 'titleSize', label: 'Title' }, { field: 'xLabelSize', label: 'X Label' }, { field: 'yLabelSize', label: 'Y Label' }, { field: 'axisTickSize', label: 'Axis Ticks' }].map(({ field, label }) => (
                     <div key={field} className="flex items-center justify-between gap-2 py-0.5 border-b border-white/[0.03] last:border-none">
@@ -4464,7 +4529,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 </div>
               </AccordionSection>
 
-              <AccordionSection sectionKey="axes" icon={<SlidersHorizontal size={13} />} label="Axis Gradient" openSections={openSections} toggleSection={toggleSection}>
+              <AccordionSection sectionKey="axes" icon={<SlidersHorizontal size={13} />} label="Axis Gradient" openSections={openSections} toggleSection={toggleEditorSection} activeSectionKey={activeEditorSection || '__none__'}>
                 <div className="space-y-2 pt-0.5">
                   {['x', 'y'].map(axis => (
                     <div key={axis} className="space-y-1 p-2 rounded-lg bg-[#1a1a1a] border border-white/[0.06]">
@@ -4488,14 +4553,14 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
 
               {/* Palette */}
               {typeof editor?.renderPalettePanel === 'function' && (
-                <AccordionSection sectionKey="palette" icon={<Palette size={13} />} label="Color Palette" openSections={openSections} toggleSection={toggleSection}>
+                <AccordionSection sectionKey="palette" icon={<Palette size={13} />} label="Color Palette" openSections={openSections} toggleSection={toggleEditorSection} activeSectionKey={activeEditorSection || '__none__'}>
                   {editor.renderPalettePanel()}
                 </AccordionSection>
               )}
 
               {/* Plot elements */}
               {typeof editor?.renderElementPanel === 'function' && (
-                <AccordionSection sectionKey="elements" icon={<SlidersHorizontal size={13} />} label="Plot Elements" openSections={openSections} toggleSection={toggleSection}>
+                <AccordionSection sectionKey="elements" icon={<SlidersHorizontal size={13} />} label="Plot Elements" openSections={openSections} toggleSection={toggleEditorSection} activeSectionKey={activeEditorSection || '__none__'}>
                   {editor.renderElementPanel()}
                 </AccordionSection>
               )}
@@ -4511,7 +4576,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
               </button>
 
               {/* Custom elements */}
-              <AccordionSection sectionKey="customElements" icon={<PlusCircle size={13} />} label="Custom Elements" openSections={openSections} toggleSection={toggleSection}>
+              <AccordionSection sectionKey="customElements" icon={<PlusCircle size={13} />} label="Custom Elements" openSections={openSections} toggleSection={toggleEditorSection} activeSectionKey={activeEditorSection || '__none__'}>
                 {typeof editor?.renderCustomElementControls === 'function' ? (
                   editor.renderCustomElementControls()
                 ) : (
@@ -4563,7 +4628,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 )}
               </AccordionSection>
 
-              <AccordionSection sectionKey="notes" icon={<FileText size={13} />} label="Additional Notes" openSections={openSections} toggleSection={toggleSection}>
+              <AccordionSection sectionKey="notes" icon={<FileText size={13} />} label="Additional Notes" openSections={openSections} toggleSection={toggleEditorSection} activeSectionKey={activeEditorSection || '__none__'}>
                 <div className="pt-0.5">
                   <textarea
                     value={editorDraft.info || ''}
@@ -4582,8 +4647,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
           <div
             className={`plot-editor-legend-drawer absolute bottom-0 z-[90] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${legendDrawerOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-5 opacity-0 pointer-events-none'}`}
             style={panelOnly
-              ? { top: 0, right: '100%', width: 'min(400px, 100%)' }
-              : { top: '44px', right: `calc(${panelWidth}px + 4px)`, width: `min(400px, calc(100% - ${panelWidth}px - 80px))` }}
+              ? { top: '44px', right: '80px', width: 'min(400px, calc(100% - 80px))' }
+              : { top: '44px', right: '80px', width: `min(${panelWidth}px, calc(100% - 160px))` }}
             aria-hidden={!legendDrawerOpen}
             onClick={(event) => event.stopPropagation()}
           >
