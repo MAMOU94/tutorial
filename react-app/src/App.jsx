@@ -3375,12 +3375,14 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
 
   const [editorPanelOpen, setEditorPanelOpen] = useState(true);
   const [legendDrawerOpen, setLegendDrawerOpen] = useState(false);
-  const [activeEditorSection, setActiveEditorSection] = useState('');
+  const [activeEditorSection, setActiveEditorSection] = useState(panelOnly ? 'labels' : '');
   const [panelWidth, setPanelWidth] = useState(520);
+  const editorDrawerWidth = panelOnly ? 520 : panelWidth;
   useEffect(() => {
-    setActiveEditorSection('');
+    setActiveEditorSection(panelOnly ? 'labels' : '');
     setLegendDrawerOpen(false);
-  }, [editor?.plotKey]);
+    if (panelOnly) setOpenSections((previous) => ({ ...previous, labels: true }));
+  }, [editor?.plotKey, panelOnly]);
   const isResizingRef = useRef(false);
   const resizeStartXRef = useRef(0);
   const resizeStartWidthRef = useRef(520);
@@ -3404,7 +3406,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   }, [panelWidth]);
-  const renderDrawerResizeHandle = (label) => (
+  const renderDrawerResizeHandle = (label) => !panelOnly && (
     <button
       type="button"
       aria-label={`Resize ${label} panel`}
@@ -3419,7 +3421,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   );
 
   const [openSections, setOpenSections] = useState({
-    labels: false,
+    labels: panelOnly,
     positioning: false,
     sizes: false,
     axes: false,
@@ -4281,12 +4283,12 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
           <div
             className={`plot-editor-panel relative flex flex-col overflow-visible rounded-none ${embedded && !panelOnly ? 'plot-editor-panel-embedded' : ''}`}
             style={panelOnly
-              ? { width: 76, minWidth: 76, maxWidth: 76, flexShrink: 0, marginLeft: 'auto' }
-              : { width: 76, minWidth: 76, maxWidth: 76, flexShrink: 0 }}
+              ? { width: 80, minWidth: 80, maxWidth: 80, flexShrink: 0, marginLeft: 'auto' }
+              : { width: 80, minWidth: 80, maxWidth: 80, flexShrink: 0 }}
             onClick={e => e.stopPropagation()}
           >
             {/* Editor header */}
-            <div className="plot-editor-panel-header flex items-center justify-between px-3 py-1.5 h-11 shrink-0" style={{ position: 'absolute', top: 0, right: 0, width: Math.max(panelWidth, 380), maxWidth: 'calc(100vw - 24px)', zIndex: 110 }}>
+            <div className="plot-editor-panel-header flex items-center justify-between px-3 py-1.5 h-11 shrink-0" style={{ position: 'absolute', top: 0, right: 80, width: `min(${editorDrawerWidth}px, calc(100vw - 120px))`, zIndex: 110 }}>
               <div className="flex items-center gap-1.5 shrink-0">
                 {panelOnly && (
                   <button
@@ -4384,7 +4386,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
           <div
             className={`plot-editor-legend-drawer absolute bottom-0 z-[90] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${activeEditorSection ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-5 opacity-0 pointer-events-none'}`}
             aria-hidden={!activeEditorSection}
-            style={{ top: '44px', right: '80px', width: `min(${panelWidth}px, calc(100% - 80px))` }}
+            style={{ top: '44px', right: '80px', width: `min(${editorDrawerWidth}px, calc(100% - 80px))` }}
             onClick={(event) => event.stopPropagation()}
           >
             {renderDrawerResizeHandle(activeEditorSection || 'editor')}
@@ -4631,7 +4633,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
         {editorPanelOpen && (
           <div
             className={`plot-editor-legend-drawer absolute bottom-0 z-[90] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${legendDrawerOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-5 opacity-0 pointer-events-none'}`}
-            style={{ top: '44px', right: '80px', width: `min(${panelWidth}px, calc(100% - 80px))` }}
+            style={{ top: '44px', right: '80px', width: `min(${editorDrawerWidth}px, calc(100% - 80px))` }}
             aria-hidden={!legendDrawerOpen}
             onClick={(event) => event.stopPropagation()}
           >
