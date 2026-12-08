@@ -2996,11 +2996,11 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     if (!Number.isFinite(numeric)) return 0;
     return Math.max(0, Math.min(40, Math.round(numeric)));
   };
-  // For pixel-nudge offsets: allow negative values so user can shift overlays in any direction
+  // Allow unit label offsets in either direction, up to 500 px.
   const normalizeOffsetValue = (value) => {
     const numeric = Number(value);
     if (!Number.isFinite(numeric)) return 0;
-    return Math.max(-200, Math.min(200, Math.round(numeric)));
+    return Math.max(-500, Math.min(500, Math.round(numeric)));
   };
   const normalizeSizeValue = (value, fallback = 12) => {
     const numeric = Number(value);
@@ -4417,6 +4417,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                               <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400 shrink-0">Unit Nudge X</label>
                               <input
                                 type="number"
+                                min={-500}
+                                max={500}
                                 value={editorDraft[field === 'xLabel' ? 'xUnitsOffsetX' : 'yUnitsOffsetX'] ?? 0}
                                 onChange={e => setEditorDraft(prev => ({ ...prev, [field === 'xLabel' ? 'xUnitsOffsetX' : 'yUnitsOffsetX']: e.target.value }))}
                                 className="w-14 bg-[#141414] border border-white/[0.1] rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-100 text-center"
@@ -4424,6 +4426,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                               <label className="text-[9px] font-bold uppercase tracking-wider text-slate-400 shrink-0 ml-1">Y</label>
                               <input
                                 type="number"
+                                min={-500}
+                                max={500}
                                 value={editorDraft[field === 'xLabel' ? 'xUnitsOffsetY' : 'yUnitsOffsetY'] ?? 0}
                                 onChange={e => setEditorDraft(prev => ({ ...prev, [field === 'xLabel' ? 'xUnitsOffsetY' : 'yUnitsOffsetY']: e.target.value }))}
                                 className="w-14 bg-[#141414] border border-white/[0.1] rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-100 text-center"
@@ -8182,11 +8186,11 @@ function App() {
     const numeric = Number(value);
     return Number.isFinite(numeric) ? Math.max(0, Math.min(100, Math.round(numeric))) : fallback;
   };
-  // Allows negative pixel offsets for overlay nudging (-200..200)
+  // Allows unit label offsets in either direction (-500..500 px).
   const normalizeEditorOffset = (value) => {
     const numeric = Number(value);
     if (!Number.isFinite(numeric)) return 0;
-    return Math.max(-200, Math.min(200, Math.round(numeric)));
+    return Math.max(-500, Math.min(500, Math.round(numeric)));
   };
   const normalizeEditorTextSize = (value, fallback = 12) => {
     const numeric = Number(value);
