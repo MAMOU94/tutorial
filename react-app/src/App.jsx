@@ -3123,7 +3123,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     const fallbackKey = `item_${index + 1}`;
     const key = String(source.key ?? source.id ?? source.label ?? fallbackKey).trim() || fallbackKey;
     const label = String(source.label ?? key).trim() || key;
-    const markType = ['point', 'line', 'box', 'fill'].includes(String(source.markType || source.mark_type).toLowerCase())
+    const markType = ['point', 'line', 'box', 'boxplot', 'boxplot_solid', 'fill'].includes(String(source.markType || source.mark_type).toLowerCase())
       ? String(source.markType || source.mark_type).toLowerCase()
       : 'point';
     const symbol = ['circle', 'square', 'diamond', 'triangle', 'plus', 'cross'].includes(String(source.symbol || '').toLowerCase())
@@ -3140,6 +3140,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       colorKey: String(source.colorKey ?? source.color_key ?? source.manualColorKey ?? '').trim(),
       label,
       color: normalizeLegendColor(source.color),
+      colorOverride: source.colorOverride === true || source.color_override === true,
       markType,
       symbol,
       lineType,
@@ -3174,12 +3175,36 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       .map((item, index) => {
         const detectedItem = detectedByKey.get(item.analysisKey);
         if (!detectedItem) return item;
+        const isPlotElement = [item.analysisKey, item.key, detectedItem.key, detectedItem.analysisKey]
+          .some((key) => String(key || '').startsWith('element::'));
+        const markType = isPlotElement && ['boxplot', 'boxplot_solid'].includes(item.markType)
+          ? (detectedItem.markType || 'point')
+          : item.markType;
+        const usesPlotPalette = ['boxplot', 'boxplot_solid'].includes(markType) && !isPlotElement;
         return normalizeLegendItem({
           ...item,
-          color: normalizeLegendColor(detectedItem.color) || item.color,
+          markType,
+          color: usesPlotPalette
+            ? (normalizeLegendColor(detectedItem.color) || item.color)
+            : item.colorOverride ? item.color : (normalizeLegendColor(detectedItem.color) || item.color),
+          colorOverride: usesPlotPalette ? false : item.colorOverride,
           colorKey: String(detectedItem.manualColorKey || detectedItem.colorKey || item.colorKey || '').trim()
         }, index);
       });
+    const groupOrder = new Map(normalizeLegendGroups(source.groups).map((group, index) => [group.id, index]));
+    const earliestGroupByKey = new Map();
+    items.forEach((item) => {
+      const groupIndex = groupOrder.get(item.groupId);
+      if (!item.enabled || groupIndex === undefined) return;
+      const previousIndex = earliestGroupByKey.get(item.analysisKey);
+      if (previousIndex === undefined || groupIndex < previousIndex) earliestGroupByKey.set(item.analysisKey, groupIndex);
+    });
+    const exclusiveItems = items.map((item) => {
+      const groupIndex = groupOrder.get(item.groupId);
+      return item.enabled && groupIndex !== undefined && groupIndex > earliestGroupByKey.get(item.analysisKey)
+        ? { ...item, enabled: false }
+        : item;
+    });
     return {
       title: String(source.title || '').trim(),
       titleColor: normalizeLegendColor(source.titleColor ?? source.title_color),
@@ -3191,7 +3216,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       rX: normalizeLabelPosition(source.rX ?? source.r_x, 98),
       rY: normalizeLabelPosition(source.rY ?? source.r_y, 98),
       groups: normalizeLegendGroups(source.groups),
-      items
+      items: exclusiveItems
     };
   };
   const buildLegendDisplayRows = (legendConfig) => {
@@ -3384,8 +3409,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   const [editorPanelOpen, setEditorPanelOpen] = useState(true);
   const [legendDrawerOpen, setLegendDrawerOpen] = useState(false);
   const [selectedLegendItemId, setSelectedLegendItemId] = useState('');
-  const [detectedLegendPickerOpen, setDetectedLegendPickerOpen] = useState(false);
-  const [detectedLegendGroupId, setDetectedLegendGroupId] = useState('');
+  const [inlineLegendItemId, setInlineLegendItemId] = useState('');
   const [activeEditorSection, setActiveEditorSection] = useState(panelOnly ? 'labels' : '');
   const [panelWidth, setPanelWidth] = useState(520);
   const editorDrawerWidth = panelOnly ? 520 : panelWidth;
@@ -3393,8 +3417,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     setActiveEditorSection(panelOnly ? 'labels' : '');
     setLegendDrawerOpen(false);
     setSelectedLegendItemId('');
-    setDetectedLegendPickerOpen(false);
-    setDetectedLegendGroupId('');
+    setInlineLegendItemId('');
     if (panelOnly) setOpenSections((previous) => ({ ...previous, labels: true }));
   }, [editor?.plotKey, panelOnly]);
   const isResizingRef = useRef(false);
@@ -3459,7 +3482,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   const openLegendItemEditor = (itemId) => {
     setSelectedLegendItemId(String(itemId || ''));
     setActiveEditorSection('');
-    setDetectedLegendPickerOpen(false);
+    setInlineLegendItemId('');
     setLegendDrawerOpen(true);
   };
   const activeLegendItem = (editorDraft?.legend?.items || []).find((item) => item.id === selectedLegendItemId) || null;
@@ -3614,6 +3637,9 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     const current = normalizeLegendItems(editorDraft?.legend?.items);
     const key = String(detectedItem?.key || '').trim();
     if (!key) return;
+    const groups = normalizeLegendGroups(editorDraft?.legend?.groups);
+    const otherGroupIds = new Set(groups.filter((group) => group.id !== groupId).map((group) => group.id));
+    if (selected && current.some((item) => item.analysisKey === key && item.enabled && otherGroupIds.has(item.groupId))) return;
     const existingIndex = current.findIndex((item) => item.analysisKey === key && (item.groupId || '') === groupId);
     if (existingIndex >= 0) {
       current[existingIndex] = normalizeLegendItem({ ...current[existingIndex], enabled: Boolean(selected) }, existingIndex);
@@ -3644,20 +3670,108 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   };
 
   const renderDetectedLegendSelector = (groupId = '') => {
-    const selectedCount = (editorDraft?.legend?.items || []).filter((item) => (
-      item.enabled !== false && (item.groupId || '') === groupId
-    )).length;
+    const inlineItem = (editorDraft?.legend?.items || []).find((item) => item.id === inlineLegendItemId && (item.groupId || '') === groupId);
+    const groups = normalizeLegendGroups(editorDraft?.legend?.groups);
+    const otherGroupIds = new Set(groups.filter((group) => group.id !== groupId).map((group) => group.id));
+    const currentItems = normalizeLegendItems(editorDraft?.legend?.items);
+    const assignedToOtherGroups = new Set(currentItems
+      .filter((item) => item.enabled && otherGroupIds.has(item.groupId))
+      .map((item) => item.analysisKey));
+    const availableLegendItems = detectedLegendItems.filter((item) => {
+      const key = String(item?.key || '').trim();
+      return !assignedToOtherGroups.has(key);
+    });
     return (
-      <button
-        type="button"
-        onClick={() => { setDetectedLegendGroupId(groupId); setDetectedLegendPickerOpen(true); }}
-        className="flex w-full items-center gap-2 rounded-lg border border-white/[0.06] bg-[#171615] px-2.5 py-2 text-left hover:border-white/[0.14] hover:bg-white/[0.03]"
-      >
-        <Palette size={12} className="shrink-0 text-slate-400" />
-        <span className="min-w-0 flex-1 text-[10px] font-bold uppercase tracking-wider text-slate-300">Detected Legend Labels</span>
-        <span className="text-[9px] text-slate-500">{selectedCount} selected</span>
-        <ChevronRight size={12} className="shrink-0 text-slate-500" />
-      </button>
+      <div className="relative max-h-64 overflow-hidden rounded-lg border border-white/[0.06] bg-[#171615] p-2">
+        <div className={`space-y-1.5 transition-all duration-200 ${inlineItem ? '-translate-x-full opacity-0 pointer-events-none' : 'translate-x-0 opacity-100'}`}>
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">Detected legend labels</div>
+            <div className="text-[9px] text-slate-500">Select entries for this group</div>
+          </div>
+          <div className="max-h-52 space-y-1 overflow-y-auto custom-scrollbar">
+            {availableLegendItems.length > 0 ? availableLegendItems.map((detectedItem, index) => {
+              const selectedItem = (editorDraft?.legend?.items || []).find((item) => (
+                String(item.analysisKey || item.key) === String(detectedItem.key)
+                && (item.groupId || '') === groupId
+              ));
+              return (
+                <div key={detectedItem.key || `detected_legend_${index}`} className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1 transition-colors hover:border-white/[0.14]">
+                  <input
+                    type="checkbox"
+                    checked={selectedItem?.enabled === true && (selectedItem?.groupId || '') === groupId}
+                    onChange={(event) => setDetectedLegendItemSelected(detectedItem, event.target.checked, groupId)}
+                    aria-label={`Add ${detectedItem.label || detectedItem.key} to this legend group`}
+                    className="ml-1 h-3.5 w-3.5 shrink-0 rounded border-white/20 bg-[#141414] text-white focus:ring-zinc-500/40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const itemId = selectedItem?.enabled ? selectedItem.id : setDetectedLegendItemSelected(detectedItem, true, groupId);
+                      if (itemId) setInlineLegendItemId(itemId);
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-white/[0.05]"
+                    title={`Edit ${detectedItem.label || detectedItem.key} legend settings`}
+                  >
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-200">{detectedItem.label || detectedItem.key}</span>
+                    <span className="max-w-[38%] truncate text-[9px] text-slate-500" title={detectedItem.key}>{selectedItem?.markType || detectedItem.kind || detectedItem.markType || detectedItem.key}</span>
+                    <ChevronRight size={12} className="shrink-0 text-slate-500" />
+                  </button>
+                </div>
+              );
+            }) : <div className="rounded-lg border border-dashed border-white/[0.08] px-2 py-3 text-center text-[10px] text-slate-500">{detectedLegendItems.length > 0 ? 'All detected labels are assigned to earlier groups.' : 'No legend elements were detected for this plot.'}</div>}
+          </div>
+        </div>
+        {inlineItem && (
+          <div className="absolute inset-0 overflow-y-auto custom-scrollbar bg-[#171615] p-2 transition-all duration-200">
+            <button type="button" onClick={() => setInlineLegendItemId('')} className="mb-2 flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[10px] font-medium text-slate-300 hover:bg-white/[0.05]">
+              <ArrowLeft size={12} />{inlineItem.label || inlineItem.key}
+            </button>
+            <div className="space-y-2 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-2">
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="block text-[9px] text-slate-400">Legend Mark
+                  <select value={inlineItem.markType || 'point'} onChange={(event) => patchLegendItem(inlineItem.id, { markType: event.target.value })} className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200">
+                    <option value="point">Point</option><option value="line">Line</option><option value="box">Box</option>{![inlineItem.analysisKey, inlineItem.key].some((key) => String(key || '').startsWith('element::')) && <><option value="boxplot">Boxplot</option><option value="boxplot_solid">Solid boxplot</option></>}<option value="fill">Fill</option>
+                  </select>
+                </label>
+                <label className="block text-[9px] text-slate-400">Legend Label
+                  <input type="text" value={inlineItem.label || ''} onChange={(event) => patchLegendItem(inlineItem.id, { label: event.target.value })} className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200" />
+                </label>
+                {!['boxplot', 'boxplot_solid'].includes(inlineItem.markType) && <label className="col-span-2 block text-[9px] text-slate-400">Legend Color
+                  <div className="mt-0.5 flex items-center gap-1.5">
+                    <input type="color" value={normalizeLegendColor(inlineItem.color) || '#94a3b8'} onChange={(event) => patchLegendItem(inlineItem.id, { color: event.target.value })} title={inlineItem.color || 'Choose item color'} className="h-7 w-9 cursor-pointer rounded border border-white/20 bg-transparent p-0.5" />
+                    <span className="font-mono text-[10px] text-slate-500">{inlineItem.color || 'Choose a color'}</span>
+                  </div>
+                </label>}
+              </div>
+              {inlineItem.markType === 'point' && <div className="text-[9px] text-slate-400">
+                <div className="mb-1">Point Symbol</div>
+                <div role="group" aria-label={`Point symbol for ${inlineItem.label || inlineItem.key}`} className="flex flex-wrap items-center gap-1">
+                  {[
+                    ['circle', <circle cx="8" cy="8" r="4.3" fill="currentColor" />],
+                    ['square', <rect x="3.7" y="3.7" width="8.6" height="8.6" rx="0.7" fill="currentColor" />],
+                    ['diamond', <polygon points="8,2.4 13.6,8 8,13.6 2.4,8" fill="currentColor" />],
+                    ['triangle', <polygon points="8,2.8 13.3,12.7 2.7,12.7" fill="currentColor" />],
+                    ['plus', <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />],
+                    ['cross', <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />]
+                  ].map(([symbol, shape]) => (
+                    <button key={symbol} type="button" title={symbol[0].toUpperCase() + symbol.slice(1)} aria-label={`${symbol[0].toUpperCase() + symbol.slice(1)} symbol`} aria-pressed={(inlineItem.symbol || 'circle') === symbol} onClick={() => patchLegendItem(inlineItem.id, { symbol })} className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${(inlineItem.symbol || 'circle') === symbol ? 'border-cyan-400/70 bg-cyan-400/10' : 'border-white/10 bg-[#141414] hover:border-white/30'}`} style={{ color: inlineItem.color || '#cbd5e1' }}>
+                      <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4">{shape}</svg>
+                    </button>
+                  ))}
+                </div>
+              </div>}
+              {inlineItem.markType === 'line' && <label className="block text-[9px] text-slate-400">Line Style
+                <select value={inlineItem.lineType || 'solid'} onChange={(event) => patchLegendItem(inlineItem.id, { lineType: event.target.value })} className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200">
+                  <option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="dotdash">Dot dash</option><option value="longdash">Long dash</option><option value="twodash">Two dash</option>
+                </select>
+              </label>}
+              {(inlineItem.markType === 'line' || inlineItem.markType === 'point') && <label className="block text-[9px] text-slate-400">Line Width: {Number(inlineItem.lineWidth || 0.8).toFixed(2)}
+                <input type="range" min="0.2" max="2" step="0.1" value={inlineItem.lineWidth || 0.8} onChange={(event) => patchLegendItem(inlineItem.id, { lineWidth: Number(event.target.value) })} className="mt-1 w-full accent-slate-500" />
+              </label>}
+            </div>
+          </div>
+        )}
+      </div>
     );
   };
 
@@ -3666,7 +3780,12 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     const next = current.map((item, index) => {
       const safeItem = normalizeLegendItem(item, index);
       if (safeItem.id !== itemId) return safeItem;
-      return normalizeLegendItem({ ...safeItem, ...(patch || {}) }, index);
+      return normalizeLegendItem({
+        ...safeItem,
+        ...(patch || {}),
+        ...(['boxplot', 'boxplot_solid'].includes(patch?.markType) ? { colorOverride: false } : {}),
+        ...(Object.prototype.hasOwnProperty.call(patch, 'color') && !['boxplot', 'boxplot_solid'].includes(patch?.markType) ? { colorOverride: true } : {})
+      }, index);
     });
     updateLegendItems(next);
   };
@@ -4069,6 +4188,25 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   ctx.lineTo(markX + legendFontSize * 1.8, centerY);
                   ctx.stroke();
                   ctx.setLineDash([]);
+                } else if (['boxplot', 'boxplot_solid'].includes(item.markType)) {
+                  const centerX = markX + legendFontSize * 0.9;
+                  const halfWidth = legendFontSize * 0.32;
+                  const halfHeight = legendFontSize * 0.3;
+                  if (item.markType === 'boxplot_solid') {
+                    ctx.globalAlpha = 1;
+                    ctx.fillRect(centerX - halfWidth, centerY - halfHeight, halfWidth * 2, halfHeight * 2);
+                  }
+                  ctx.beginPath();
+                  ctx.moveTo(centerX, centerY - legendFontSize * 0.55);
+                  ctx.lineTo(centerX, centerY + legendFontSize * 0.55);
+                  ctx.moveTo(centerX - halfWidth * 0.55, centerY - legendFontSize * 0.55);
+                  ctx.lineTo(centerX + halfWidth * 0.55, centerY - legendFontSize * 0.55);
+                  ctx.moveTo(centerX - halfWidth * 0.55, centerY + legendFontSize * 0.55);
+                  ctx.lineTo(centerX + halfWidth * 0.55, centerY + legendFontSize * 0.55);
+                  ctx.rect(centerX - halfWidth, centerY - halfHeight, halfWidth * 2, halfHeight * 2);
+                  ctx.moveTo(centerX - halfWidth, centerY);
+                  ctx.lineTo(centerX + halfWidth, centerY);
+                  ctx.stroke();
                 } else {
                   const markerX = markX + legendFontSize * 0.9;
                   const radius = legendFontSize * 0.25;
@@ -4207,6 +4345,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                           {groupItems.map(({ item }, index) => {
                             const dash = { solid: 'solid', dashed: 'dashed', dotted: 'dotted', dotdash: 'dashed', longdash: 'dashed', twodash: 'dashed' }[item.lineType] || 'solid';
                             const isLine = item.markType === 'line';
+                            const isBoxplot = ['boxplot', 'boxplot_solid'].includes(item.markType);
+                            const isSolidBoxplot = item.markType === 'boxplot_solid';
                             return (
                               <button
                                 key={item.id || `legend_preview_${index}`}
@@ -4217,7 +4357,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                                 style={{ color: editorDraft.legend.textColor || '#334155' }}
                               >
                                 <span className="relative flex h-3 w-6 shrink-0 items-center justify-center">
-                                  {isLine ? <span className="w-full" style={{ borderTop: `${Math.max(1, Number(item.lineWidth || 0.8) * 1.5)}px ${dash} ${item.color || '#2563eb'}` }} /> : <span className="h-2.5 w-2.5" style={{ background: item.markType === 'fill' ? `${item.color || '#2563eb'}66` : item.color || '#2563eb', border: item.markType === 'box' ? `1px solid ${item.color || '#2563eb'}` : 'none', borderRadius: item.symbol === 'circle' ? '50%' : item.symbol === 'diamond' ? '1px' : '2px', transform: item.symbol === 'diamond' ? 'rotate(45deg)' : 'none' }} />}
+                                  {isLine ? <span className="w-full" style={{ borderTop: `${Math.max(1, Number(item.lineWidth || 0.8) * 1.5)}px ${dash} ${item.color || '#2563eb'}` }} /> : isBoxplot ? <svg aria-hidden="true" viewBox="0 0 24 16" className="h-4 w-6" style={{ color: item.color || '#2563eb' }}><path d="M12 1v3M12 12v3M9 1h6M9 15h6" fill="none" stroke="currentColor" strokeWidth="1.5" /><rect x="8" y="4" width="8" height="8" fill="currentColor" fillOpacity={isSolidBoxplot ? 1 : 0.25} stroke="currentColor" strokeWidth="1.5" /><path d="M8 8h8" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg> : <span className="h-2.5 w-2.5" style={{ background: item.markType === 'fill' ? `${item.color || '#2563eb'}66` : item.color || '#2563eb', border: item.markType === 'box' ? `1px solid ${item.color || '#2563eb'}` : 'none', borderRadius: item.symbol === 'circle' ? '50%' : item.symbol === 'diamond' ? '1px' : '2px', transform: item.symbol === 'diamond' ? 'rotate(45deg)' : 'none' }} />}
                                 </span>
                                 <span className="min-w-0 break-words [overflow-wrap:anywhere]">{item.label || item.key}</span>
                               </button>
@@ -4336,10 +4476,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 const handleSelect = () => {
                   if (item.key === 'legend') {
                     setActiveEditorSection('');
-                    setDetectedLegendPickerOpen(false);
                     setLegendDrawerOpen((open) => !open);
                   } else {
-                    setDetectedLegendPickerOpen(false);
                     setLegendDrawerOpen(false);
                     toggleEditorSection(item.key);
                   }
@@ -4651,71 +4789,6 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
         )}
         {editorPanelOpen && (
           <div
-            className={`plot-editor-legend-drawer absolute bottom-0 z-[100] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${detectedLegendPickerOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : '-translate-x-4 opacity-0 pointer-events-none'}`}
-            style={{
-              top: '44px',
-              right: `calc(80px + min(${editorDrawerWidth}px, calc(100% - 80px)))`,
-              width: `min(240px, calc(100% - 80px - min(${editorDrawerWidth}px, calc(100% - 80px))))`
-            }}
-            aria-hidden={!detectedLegendPickerOpen}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/[0.08] px-1 pb-2">
-              <div className="min-w-0">
-                <div className="truncate text-[10px] font-bold uppercase tracking-wider text-slate-200">Detected Legend Labels</div>
-                <div className="text-[9px] text-slate-500">Select an entry to edit it</div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetectedLegendPickerOpen(false)}
-                className="rounded p-1 text-slate-400 hover:bg-white/[0.08] hover:text-white"
-                title="Close detected labels"
-                aria-label="Close detected labels"
-              ><X size={13} /></button>
-            </div>
-            <div className="plot-editor-legend-scroll min-h-0 flex-1 space-y-1 overflow-y-auto custom-scrollbar">
-              {detectedLegendItems.length > 0 ? detectedLegendItems.map((detectedItem, index) => {
-                const selectedItem = (editorDraft?.legend?.items || []).find((item) => (
-                  String(item.analysisKey || item.key) === String(detectedItem.key)
-                  && (item.groupId || '') === detectedLegendGroupId
-                ));
-                return (
-                  <div key={detectedItem.key || `detected_legend_picker_${index}`} className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-1">
-                    <input
-                      type="checkbox"
-                      checked={selectedItem?.enabled === true}
-                      onChange={(event) => {
-                        setDetectedLegendItemSelected(detectedItem, event.target.checked, detectedLegendGroupId);
-                        if (!event.target.checked && selectedLegendItemId === selectedItem?.id) setSelectedLegendItemId('');
-                      }}
-                      aria-label={`Add ${detectedItem.label || detectedItem.key} to this legend group`}
-                      className="ml-1 h-3.5 w-3.5 shrink-0 rounded border-white/20 bg-[#141414] text-white focus:ring-zinc-500/40"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const itemId = selectedItem?.enabled
-                          ? selectedItem.id
-                          : setDetectedLegendItemSelected(detectedItem, true, detectedLegendGroupId);
-                        if (!itemId) return;
-                        setSelectedLegendItemId(itemId);
-                        setDetectedLegendPickerOpen(false);
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-left hover:bg-white/[0.05]"
-                      title={`Edit ${detectedItem.label || detectedItem.key} legend settings`}
-                    >
-                      <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-200">{detectedItem.label || detectedItem.key}</span>
-                      <span className="max-w-[35%] truncate text-[9px] text-slate-500">{selectedItem?.markType || detectedItem.kind || detectedItem.markType || detectedItem.key}</span>
-                      <ChevronRight size={12} className="shrink-0 text-slate-500" />
-                    </button>
-                  </div>
-                );
-              }) : <div className="rounded-lg border border-dashed border-white/[0.08] px-2 py-3 text-center text-[10px] text-slate-500">No legend elements were detected for this plot.</div>}
-            </div>
-          </div>
-        )}
-        {editorPanelOpen && (
-          <div
             className={`plot-editor-legend-drawer absolute bottom-0 z-[90] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${legendDrawerOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-5 opacity-0 pointer-events-none'}`}
             style={{ top: '44px', right: '80px', width: `min(${editorDrawerWidth}px, calc(100% - 80px))` }}
             aria-hidden={!legendDrawerOpen}
@@ -4884,7 +4957,12 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                             className="bg-[#141414] border border-white/[0.1] rounded-md px-2 py-1 text-[11px] font-medium text-slate-200"
                           />
                         </div>
-                        <div className="rounded border border-white/[0.06] bg-[#141414] px-2 py-1 text-[9px] text-slate-500">Color follows the plot element</div>
+                        {!['boxplot', 'boxplot_solid'].includes(activeLegendItem.markType) && <label className="block text-[9px] text-slate-400">Legend Color
+                          <div className="mt-0.5 flex items-center gap-1.5">
+                            <input type="color" value={normalizeLegendColor(activeLegendItem.color) || '#94a3b8'} onChange={(event) => patchLegendItem(activeLegendItem.id, { color: event.target.value })} title={activeLegendItem.color || 'Choose item color'} className="h-7 w-9 cursor-pointer rounded border border-white/20 bg-transparent p-0.5" />
+                            <span className="font-mono text-[10px] text-slate-500">{activeLegendItem.color || 'Choose a color'}</span>
+                          </div>
+                        </label>}
                         <label className="block text-[9px] text-slate-400">
                           Legend Mark
                           <select
@@ -4892,7 +4970,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                             onChange={(event) => patchLegendItem(activeLegendItem.id, { markType: event.target.value })}
                             className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200"
                           >
-                            <option value="point">Point</option><option value="line">Line</option><option value="box">Box</option><option value="fill">Fill</option>
+                            <option value="point">Point</option><option value="line">Line</option><option value="box">Box</option>{![activeLegendItem.analysisKey, activeLegendItem.key].some((key) => String(key || '').startsWith('element::')) && <><option value="boxplot">Boxplot</option><option value="boxplot_solid">Solid boxplot</option></>}<option value="fill">Fill</option>
                           </select>
                         </label>
                         {activeLegendItem.markType === 'point' && <div className="text-[9px] text-slate-400">
@@ -8469,7 +8547,8 @@ function App() {
       colorKey: String(source.colorKey ?? source.color_key ?? source.manualColorKey ?? '').trim(),
       label,
       color: isValidHexColor(color) ? color : '',
-      markType: ['point', 'line', 'box', 'fill'].includes(markTypeValue) ? markTypeValue : 'point',
+      colorOverride: source.colorOverride === true || source.color_override === true,
+      markType: ['point', 'line', 'box', 'boxplot', 'boxplot_solid', 'fill'].includes(markTypeValue) ? markTypeValue : 'point',
       symbol: ['circle', 'square', 'diamond', 'triangle', 'plus', 'cross'].includes(symbolValue) ? symbolValue : 'circle',
       lineType: ['solid', 'dashed', 'dotted', 'dotdash', 'longdash', 'twodash'].includes(lineTypeValue) ? lineTypeValue : 'solid',
       lineWidth: Number.isFinite(lineWidthValue) ? Math.min(2, Math.max(0.2, lineWidthValue)) : 0.8,
@@ -8637,30 +8716,30 @@ function App() {
       y_steps: normalizeEditorStep(safeState.ySteps),
       point_label_nudge_x: normalizeEditorLabelOffset(safeState.pointLabelNudgeX, DEFAULT_PLOT_EDITOR_STATE.pointLabelNudgeX),
       point_label_nudge_y: normalizeEditorLabelOffset(safeState.pointLabelNudgeY, DEFAULT_PLOT_EDITOR_STATE.pointLabelNudgeY),
-      ...(normalizedLegend.renderer === 'r' ? {
-        legend: {
-          title: normalizedLegend.title,
-          title_color: normalizedLegend.titleColor,
-          text_color: normalizedLegend.textColor,
-          position: normalizedLegend.position,
-          r_x: normalizedLegend.rX,
-          r_y: normalizedLegend.rY,
-          groups: normalizedLegend.groups,
-          items: normalizedLegend.items.map((item) => ({
+      legend: {
+        title: normalizedLegend.title,
+        title_color: normalizedLegend.titleColor,
+        text_color: normalizedLegend.textColor,
+        position: normalizedLegend.position,
+        r_x: normalizedLegend.rX,
+        r_y: normalizedLegend.rY,
+        renderer: normalizedLegend.renderer,
+        groups: normalizedLegend.renderer === 'r' ? normalizedLegend.groups : [],
+        items: normalizedLegend.items.map((item) => ({
             key: String(item.key || ''),
             analysis_key: String(item.analysisKey || item.key || ''),
             color_key: String(item.colorKey || ''),
             label: String(item.label || ''),
             color: String(item.color || ''),
+            color_override: item.colorOverride === true,
             group_id: item.groupId || '',
             mark_type: item.markType,
             symbol: item.symbol,
             line_type: item.lineType,
             line_width: item.lineWidth,
             enabled: item.enabled !== false
-          }))
-        }
-      } : {}),
+        }))
+      },
       coinertia_point_label_nudge_x: normalizeEditorLabelOffset(
         safeState.coinertiaPointLabelNudgeX,
         DEFAULT_PLOT_EDITOR_STATE.coinertiaPointLabelNudgeX
@@ -38954,7 +39033,9 @@ except Exception as _ngr_error:
     } else if (safePlotKey === 'exploratory_chart_plot' || safePlotKey.startsWith('exploratory_multi_')) {
       if (['stacked_bar', 'grouped_bar', 'mosaic', 'cat_heatmap'].includes(chartType)) {
         addLevelsFromVariable(yName, { markType: 'fill', symbol: 'square' });
-      } else if (['grouped_violin', 'grouped_box', 'bar', 'pie', 'pareto'].includes(chartType)) {
+      } else if (chartType === 'grouped_box') {
+        addLevelsFromVariable(xName, { markType: 'boxplot', symbol: 'square' });
+      } else if (['grouped_violin', 'bar', 'pie', 'pareto'].includes(chartType)) {
         addLevelsFromVariable(xName, { markType: 'fill', symbol: 'square' });
       }
 
@@ -39085,7 +39166,15 @@ except Exception as _ngr_error:
       });
     }
 
-    return items.slice(0, 40);
+    return items.slice(0, 40).map((item, index) => {
+      const paletteColor = item.manualColorKey ? manualVariableColors?.[item.manualColorKey] : '';
+      return {
+        ...item,
+        color: isValidHexColor(paletteColor)
+          ? paletteColor
+          : (isValidHexColor(item.color) ? item.color : MANUAL_COLOR_FALLBACKS[index % MANUAL_COLOR_FALLBACKS.length])
+      };
+    });
   }, [
     activeFullscreenRefreshPlotKey,
     activeFullscreenPlotKey,
@@ -39099,6 +39188,7 @@ except Exception as _ngr_error:
     colorScheme,
     exploratoryChartColors,
     getCategoricalLevelsForLegendVariable,
+    manualVariableColors,
     manualColorTargets,
     activeColumns,
     selectedDataRows,

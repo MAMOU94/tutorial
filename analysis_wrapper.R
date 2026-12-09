@@ -1665,6 +1665,160 @@ resolve_plot_element_flag <- function(labels_cfg, element_key, default = TRUE) {
   isTRUE(default)
 }
 
+resolve_plot_legend_item_style <- function(labels_cfg, analysis_key) {
+  first_value <- function(value, fallback = "") {
+    text <- if (is.null(value) || length(value) == 0) "" else trimws(as.character(value[1]))
+    if (is.na(text) || !nzchar(text)) fallback else text
+  }
+  legend_cfg <- to_plain_list(to_plain_list(labels_cfg)$legend)
+  items <- extract_legend_items_config(legend_cfg$items)
+  for (item_raw in items) {
+    item <- to_plain_list(item_raw)
+    item_key <- first_value(item$analysis_key, first_value(item$key))
+    if (!identical(item_key, analysis_key) || !parse_logical_flag(item$enabled, TRUE)) next
+    mark_type <- tolower(first_value(item$mark_type, "point"))
+    if (!mark_type %in% c("point", "line", "box", "boxplot", "boxplot_solid", "fill")) mark_type <- "point"
+    symbol <- tolower(first_value(item$symbol, "circle"))
+    shape <- switch(symbol, square = 15, diamond = 18, triangle = 17, plus = 3, cross = 4, circle = 16, 16)
+    if (identical(mark_type, "box")) shape <- 22
+    if (identical(mark_type, "fill")) shape <- 15
+    color <- trimws(as.character(if (is.null(item$color)) "" else item$color[1]))
+    if (!is_valid_color_value(color)) color <- NA_character_
+    line_type <- tolower(first_value(item$line_type, "solid"))
+    if (!line_type %in% c("solid", "dashed", "dotted", "dotdash", "longdash", "twodash")) line_type <- "solid"
+    line_width <- suppressWarnings(as.numeric(item$line_width))
+    if (length(line_width) == 0 || !is.finite(line_width[1])) line_width <- 0.8
+    return(list(
+      mark_type = mark_type,
+      shape = shape,
+      color = color,
+      color_override = parse_logical_flag(item$color_override, FALSE),
+      line_type = line_type,
+      line_width = max(0.2, min(2, line_width[1]))
+    ))
+  }
+  NULL
+}
+
+apply_legend_item_style_to_plot <- function(plot, analysis_key, style, color = NA_character_) {
+  if (is.null(style) || is.null(plot$layers)) return(plot)
+  key <- sub("^element::", "", analysis_key)
+  target_geoms <- switch(key,
+    box = "GeomBoxplot", inner_box = "GeomBoxplot", outliers = "GeomBoxplot",
+    violin = "GeomViolin", mean_ci = "GeomErrorbar", mean_point = "GeomPoint",
+    median = "GeomPoint", raw_points = "GeomPoint", points_left = "GeomPoint",
+    points = "GeomPoint", frequency_points = "GeomPoint", observations = "GeomPoint",
+    posthoc_letters = "GeomText", density = "GeomDensity", histogram = "GeomBar",
+    bars = c("GeomBar", "GeomCol"), slices = "GeomBar", tiles = c("GeomTile", "GeomRect"),
+    area = "GeomArea", line = "GeomLine", frequency_line = "GeomLine", mean_line = "GeomLine",
+    character()
+  )
+  tagged_indexes <- which(vapply(plot$layers, function(layer) analysis_key %in% layer$ngr_legend_keys || identical(layer$ngr_legend_key, analysis_key), logical(1)))
+  if (length(target_geoms) == 0 && length(tagged_indexes) == 0) return(plot)
+  layer_geom <- function(layer) class(layer$geom)[1]
+  target_indexes <- if (length(tagged_indexes) > 0) tagged_indexes else which(vapply(plot$layers, function(layer) layer_geom(layer) %in% target_geoms, logical(1)))
+  if (length(tagged_indexes) == 0 && key %in% c("mean_point", "median")) {
+    column <- if (key == "mean_point") "mean" else "median"
+    target_indexes <- target_indexes[vapply(target_indexes, function(index) {
+      layer <- plot$layers[[index]]
+      data <- layer$data
+      if (!is.data.frame(data)) data <- plot$data
+      is.data.frame(data) && column %in% names(data)
+    }, logical(1))]
+  } else if (key %in% c("raw_points", "points_left")) {
+    position_name <- if (key == "raw_points") "PositionJitter" else "PositionNudge"
+    target_indexes <- target_indexes[vapply(target_indexes, function(index) {
+      position_name %in% class(plot$layers[[index]]$position)
+    }, logical(1))]
+  } else if (key %in% c("points", "frequency_points", "observations")) {
+    target_indexes <- target_indexes[vapply(target_indexes, function(index) {
+      data <- plot$layers[[index]]$data
+      is.null(data) || inherits(data, "waiver") || identical(data, plot$data)
+    }, logical(1))]
+  }
+  if (length(target_indexes) != 1) return(plot)
+
+  layer <- plot$layers[[target_indexes]]
+  if (is.null(layer$aes_params)) layer$aes_params <- list()
+  current_geom <- layer_geom(layer)
+  layer_mapping <- if (is.null(layer$mapping) || length(layer$mapping) == 0) plot$mapping else layer$mapping
+  has_xy_mapping <- !is.null(layer_mapping$x) && !is.null(layer_mapping$y)
+  can_switch_point_line <- inherits(layer$stat, "StatIdentity") && has_xy_mapping
+  if (!is.na(color)) {
+    if (identical(key, "outliers") && identical(current_geom, "GeomBoxplot")) {
+      if (is.null(layer$geom_params)) layer$geom_params <- list()
+      layer$geom_params$outlier.colour <- color
+    } else {
+      layer$aes_params$colour <- color
+      layer$aes_params$fill <- color
+    }
+  }
+  if (length(tagged_indexes) > 0) {
+    if (identical(style$mark_type, "line")) {
+      layer$aes_params$linetype <- style$line_type
+      layer$aes_params$linewidth <- style$line_width
+    } else {
+      if (is.data.frame(layer$data) && all(c("x", "xend", "y") %in% names(layer$data))) {
+        layer$data$x <- (as.numeric(layer$data$x) + as.numeric(layer$data$xend)) / 2
+      }
+      layer$geom <- ggplot2::GeomPoint
+      layer$mapping <- ggplot2::aes(x = x, y = y)
+      layer$aes_params[c("linetype", "linewidth")] <- NULL
+      layer$aes_params$shape <- style$shape
+    }
+  } else if (identical(style$mark_type, "line")) {
+    if (identical(current_geom, "GeomPoint") && can_switch_point_line) {
+      layer$geom <- ggplot2::GeomLine
+      layer$mapping$group <- rlang::quo(1)
+      layer$aes_params[c("shape", "size", "stroke")] <- NULL
+    }
+    if (current_geom %in% c("GeomPoint", "GeomLine", "GeomPath", "GeomSegment", "GeomErrorbar")) {
+      layer$aes_params$linetype <- style$line_type
+      layer$aes_params$linewidth <- style$line_width
+    }
+  } else if (identical(style$mark_type, "point")) {
+    if (identical(key, "outliers") && identical(current_geom, "GeomBoxplot")) {
+      if (is.null(layer$geom_params)) layer$geom_params <- list()
+      layer$geom_params$outlier.shape <- style$shape
+    } else if (current_geom %in% c("GeomLine", "GeomPath") && can_switch_point_line) {
+      layer$geom <- ggplot2::GeomPoint
+      layer$aes_params[c("linetype", "linewidth")] <- NULL
+    }
+    if (current_geom == "GeomPoint" || (current_geom %in% c("GeomLine", "GeomPath") && can_switch_point_line)) {
+      layer$aes_params$shape <- style$shape
+    }
+  } else if (identical(style$mark_type, "box")) {
+    if (current_geom == "GeomPoint") layer$aes_params$shape <- 22
+  } else if (identical(style$mark_type, "fill")) {
+    if (current_geom == "GeomPoint") layer$aes_params$shape <- 15
+  }
+  plot$layers[[target_indexes]] <- layer
+  plot
+}
+
+apply_legend_item_symbol_to_plot <- function(plot, analysis_key) {
+  if (is.null(plot$layers)) return(plot)
+  for (index in seq_along(plot$layers)) {
+    layer <- plot$layers[[index]]
+    if (!identical(class(layer$geom)[1], "GeomPoint")) next
+    mapping <- if (is.null(layer$mapping) || length(layer$mapping) == 0) plot$mapping else layer$mapping
+    group_mapping <- mapping$colour
+    if (is.null(group_mapping)) group_mapping <- mapping$color
+    if (is.null(group_mapping)) group_mapping <- mapping$fill
+    if (is.null(group_mapping)) next
+    column <- tryCatch(rlang::as_label(group_mapping), error = function(e) "")
+    data <- layer$data
+    if (!is.data.frame(data)) data <- plot$data
+    if (!is.data.frame(data) || !column %in% names(data)) next
+    values <- as.character(data[[column]])
+    if (!analysis_key %in% values) next
+    if (is.null(layer$mapping)) layer$mapping <- ggplot2::aes()
+    layer$mapping$shape <- group_mapping
+    plot$layers[[index]] <- layer
+  }
+  plot
+}
+
 resolve_plot_element_numeric <- function(labels_cfg, element_key, default = 0, min_val = -5, max_val = 5) {
   cfg <- to_plain_list(labels_cfg)
   elements_cfg <- to_plain_list(cfg$elements)
@@ -2068,6 +2222,7 @@ apply_custom_labels <- function(p, plot_key = "default") {
       color_key_text <- first_text_or_fallback(item_cfg$color_key, "")
       label_text <- first_text_or_fallback(item_cfg$label, key_text)
       color_text <- parse_optional_color(item_cfg$color)
+      color_override <- parse_logical_flag(item_cfg$color_override, FALSE)
       legend_item_analysis_keys[key_text] <- analysis_key_text
       legend_item_color_keys[key_text] <- color_key_text
       legend_item_labels[key_text] <- label_text
@@ -2085,7 +2240,8 @@ apply_custom_labels <- function(p, plot_key = "default") {
         symbol = symbol,
         line_type = line_type,
         line_width = line_width,
-        group_id = group_id
+        group_id = group_id,
+        color_override = color_override
       )
     }
   }
@@ -2204,6 +2360,7 @@ apply_custom_labels <- function(p, plot_key = "default") {
     source_colour_scale <- tryCatch(if (!is.null(source_build)) source_build$plot$scales$get_scales("color") else NULL, error = function(e) NULL)
   }
   source_fill_scale <- tryCatch(if (!is.null(source_build)) source_build$plot$scales$get_scales("fill") else NULL, error = function(e) NULL)
+  source_shape_scale <- tryCatch(if (!is.null(source_build)) source_build$plot$scales$get_scales("shape") else NULL, error = function(e) NULL)
 
   for (key in legend_keys) {
     analysis_key_value <- legend_item_analysis_keys[key]
@@ -2211,9 +2368,18 @@ apply_custom_labels <- function(p, plot_key = "default") {
     color_key_value <- legend_item_color_keys[key]
     color_key <- if (length(color_key_value) > 0 && !is.na(color_key_value[1])) as.character(color_key_value[1]) else ""
     source_color <- NA_character_
+    item_cfg <- legend_item_configs[[key]]
+    item_color <- legend_item_values[key]
+    is_fixed_plot_element <- startsWith(analysis_key, "element::")
+    is_boxplot_key <- !startsWith(analysis_key, "element::") && !is.null(item_cfg) && item_cfg$mark_type %in% c("boxplot", "boxplot_solid")
+    if ((!is_boxplot_key && !is.null(item_cfg) && isTRUE(item_cfg$color_override)) || is_fixed_plot_element) {
+      if (length(item_color) > 0 && !is.na(item_color[1]) && is_valid_color_value(item_color[1])) {
+        source_color <- as.character(item_color[1])
+      }
+    }
 
     # Resolve palette overrides with the same key used by get_level_color_map().
-    if (nzchar(color_key)) {
+    if (is.na(source_color) && !is_boxplot_key && nzchar(color_key)) {
       source_color <- tryCatch(as.character(plot_colors_list[[color_key]][1]), error = function(e) NA_character_)
       if (length(source_color) == 0 || is.na(source_color[1]) || !is_valid_color_value(source_color[1])) {
         source_color <- NA_character_
@@ -2223,10 +2389,8 @@ apply_custom_labels <- function(p, plot_key = "default") {
     # Fixed plot elements (mean/median/Q1/Q3, whiskers, and outliers) already
     # carry their rendered color in the detected item config. Mapping their
     # synthetic element key through a category scale gives them a false swatch.
-    is_fixed_plot_element <- startsWith(analysis_key, "element::")
     if (is.na(source_color) && nzchar(analysis_key) && !is_fixed_plot_element) {
-      item_cfg <- legend_item_configs[[key]]
-      prefer_fill <- !is.null(item_cfg) && item_cfg$mark_type %in% c("fill", "box")
+      prefer_fill <- !is.null(item_cfg) && item_cfg$mark_type %in% c("fill", "box", "boxplot", "boxplot_solid")
       primary_scale <- if (prefer_fill) source_fill_scale else source_colour_scale
       secondary_scale <- if (prefer_fill) source_colour_scale else source_fill_scale
       source_colors <- get_scale_colors(primary_scale, analysis_key)
@@ -2241,6 +2405,47 @@ apply_custom_labels <- function(p, plot_key = "default") {
     if (!is.na(source_color) && is_valid_color_value(source_color)) {
       legend_item_values[key] <- source_color
     }
+  }
+  legend_analysis_keys <- as.character(legend_item_analysis_keys[legend_keys])
+  legend_item_colors <- as.character(legend_item_values[legend_keys])
+  valid_group_colors <- !startsWith(legend_analysis_keys, "element::") & !is.na(legend_item_colors) & nzchar(legend_item_colors)
+  if (any(valid_group_colors)) {
+    group_colors <- setNames(legend_item_colors[valid_group_colors], legend_analysis_keys[valid_group_colors])
+    group_labels <- setNames(as.character(legend_item_labels[legend_keys][valid_group_colors]), legend_analysis_keys[valid_group_colors])
+    p <- apply_manual_legend_scale(p, source_colour_scale, "colour", group_colors, group_labels, legend_title)
+    p <- apply_manual_legend_scale(p, source_fill_scale, "fill", group_colors, group_labels, legend_title)
+  }
+  group_symbol_overrides <- setNames(numeric(0), character(0))
+  for (key in legend_keys) {
+    analysis_key_value <- legend_item_analysis_keys[key]
+    analysis_key <- if (length(analysis_key_value) > 0 && !is.na(analysis_key_value[1])) as.character(analysis_key_value[1]) else ""
+    style <- resolve_plot_legend_item_style(labels_cfg, analysis_key)
+    if (startsWith(analysis_key, "element::")) {
+      plot_color <- if (!is.null(style) && isTRUE(style$color_override)) legend_item_values[key] else NA_character_
+      p <- apply_legend_item_style_to_plot(p, analysis_key, style, plot_color)
+    } else if (!is.null(style) && identical(style$mark_type, "point")) {
+      p <- apply_legend_item_symbol_to_plot(p, analysis_key)
+      group_symbol_overrides[analysis_key] <- style$shape
+    }
+  }
+  if (length(group_symbol_overrides) > 0) {
+    symbol_levels <- unique(c(
+      get_scale_levels(source_shape_scale),
+      get_scale_levels(source_colour_scale),
+      get_scale_levels(source_fill_scale),
+      names(group_symbol_overrides)
+    ))
+    symbol_levels <- symbol_levels[nzchar(symbol_levels)]
+    default_shapes <- setNames(rep(c(16, 17, 15, 3, 7, 8), length.out = length(symbol_levels)), symbol_levels)
+    existing_shapes <- tryCatch(as.numeric(source_shape_scale$map(symbol_levels)), error = function(e) numeric(0))
+    if (length(existing_shapes) == length(symbol_levels) && all(is.finite(existing_shapes))) {
+      default_shapes[] <- existing_shapes
+    }
+    default_shapes[names(group_symbol_overrides)] <- group_symbol_overrides
+    p <- tryCatch(
+      p + ggplot2::scale_shape_manual(values = default_shapes, limits = symbol_levels, drop = FALSE, guide = "none"),
+      error = function(e) p
+    )
   }
   legend_item_values <- legend_item_values[legend_keys]
   p <- p + ggplot2::theme(legend.position = "none")
@@ -2280,7 +2485,11 @@ apply_custom_labels <- function(p, plot_key = "default") {
     shape_for_key <- function(key) {
       item <- legend_item_configs[[key]]
       if (is.null(item)) item <- list()
+      analysis_key_value <- legend_item_analysis_keys[key]
+      analysis_key <- if (length(analysis_key_value) > 0 && !is.na(analysis_key_value[1])) as.character(analysis_key_value[1]) else key
       if (identical(item$mark_type, "line")) return(NA_real_)
+      if (!startsWith(analysis_key, "element::") && identical(item$mark_type, "boxplot")) return(21)
+      if (!startsWith(analysis_key, "element::") && identical(item$mark_type, "boxplot_solid")) return(23)
       if (identical(item$mark_type, "box")) return(22)
       if (identical(item$mark_type, "fill")) return(15)
       symbol <- if (is.null(item$symbol)) "circle" else item$symbol
@@ -2317,9 +2526,18 @@ apply_custom_labels <- function(p, plot_key = "default") {
     group_line_widths <- setNames(vapply(group_keys, line_width_for_key, numeric(1)), group_keys)
     group_legend_position <- if (group_cfg$position %in% c("top", "bottom")) group_cfg$position else "right"
 
+    draw_group_legend_key <- function(data, params, size) {
+      shape <- suppressWarnings(as.numeric(data$shape[1]))
+      if (length(shape) > 0 && is.finite(shape) && shape %in% c(21, 23)) {
+        data$alpha <- if (shape == 23) 1 else 0.3
+        return(ggplot2::draw_key_boxplot(data, params, size))
+      }
+      ggplot2::draw_key_point(data, params, size)
+    }
     group_plot <- ggplot2::ggplot(legend_data, ggplot2::aes(x = x, y = y)) +
       ggplot2::geom_point(
         ggplot2::aes(colour = key, shape = key, fill = key),
+        key_glyph = draw_group_legend_key,
         size = 2.8,
         show.legend = TRUE
       ) +
@@ -3934,16 +4152,28 @@ create_three_group_publication_plot <- function(data, group_var, response_var, r
     }
 
     if (isTRUE(show_mean_point)) {
-      p <- p + ggplot2::geom_point(
-        data = summary_df,
-        ggplot2::aes(x = group, y = mean),
-        inherit.aes = FALSE,
-        shape = 23,
-        fill = ci_point_color,
-        color = "white",
-        stroke = 0.28,
-        size = 3.2
-      )
+      mean_legend_style <- resolve_plot_legend_item_style(plot_labels_cfg, "element::mean_point")
+      if (!is.null(mean_legend_style) && identical(mean_legend_style$mark_type, "line")) {
+        p <- p + ggplot2::geom_line(
+          data = summary_df,
+          ggplot2::aes(x = group, y = mean, group = 1),
+          inherit.aes = FALSE,
+          color = if (is.na(mean_legend_style$color)) ci_point_color else mean_legend_style$color,
+          linetype = mean_legend_style$line_type,
+          linewidth = mean_legend_style$line_width
+        )
+      } else {
+        p <- p + ggplot2::geom_point(
+          data = summary_df,
+          ggplot2::aes(x = group, y = mean),
+          inherit.aes = FALSE,
+          shape = if (is.null(mean_legend_style)) 23 else mean_legend_style$shape,
+          fill = if (!is.null(mean_legend_style) && !is.na(mean_legend_style$color)) mean_legend_style$color else ci_point_color,
+          color = if (is.null(mean_legend_style)) "white" else if (!is.na(mean_legend_style$color)) mean_legend_style$color else ci_point_color,
+          stroke = 0.28,
+          size = 3.2
+        )
+      }
     }
 
     if (isTRUE(show_median)) {
@@ -4629,16 +4859,28 @@ create_two_group_publication_plot <- function(data, group_var, response_var, res
     }
 
     if (isTRUE(show_mean_point)) {
-      p <- p + ggplot2::geom_point(
-        data = summary_df,
-        ggplot2::aes(x = group, y = mean),
-        inherit.aes = FALSE,
-        shape = 23,
-        fill = mean_point_color_value,
-        color = "white",
-        stroke = 0.3,
-        size = 3.1
-      )
+      mean_legend_style <- resolve_plot_legend_item_style(plot_labels_cfg, "element::mean_point")
+      if (!is.null(mean_legend_style) && identical(mean_legend_style$mark_type, "line")) {
+        p <- p + ggplot2::geom_line(
+          data = summary_df,
+          ggplot2::aes(x = group, y = mean, group = 1),
+          inherit.aes = FALSE,
+          color = if (is.na(mean_legend_style$color)) mean_point_color_value else mean_legend_style$color,
+          linetype = mean_legend_style$line_type,
+          linewidth = mean_legend_style$line_width
+        )
+      } else {
+        p <- p + ggplot2::geom_point(
+          data = summary_df,
+          ggplot2::aes(x = group, y = mean),
+          inherit.aes = FALSE,
+          shape = if (is.null(mean_legend_style)) 23 else mean_legend_style$shape,
+          fill = if (!is.null(mean_legend_style) && !is.na(mean_legend_style$color)) mean_legend_style$color else mean_point_color_value,
+          color = if (is.null(mean_legend_style)) "white" else if (!is.na(mean_legend_style$color)) mean_legend_style$color else mean_point_color_value,
+          stroke = 0.3,
+          size = 3.1
+        )
+      }
     }
 
     if (isTRUE(show_median)) {
@@ -6927,6 +7169,11 @@ add_box_to_axis_guides <- function(
       linetype = safe_line_type,
       linewidth = safe_line_width,
       alpha = 0.95
+    )
+    legend_stat_key <- if (identical(stat_col, "ci_up")) "ci_high" else stat_col
+    p$layers[[length(p$layers)]]$ngr_legend_keys <<- c(
+      paste0("element::", legend_stat_key),
+      paste0("element::stat_guides_", legend_stat_key)
     )
 
     if (isTRUE(show_values)) {
@@ -18106,16 +18353,28 @@ tryCatch({
               )
             }
             if (isTRUE(tukey_show_mean_point)) {
-              p_tukey <- p_tukey + geom_point(
-                data = tukey_summary_df,
-                aes(x = group, y = mean),
-                inherit.aes = FALSE,
-                shape = 23,
-                fill = three_group_ci_point_color,
-                color = "white",
-                stroke = 0.28,
-                size = 3.2
-              )
+              mean_legend_style <- resolve_plot_legend_item_style(tukey_plot_labels_cfg, "element::mean_point")
+              if (!is.null(mean_legend_style) && identical(mean_legend_style$mark_type, "line")) {
+                p_tukey <- p_tukey + geom_line(
+                  data = tukey_summary_df,
+                  aes(x = group, y = mean, group = 1),
+                  inherit.aes = FALSE,
+                  color = if (is.na(mean_legend_style$color)) three_group_ci_point_color else mean_legend_style$color,
+                  linetype = mean_legend_style$line_type,
+                  linewidth = mean_legend_style$line_width
+                )
+              } else {
+                p_tukey <- p_tukey + geom_point(
+                  data = tukey_summary_df,
+                  aes(x = group, y = mean),
+                  inherit.aes = FALSE,
+                  shape = if (is.null(mean_legend_style)) 23 else mean_legend_style$shape,
+                  fill = if (!is.null(mean_legend_style) && !is.na(mean_legend_style$color)) mean_legend_style$color else three_group_ci_point_color,
+                  color = if (is.null(mean_legend_style)) "white" else if (!is.na(mean_legend_style$color)) mean_legend_style$color else three_group_ci_point_color,
+                  stroke = 0.28,
+                  size = 3.2
+                )
+              }
             }
             if (isTRUE(tukey_show_median)) {
               p_tukey <- p_tukey + geom_point(
@@ -19500,16 +19759,28 @@ tryCatch({
                     )
                   }
                   if (isTRUE(dunn_show_mean_point)) {
-                    p <- p + geom_point(
-                      data = dunn_summary_df,
-                      aes(x = group, y = mean),
-                      inherit.aes = FALSE,
-                      shape = 23,
-                      fill = three_group_ci_point_color,
-                      color = "white",
-                      stroke = 0.28,
-                      size = 3.2
-                    )
+                    mean_legend_style <- resolve_plot_legend_item_style(dunn_plot_labels_cfg, "element::mean_point")
+                    if (!is.null(mean_legend_style) && identical(mean_legend_style$mark_type, "line")) {
+                      p <- p + geom_line(
+                        data = dunn_summary_df,
+                        aes(x = group, y = mean, group = 1),
+                        inherit.aes = FALSE,
+                        color = if (is.na(mean_legend_style$color)) three_group_ci_point_color else mean_legend_style$color,
+                        linetype = mean_legend_style$line_type,
+                        linewidth = mean_legend_style$line_width
+                      )
+                    } else {
+                      p <- p + geom_point(
+                        data = dunn_summary_df,
+                        aes(x = group, y = mean),
+                        inherit.aes = FALSE,
+                        shape = if (is.null(mean_legend_style)) 23 else mean_legend_style$shape,
+                        fill = if (!is.null(mean_legend_style) && !is.na(mean_legend_style$color)) mean_legend_style$color else three_group_ci_point_color,
+                        color = if (is.null(mean_legend_style)) "white" else if (!is.na(mean_legend_style$color)) mean_legend_style$color else three_group_ci_point_color,
+                        stroke = 0.28,
+                        size = 3.2
+                      )
+                    }
                   }
                   if (isTRUE(dunn_show_median)) {
                     p <- p + geom_point(
