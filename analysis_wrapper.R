@@ -2529,7 +2529,12 @@ apply_custom_labels <- function(p, plot_key = "default") {
     draw_group_legend_key <- function(data, params, size) {
       shape <- suppressWarnings(as.numeric(data$shape[1]))
       if (length(shape) > 0 && is.finite(shape) && shape %in% c(21, 23)) {
-        data$alpha <- if (shape == 23) 1 else 0.3
+        if (shape == 23) {
+          data$fill <- data$colour
+          data$alpha <- 1
+        } else {
+          data$alpha <- 0.3
+        }
         return(ggplot2::draw_key_boxplot(data, params, size))
       }
       ggplot2::draw_key_point(data, params, size)

@@ -558,7 +558,7 @@ export default function PlotsGalleryPanel({
                 <button
                   type="button"
                   onClick={() => handleEditPlot(expandedPlot)}
-                  className="flex h-7 items-center gap-1.5 rounded-md border border-cyan-700/70 bg-cyan-950/40 px-2 text-[10px] font-bold uppercase tracking-wide text-cyan-300 hover:bg-cyan-900/60 hover:text-cyan-100"
+                  className="flex h-7 items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-2 text-[10px] font-bold uppercase tracking-wide text-zinc-300 hover:bg-zinc-800 hover:text-white"
                   title="Edit plot"
                 >
                   <Pencil size={12} />

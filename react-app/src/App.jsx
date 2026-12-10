@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useDeferredValue } from 'react';
+import { createPortal } from 'react-dom';
 import DataExplorer from './components/DataExplorer';
 import DatabaseConnectionPanel from './components/DatabaseConnectionPanel.jsx';
 import AnalysisResult from './components/AnalysisResult';
@@ -21,6 +22,7 @@ import {
 import TerminalComponent from './components/Terminal';
 import RIdeInCodeDiffViewer from './components/RIdeInCodeDiffViewer';
 import PlotsGalleryPanel from './components/PlotsGalleryPanel';
+import PlotCompositionCanvas from './components/PlotCompositionCanvas';
 import EditorOpenedFilesBar from './components/EditorOpenedFilesBar';
 import DataExplorerAIAgent from './components/DataExplorerAIAgent.jsx';
 import useMicromamba from './hooks/useMicromamba';
@@ -2979,7 +2981,121 @@ const AccordionSection = ({ sectionKey, icon, label, children, openSections, tog
   );
 };
 
-const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage = 'r', onTapImage, embedded = false, panelOnly = false, editablePlotMetadata = null }) => {
+const LegendDropdown = ({ value, options, onChange, label }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [menuStyle, setMenuStyle] = useState(null);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+  const optionRefs = useRef([]);
+  const selectedOption = options.find((option) => option.value === value) || options[0];
+
+  const updateMenuPosition = () => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (!rect || typeof window === 'undefined') return;
+    const widestOption = options.reduce((width, option) => (
+      Math.max(width, String(option.label || '').length * 7.5 + 32)
+    ), 0);
+    const width = Math.min(Math.max(rect.width, widestOption), window.innerWidth - 16);
+    const height = Math.min(options.length * 34, 238);
+    const openAbove = window.innerHeight - rect.bottom < height + 8 && rect.top > height + 8;
+    setMenuStyle({
+      position: 'fixed',
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+      width,
+      ...(openAbove ? { bottom: window.innerHeight - rect.top + 2 } : { top: rect.bottom + 2 }),
+      maxHeight: Math.min(238, window.innerHeight - 24),
+      zIndex: 10000
+    });
+  };
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (triggerRef.current?.contains(event.target) || menuRef.current?.contains(event.target)) return;
+      setIsOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape') return;
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    };
+    updateMenuPosition();
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    window.addEventListener('resize', updateMenuPosition);
+    window.addEventListener('scroll', updateMenuPosition, true);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+      window.removeEventListener('resize', updateMenuPosition);
+      window.removeEventListener('scroll', updateMenuPosition, true);
+    };
+  }, [isOpen, options.length]);
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        onClick={() => {
+          if (!isOpen) updateMenuPosition();
+          setIsOpen((open) => !open);
+        }}
+        onKeyDown={(event) => {
+          if (['Enter', ' ', 'ArrowDown'].includes(event.key)) {
+            event.preventDefault();
+            setIsOpen(true);
+            requestAnimationFrame(() => optionRefs.current[0]?.focus());
+          }
+        }}
+        className="mt-0.5 flex w-full items-center justify-between gap-2 rounded-md bg-[#141414] px-2 py-1.5 text-left text-[11px] text-slate-200 focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40"
+      >
+        <span className="truncate">{selectedOption?.label || value}</span>
+        <ChevronDown size={12} className={`shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+      {isOpen && menuStyle && typeof document !== 'undefined' && createPortal(
+        <div
+          ref={menuRef}
+          role="listbox"
+          aria-label={label}
+          style={menuStyle}
+          className="max-h-60 overflow-y-auto rounded-b-xl bg-[#111111] py-1 text-[#d4d4d4] shadow-[0_12px_30px_rgba(0,0,0,0.45)] custom-scrollbar"
+        >
+          {options.map((option, index) => (
+            <button
+              key={option.value}
+              ref={(node) => { optionRefs.current[index] = node; }}
+              type="button"
+              role="option"
+              aria-selected={option.value === value}
+              onClick={() => {
+                onChange(option.value);
+                setIsOpen(false);
+                triggerRef.current?.focus();
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                event.preventDefault();
+                const step = event.key === 'ArrowDown' ? 1 : -1;
+                const nextIndex = (index + step + options.length) % options.length;
+                optionRefs.current[nextIndex]?.focus();
+              }}
+              className="flex h-[34px] w-full items-center px-4 text-left text-[13px] font-normal text-[#d4d4d4] transition-colors hover:bg-white/[0.08] focus:bg-white/[0.08] focus:outline-none"
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>,
+        document.body
+      )}
+    </>
+  );
+};
+
+const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage = 'r', onTapImage, embedded = false, panelOnly = false, editablePlotMetadata = null, availablePlots = [] }) => {
   const hasEditor = Boolean(editor && typeof editor === 'object');
   const detectedLegendItems = typeof editor?.detectedLegendItems === 'function'
     ? editor.detectedLegendItems()
@@ -2991,6 +3107,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   const [isApplyingPreview, setIsApplyingPreview] = useState(false);
   const [isApplyingTap, setIsApplyingTap] = useState(false);
   const [previewStatus, setPreviewStatus] = useState('');
+  const [isCompositionOpen, setIsCompositionOpen] = useState(false);
   const CUSTOM_ELEMENT_LINE_TYPES = ['solid', 'dashed', 'dotted', 'dotdash', 'longdash', 'twodash'];
   const createCustomElementId = () => `custom_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const normalizeStepValue = (value) => {
@@ -3729,9 +3846,20 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
             <div className="space-y-2 rounded-lg border border-white/[0.06] bg-[#1a1a1a] p-2">
               <div className="grid grid-cols-2 gap-1.5">
                 <label className="block text-[9px] text-slate-400">Legend Mark
-                  <select value={inlineItem.markType || 'point'} onChange={(event) => patchLegendItem(inlineItem.id, { markType: event.target.value })} className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200">
-                    <option value="point">Point</option><option value="line">Line</option><option value="box">Box</option>{![inlineItem.analysisKey, inlineItem.key].some((key) => String(key || '').startsWith('element::')) && <><option value="boxplot">Boxplot</option><option value="boxplot_solid">Solid boxplot</option></>}<option value="fill">Fill</option>
-                  </select>
+                  <LegendDropdown
+                    label="Legend Mark"
+                    value={inlineItem.markType || 'point'}
+                    onChange={(markType) => patchLegendItem(inlineItem.id, { markType })}
+                    options={[
+                      { value: 'point', label: 'Point' },
+                      { value: 'line', label: 'Line' },
+                      { value: 'box', label: 'Box' },
+                      ...(![inlineItem.analysisKey, inlineItem.key].some((key) => String(key || '').startsWith('element::'))
+                        ? [{ value: 'boxplot', label: 'Boxplot' }, { value: 'boxplot_solid', label: 'Solid boxplot' }]
+                        : []),
+                      { value: 'fill', label: 'Fill' }
+                    ]}
+                  />
                 </label>
                 <label className="block text-[9px] text-slate-400">Legend Label
                   <input type="text" value={inlineItem.label || ''} onChange={(event) => patchLegendItem(inlineItem.id, { label: event.target.value })} className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200" />
@@ -3761,9 +3889,16 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 </div>
               </div>}
               {inlineItem.markType === 'line' && <label className="block text-[9px] text-slate-400">Line Style
-                <select value={inlineItem.lineType || 'solid'} onChange={(event) => patchLegendItem(inlineItem.id, { lineType: event.target.value })} className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200">
-                  <option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="dotdash">Dot dash</option><option value="longdash">Long dash</option><option value="twodash">Two dash</option>
-                </select>
+                <LegendDropdown
+                  label="Line Style"
+                  value={inlineItem.lineType || 'solid'}
+                  onChange={(lineType) => patchLegendItem(inlineItem.id, { lineType })}
+                  options={[
+                    { value: 'solid', label: 'Solid' }, { value: 'dashed', label: 'Dashed' },
+                    { value: 'dotted', label: 'Dotted' }, { value: 'dotdash', label: 'Dot dash' },
+                    { value: 'longdash', label: 'Long dash' }, { value: 'twodash', label: 'Two dash' }
+                  ]}
+                />
               </label>}
               {(inlineItem.markType === 'line' || inlineItem.markType === 'point') && <label className="block text-[9px] text-slate-400">Line Width: {Number(inlineItem.lineWidth || 0.8).toFixed(2)}
                 <input type="range" min="0.2" max="2" step="0.1" value={inlineItem.lineWidth || 0.8} onChange={(event) => patchLegendItem(inlineItem.id, { lineWidth: Number(event.target.value) })} className="mt-1 w-full accent-slate-500" />
@@ -3975,6 +4110,15 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   };
 
   const canTapToCycle = hasEditor && typeof onTapImage === 'function';
+  if (isCompositionOpen) {
+    return (
+      <PlotCompositionCanvas
+        plots={availablePlots}
+        currentPlot={{ url: imageUrl, title }}
+        onClose={() => setIsCompositionOpen(false)}
+      />
+    );
+  }
   const downloadEditablePlot = (downloadUrl, stem, extension = 'png') => {
     const metadata = editablePlotMetadata && typeof editablePlotMetadata === 'object'
       ? editablePlotMetadata
@@ -4357,7 +4501,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                                 style={{ color: editorDraft.legend.textColor || '#334155' }}
                               >
                                 <span className="relative flex h-3 w-6 shrink-0 items-center justify-center">
-                                  {isLine ? <span className="w-full" style={{ borderTop: `${Math.max(1, Number(item.lineWidth || 0.8) * 1.5)}px ${dash} ${item.color || '#2563eb'}` }} /> : isBoxplot ? <svg aria-hidden="true" viewBox="0 0 24 16" className="h-4 w-6" style={{ color: item.color || '#2563eb' }}><path d="M12 1v3M12 12v3M9 1h6M9 15h6" fill="none" stroke="currentColor" strokeWidth="1.5" /><rect x="8" y="4" width="8" height="8" fill="currentColor" fillOpacity={isSolidBoxplot ? 1 : 0.25} stroke="currentColor" strokeWidth="1.5" /><path d="M8 8h8" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg> : <span className="h-2.5 w-2.5" style={{ background: item.markType === 'fill' ? `${item.color || '#2563eb'}66` : item.color || '#2563eb', border: item.markType === 'box' ? `1px solid ${item.color || '#2563eb'}` : 'none', borderRadius: item.symbol === 'circle' ? '50%' : item.symbol === 'diamond' ? '1px' : '2px', transform: item.symbol === 'diamond' ? 'rotate(45deg)' : 'none' }} />}
+                                  {isLine ? <span className="w-full" style={{ borderTop: `${Math.max(1, Number(item.lineWidth || 0.8) * 1.5)}px ${dash} ${item.color || '#2563eb'}` }} /> : isBoxplot ? <svg aria-hidden="true" viewBox="0 0 24 16" className="h-4 w-6"><path d="M12 1v3M12 12v3M9 1h6M9 15h6" fill="none" stroke={item.color || '#2563eb'} strokeWidth="1.5" /><rect x="8" y="4" width="8" height="8" fill={item.color || '#2563eb'} fillOpacity={isSolidBoxplot ? 1 : 0.25} stroke={item.color || '#2563eb'} strokeWidth="1.5" /><path d="M8 8h8" fill="none" stroke={item.color || '#2563eb'} strokeWidth="1.5" /></svg> : <span className="h-2.5 w-2.5" style={{ background: item.markType === 'fill' ? `${item.color || '#2563eb'}66` : item.color || '#2563eb', border: item.markType === 'box' ? `1px solid ${item.color || '#2563eb'}` : 'none', borderRadius: item.symbol === 'circle' ? '50%' : item.symbol === 'diamond' ? '1px' : '2px', transform: item.symbol === 'diamond' ? 'rotate(45deg)' : 'none' }} />}
                                 </span>
                                 <span className="min-w-0 break-words [overflow-wrap:anywhere]">{item.label || item.key}</span>
                               </button>
@@ -4470,10 +4614,15 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 ...(typeof editor?.renderElementPanel === 'function' ? [{ key: 'elements', label: 'Plot elements', icon: <SlidersHorizontal size={14} /> }] : []),
                 { key: 'legend', label: 'Legend', icon: <Palette size={14} /> },
                 { key: 'customElements', label: 'Custom', icon: <PlusCircle size={14} /> },
-                { key: 'notes', label: 'Notes', icon: <FileText size={14} /> }
+                { key: 'notes', label: 'Notes', icon: <FileText size={14} /> },
+                ...(imageUrl ? [{ key: 'combinePlots', label: 'Combine', icon: <Layers size={14} /> }] : [])
               ].map((item) => {
-                const isActive = item.key === 'legend' ? legendDrawerOpen : activeEditorSection === item.key;
+                const isActive = item.key === 'legend' ? legendDrawerOpen : item.key === 'combinePlots' ? isCompositionOpen : activeEditorSection === item.key;
                 const handleSelect = () => {
+                  if (item.key === 'combinePlots') {
+                    setIsCompositionOpen(true);
+                    return;
+                  }
                   if (item.key === 'legend') {
                     setActiveEditorSection('');
                     setLegendDrawerOpen((open) => !open);
@@ -4487,9 +4636,9 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     key={item.key}
                     type="button"
                     onClick={handleSelect}
-                    aria-label={item.label}
+                    aria-label={item.key === 'combinePlots' ? 'Combine plots' : item.label}
                     aria-pressed={isActive}
-                    title={item.label}
+                    title={item.key === 'combinePlots' ? 'Combine plots' : item.label}
                     className={`flex w-full shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-center transition-colors ${isActive ? 'bg-white/[0.12] text-white' : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'}`}
                   >
                     {item.icon}
@@ -4709,16 +4858,6 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 </AccordionSection>
               )}
 
-              <button
-                type="button"
-                onClick={() => setLegendDrawerOpen((open) => !open)}
-                aria-expanded={legendDrawerOpen}
-                className={`w-full flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors ${legendDrawerOpen ? 'bg-white/[0.08] text-white' : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'}`}
-              >
-                <span className="flex items-center gap-2"><Palette size={13} />Legend</span>
-                <ChevronRight size={13} className={`transition-transform ${legendDrawerOpen ? 'rotate-180' : ''}`} />
-              </button>
-
               {/* Custom elements */}
               <AccordionSection sectionKey="customElements" icon={<PlusCircle size={13} />} label="Custom Elements" openSections={openSections} toggleSection={toggleEditorSection} activeSectionKey={activeEditorSection || '__none__'}>
                 {typeof editor?.renderCustomElementControls === 'function' ? (
@@ -4727,15 +4866,12 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   <div className="space-y-1.5 pt-0.5">
                     <div className="text-[10px] text-slate-400">Add text annotations, shapes, or lines on top of the plot.</div>
                     {(editorDraft.customElements || []).map((el, idx) => (
-                      <div key={idx} className="flex gap-1.5 items-start p-2 rounded-lg border border-white/[0.06] bg-[#1a1a1a]">
+                      <div key={el.id || idx} className="flex gap-1.5 items-start p-2 rounded-lg border border-white/[0.06] bg-[#1a1a1a]">
                         <div className="flex-1 min-w-0 space-y-1">
                           <input
                             type="text"
                             value={el.text || ''}
-                            onChange={e => {
-                              const next = [...(editorDraft.customElements || [])]; next[idx] = { ...next[idx], text: e.target.value };
-                              setEditorDraft(prev => ({ ...prev, customElements: next }));
-                            }}
+                            onChange={e => patchCustomElement(el.id, { text: e.target.value })}
                             placeholder="Text label…"
                             className="w-full bg-[#141414] border border-white/[0.1] rounded-md px-2 py-1 text-[11px] font-medium text-slate-200"
                           />
@@ -4745,10 +4881,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                                 key={coord}
                                 type="number"
                                 value={el[coord] ?? ''}
-                                onChange={e => {
-                                  const next = [...(editorDraft.customElements || [])]; next[idx] = { ...next[idx], [coord]: e.target.value };
-                                  setEditorDraft(prev => ({ ...prev, customElements: next }));
-                                }}
+                                onChange={e => patchCustomElement(el.id, { [coord]: e.target.value })}
                                 placeholder={coord.toUpperCase()}
                                 className="w-14 bg-[#141414] border border-white/[0.1] rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-200 text-center"
                               />
@@ -4756,16 +4889,16 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                           </div>
                         </div>
                         <button
-                          onClick={() => {
-                            const next = (editorDraft.customElements || []).filter((_, i) => i !== idx);
-                            setEditorDraft(prev => ({ ...prev, customElements: next }));
-                          }}
+                          type="button"
+                          onClick={() => removeCustomElement(el.id)}
                           className="p-1 text-red-400 hover:text-red-300 transition-colors mt-0.5 shrink-0"
+                          aria-label="Remove custom element"
                         ><X size={12} /></button>
                       </div>
                     ))}
                     <button
-                      onClick={() => setEditorDraft(prev => ({ ...prev, customElements: [...(prev.customElements || []), { text: '', x: '', y: '' }] }))}
+                      type="button"
+                      onClick={() => addCustomElement('text')}
                       className="w-full text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 border border-dashed border-white/[0.12] rounded-lg py-1.5 hover:bg-white/[0.04] transition-colors"
                     >+ Add Element</button>
                   </div>
@@ -4805,10 +4938,12 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     Add a group to create a legend. Each group has its own title, selected plot elements, and position.
                   </div>
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Legend Renderer
-                    <select value={editorDraft?.legend?.renderer || 'javascript'} onChange={(e) => updateLegendConfig({ renderer: e.target.value })} className="mt-1 w-full bg-[#141414] border border-white/[0.09] rounded-lg px-2.5 py-1.5 text-xs text-slate-100">
-                      <option value="javascript">JavaScript overlay</option>
-                      <option value="r">R plot legend</option>
-                    </select>
+                    <LegendDropdown
+                      label="Legend Renderer"
+                      value={editorDraft?.legend?.renderer || 'javascript'}
+                      onChange={(renderer) => updateLegendConfig({ renderer })}
+                      options={[{ value: 'javascript', label: 'JavaScript overlay' }, { value: 'r', label: 'R plot legend' }]}
+                    />
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <div className="rounded-lg border border-white/[0.06] bg-[#1a1a1a] px-2 py-1.5">
@@ -4857,7 +4992,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                           type="button"
                           onClick={() => editor?.onDetectLegendLabels?.()}
                           disabled={detectedLegendItems.length === 0}
-                          className="inline-flex items-center gap-1 rounded border border-cyan-500/30 bg-cyan-950/30 px-2 py-1 text-[9px] font-semibold text-cyan-200 hover:border-cyan-400/50 disabled:opacity-40"
+                          className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[9px] font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white disabled:opacity-40"
                         ><Palette size={11} />Detect Legend Labels</button>}
                         <button
                           type="button"
@@ -4888,17 +5023,16 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
                           <label className="block text-[9px] text-slate-400">Position
-                            <select
+                            <LegendDropdown
+                              label="Legend position"
                               value={group.position || 'right'}
-                              onChange={(event) => updateLegendGroups((editorDraft?.legend?.groups || []).map((item) => item.id === group.id ? { ...item, position: event.target.value } : item))}
-                              className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1 text-[10px] text-slate-200"
-                            >
-                              <option value="left">Left</option>
-                              <option value="right">Right</option>
-                              <option value="top">Top</option>
-                              <option value="bottom">Bottom</option>
-                              <option value="inside">Inside</option>
-                            </select>
+                              onChange={(position) => updateLegendGroups((editorDraft?.legend?.groups || []).map((item) => item.id === group.id ? { ...item, position } : item))}
+                              options={[
+                                { value: 'left', label: 'Left' }, { value: 'right', label: 'Right' },
+                                { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' },
+                                { value: 'inside', label: 'Inside' }
+                              ]}
+                            />
                           </label>
                           {(group.position === 'top' || group.position === 'bottom' || group.position === 'inside') && <label className="block text-[9px] text-slate-400">Horizontal position (%)
                             <input type="number" min="0" max="100" value={group.x ?? 50}
@@ -4965,13 +5099,20 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                         </label>}
                         <label className="block text-[9px] text-slate-400">
                           Legend Mark
-                          <select
+                          <LegendDropdown
+                            label="Legend Mark"
                             value={activeLegendItem.markType || 'point'}
-                            onChange={(event) => patchLegendItem(activeLegendItem.id, { markType: event.target.value })}
-                            className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200"
-                          >
-                            <option value="point">Point</option><option value="line">Line</option><option value="box">Box</option>{![activeLegendItem.analysisKey, activeLegendItem.key].some((key) => String(key || '').startsWith('element::')) && <><option value="boxplot">Boxplot</option><option value="boxplot_solid">Solid boxplot</option></>}<option value="fill">Fill</option>
-                          </select>
+                            onChange={(markType) => patchLegendItem(activeLegendItem.id, { markType })}
+                            options={[
+                              { value: 'point', label: 'Point' },
+                              { value: 'line', label: 'Line' },
+                              { value: 'box', label: 'Box' },
+                              ...(![activeLegendItem.analysisKey, activeLegendItem.key].some((key) => String(key || '').startsWith('element::'))
+                                ? [{ value: 'boxplot', label: 'Boxplot' }, { value: 'boxplot_solid', label: 'Solid boxplot' }]
+                                : []),
+                              { value: 'fill', label: 'Fill' }
+                            ]}
+                          />
                         </label>
                         {activeLegendItem.markType === 'point' && <div className="text-[9px] text-slate-400">
                           <div className="mb-1">Point Symbol</div>
@@ -4999,13 +5140,16 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                         </div>}
                         {activeLegendItem.markType === 'line' && <label className="block text-[9px] text-slate-400">
                           Line Style
-                          <select
+                          <LegendDropdown
+                            label="Line Style"
                             value={activeLegendItem.lineType || 'solid'}
-                            onChange={(event) => patchLegendItem(activeLegendItem.id, { lineType: event.target.value })}
-                            className="mt-0.5 w-full rounded border border-white/10 bg-[#141414] px-2 py-1.5 text-[10px] text-slate-200"
-                          >
-                            <option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="dotdash">Dot dash</option><option value="longdash">Long dash</option><option value="twodash">Two dash</option>
-                          </select>
+                            onChange={(lineType) => patchLegendItem(activeLegendItem.id, { lineType })}
+                            options={[
+                              { value: 'solid', label: 'Solid' }, { value: 'dashed', label: 'Dashed' },
+                              { value: 'dotted', label: 'Dotted' }, { value: 'dotdash', label: 'Dot dash' },
+                              { value: 'longdash', label: 'Long dash' }, { value: 'twodash', label: 'Two dash' }
+                            ]}
+                          />
                         </label>}
                         {(activeLegendItem.markType === 'line' || activeLegendItem.markType === 'point') && <label className="block text-[9px] text-slate-400">
                           Line Width: {Number(activeLegendItem.lineWidth || 0.8).toFixed(2)}
@@ -38764,7 +38908,7 @@ except Exception as _ngr_error:
     );
 
     if (safePlotKey === 'interaction_plot') return String(groupVar2 || groupVar || '').trim();
-    if (['two_group_publication_plot', 'mean_ci_plot', 'anova_plot', 'tukey_plot', 'games_howell_plot', 'dunn_plot', 'mann_whitney_boxplot'].includes(safePlotKey)) {
+    if (['two_group_publication_plot', 'mean_ci_plot', 'ttest_mean_ci_plot', 'anova_plot', 'tukey_plot', 'games_howell_plot', 'dunn_plot', 'mann_whitney_boxplot'].includes(safePlotKey)) {
       if (safePlotKey === 'anova_plot' && /two-way/i.test(String(result?.test_type || ''))) {
         return String(result?.factor2 || groupVar2 || '').trim();
       }
@@ -38793,7 +38937,12 @@ except Exception as _ngr_error:
     exploratoryYVar,
     groupVar,
     groupVar2,
+    responseVar,
     activeOneValueDataType,
+    oneValueHasWilcoxonMetric,
+    oneValueHasCiLine,
+    oneValueHasBinaryCI,
+    twoGroupHasPairedOverlay,
     plotLabelStateByKey,
     result?.mode,
     result?.test_type,
@@ -38888,11 +39037,63 @@ except Exception as _ngr_error:
       });
     };
 
-    if (safePlotKey === 'one_value_plot' && activeOneValueDataType === 'categorical_multiclass') {
-      addItem('Observed', 'Observed');
-      addItem('Expected', 'Expected');
+    if (safePlotKey === 'one_value_plot') {
+      const elementConfig = plotLabelStateByKey?.[safePlotKey]?.elements || {};
+      const elementEnabled = (key, fallback = true) => (
+        elementConfig[key] == null ? fallback : Boolean(elementConfig[key])
+      );
+      if (activeOneValueDataType === 'categorical_multiclass') {
+        if (elementEnabled('show_observed_series', true)) {
+          addItem('Observed', 'Observed', '', { markType: 'fill', symbol: 'square', color: '#2563eb' });
+        }
+        if (elementEnabled('show_expected_series', true)) {
+          addItem('Expected', 'Expected', '', { markType: 'fill', symbol: 'square', color: '#94a3b8' });
+        }
+      } else if (activeOneValueDataType === 'categorical_binary') {
+        addLevelsFromVariable(responseVar || groupVar);
+        if (elementEnabled('show_bars', true)) {
+          addItem('element::bars', 'Observed proportions', '', { markType: 'fill', symbol: 'square', color: '#2563eb' });
+        }
+        if (elementEnabled('show_reference_line', true)) {
+          addItem('element::reference_line', 'Reference proportion', '', { markType: 'line', lineType: 'dashed', lineWidth: 0.8, color: '#dc2626' });
+        }
+        if (elementEnabled('show_ci_errorbar', true) && oneValueHasBinaryCI) {
+          addItem('element::ci_errorbar', 'Confidence interval', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#0f172a' });
+        }
+      } else {
+        if (elementEnabled('show_histogram', true)) {
+          addItem('element::histogram', 'Histogram bars', '', { markType: 'fill', symbol: 'square', color: '#2563eb' });
+        }
+        if (elementEnabled('show_density', true)) {
+          addItem('element::density', 'Density curve', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#0f766e' });
+        }
+        if (elementEnabled('show_rug', true)) {
+          addItem('element::rug', 'Rug marks', '', { markType: 'point', symbol: 'circle', color: '#334155' });
+        }
+        if (elementEnabled('show_reference_line', true)) {
+          addItem('element::reference_line', 'Reference value', '', { markType: 'line', lineType: 'dashed', lineWidth: 0.8, color: '#dc2626' });
+        }
+        if (elementEnabled('show_mean_line', true)) {
+          addItem('element::mean_line', 'Sample mean', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#2563eb' });
+        }
+        if (elementEnabled('show_median_line', true) && oneValueHasWilcoxonMetric) {
+          addItem('element::median_line', 'Sample median', '', { markType: 'line', lineType: 'dashed', lineWidth: 0.8, color: '#7c3aed' });
+        }
+        if (elementEnabled('show_ci_band', true) && oneValueHasCiLine) {
+          addItem('element::ci_band', 'Confidence interval band', '', { markType: 'fill', symbol: 'square', color: '#bfdbfe' });
+        }
+        if (elementEnabled('show_ci_line', true) && oneValueHasCiLine) {
+          addItem('element::ci_line', 'Confidence interval', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#1d4ed8' });
+        }
+      }
     } else if (safePlotKey === 'interaction_plot') {
-      addLevelsFromVariable(groupVar2 || groupVar);
+      const factorVar = groupVar2 || groupVar;
+      const before = items.length;
+      addLevelsFromVariable(factorVar);
+      if (items.length === before) addLevelsFromAnyVariable(factorVar);
+      addItem('element::interaction_lines', 'Interaction profiles', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#2563eb' });
+      addItem('element::group_means', 'Group means', '', { markType: 'point', symbol: 'circle', color: '#2563eb' });
+      addItem('element::error_bars', 'Error bars', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#475569' });
     } else if (['two_group_publication_plot', 'mean_ci_plot', 'anova_plot', 'tukey_plot', 'games_howell_plot', 'dunn_plot', 'mann_whitney_boxplot'].includes(safePlotKey)) {
       const isFactorialAnovaPlot = safePlotKey === 'anova_plot' && /two-way/i.test(String(result?.test_type || ''));
       const legendGroupingName = isFactorialAnovaPlot
@@ -38910,8 +39111,7 @@ except Exception as _ngr_error:
         if (!elementEnabled('show_box', fallback) || elementEnabled('show_violin_replace_box', false)) return;
         addItem('element::box', 'Box and whiskers', '', { markType: 'box', color: '#334155' });
       };
-
-      if (['tukey_plot', 'dunn_plot'].includes(safePlotKey)) {
+      const addSharedDistributionElements = () => {
         addBoxLayer();
         if (elementEnabled('show_violin_replace_box', false) || elementEnabled('show_violin_right', false)) {
           addItem('element::violin', 'Violin distribution', '', { markType: 'fill', color: threeGroupPublicationColors?.boxBorderColor || '#1f2937' });
@@ -38924,7 +39124,7 @@ except Exception as _ngr_error:
               : { color: '#334155' })
           });
         }
-        if (elementEnabled('show_points_left', true)) {
+        if (elementEnabled('show_points_left', false)) {
           addItem('element::points_left', 'Offset observations', '', { markType: 'point', symbol: 'circle', color: '#334155' });
         }
         if (elementEnabled('show_mean_ci', true)) {
@@ -38962,38 +39162,63 @@ except Exception as _ngr_error:
             color: threeGroupPublicationColors?.[colorKey] || '#2563eb'
           });
         });
+      };
+
+      if (['tukey_plot', 'dunn_plot'].includes(safePlotKey)) {
+        addSharedDistributionElements();
+      } else if (safePlotKey === 'two_group_publication_plot') {
+        addSharedDistributionElements();
+        if (elementEnabled('show_paired_overlay', true) && twoGroupHasPairedOverlay) {
+          addItem('element::paired_overlay', 'Paired connections', '', { markType: 'line', lineType: 'solid', lineWidth: 0.7, color: '#64748b' });
+        }
+      } else if (safePlotKey === 'mean_ci_plot') {
+        addItem('element::mean_ci', 'Mean confidence interval', '', {
+          markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#2563eb'
+        });
+        addItem('element::mean_point', 'Group mean', '', {
+          markType: 'point', symbol: 'diamond', color: '#dc2626'
+        });
       } else if (safePlotKey === 'mann_whitney_boxplot') {
         addBoxLayer();
+        if (elementEnabled('show_violin_replace_box', false) || elementEnabled('show_violin_right', false)) {
+          addItem('element::violin', 'Violin distribution', '', { markType: 'fill', color: '#334155' });
+        }
         if (elementEnabled('show_raw_points', true)) {
           addItem('element::raw_points', 'Raw observations', '', { markType: 'point', symbol: 'circle', color: '#334155' });
         }
-      } else if (safePlotKey === 'anova_plot') {
-        addBoxLayer();
-        if (!isFactorialAnovaPlot) {
-          addItem('element::mean_point', 'Mean', '', {
-            markType: 'point', symbol: 'circle',
-            color: threeGroupPublicationColors?.meanOverlayColor || '#dc2626'
-          });
+        if (elementEnabled('show_median', true)) {
+          addItem('element::median', 'Median', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#dc2626' });
         }
+      } else if (safePlotKey === 'anova_plot') {
+        addSharedDistributionElements();
       } else if (safePlotKey === 'games_howell_plot') {
         addBoxLayer();
         addItem('element::mean_line', 'Mean line', '', {
           markType: 'line', lineType: 'dashed', lineWidth: 0.8,
           color: threeGroupPublicationColors?.meanOverlayColor || '#dc2626'
         });
+        addItem('element::mean_ci', 'Mean confidence interval', '', {
+          markType: 'line', lineType: 'solid', lineWidth: 0.8,
+          color: threeGroupPublicationColors?.ciErrorbarColor || '#334155'
+        });
         addItem('element::posthoc_letters', 'Post-hoc letters', '', {
           markType: 'point', symbol: 'circle', color: threeGroupPublicationColors?.labelColor || '#0f172a'
         });
       }
     } else if (safePlotKey === 'analysis_plot') {
+      const mvElementConfig = plotLabelStateByKey?.[safePlotKey]?.elements || {};
+      const mvEnabled = (key, fallback = false) => (
+        mvElementConfig[key] == null ? fallback : Boolean(mvElementConfig[key])
+      );
       if (resultMode === 'multivariate_ca') {
-        addItem('Row', 'Row');
-        addItem('Column', 'Column');
+        if (mvEnabled('show_ca_row_points', true)) addItem('Row', 'Row', '', { markType: 'point', symbol: 'circle', color: '#2563eb' });
+        if (mvEnabled('show_ca_column_points', true)) addItem('Column', 'Column', '', { markType: 'point', symbol: 'triangle', color: '#dc2626' });
+        if (mvEnabled('show_ca_biplot_arrows', false)) addItem('element::ca_biplot_arrows', 'CA biplot arrows', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#475569' });
       }
       if (resultMode === 'multivariate_coinertia') {
-        addItem('Block X', 'Block X');
-        addItem('Block Y', 'Block Y');
-        addItem('Compromise', 'Compromise');
+        addItem('Block X', 'Block X', '', { markType: 'point', symbol: 'circle', color: '#2563eb' });
+        addItem('Block Y', 'Block Y', '', { markType: 'point', symbol: 'triangle', color: '#dc2626' });
+        addItem('Compromise', 'Compromise', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#0f766e' });
       }
       if (resultMode === 'multivariate_mca' && mcaGroupColorsActive && groupingName) {
         addLevelsFromVariable(groupingName);
@@ -39030,6 +39255,30 @@ except Exception as _ngr_error:
       if (items.length === 0 && (resultMode === 'multivariate_pca' || resultMode === 'multivariate_pca_biplot')) {
         addClusterItemsFromSizes(autoClusterSizesRaw, true);
       }
+      if (resultMode === 'multivariate_mca') {
+        if (mvEnabled('show_mca_individual_points', true)) addItem('element::mca_individuals', 'Individuals', '', { markType: 'point', symbol: 'circle', color: '#2563eb' });
+        if (mvEnabled('show_mca_category_points', true)) addItem('element::mca_categories', 'Category modalities', '', { markType: 'point', symbol: 'triangle', color: '#dc2626' });
+        if (mvEnabled('show_mca_biplot_arrows', false)) addItem('element::mca_arrows', 'Modality arrows', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#475569' });
+        if (mvEnabled('show_mca_category_ellipse', false) || mvEnabled('show_mca_cluster_ellipse', false)) {
+          addItem('element::mca_ellipse', 'Confidence ellipses (95%)', '', { markType: 'line', lineType: 'dashed', lineWidth: 0.8, color: '#0f766e' });
+        }
+      } else if (resultMode !== 'multivariate_ca' && resultMode !== 'multivariate_coinertia') {
+        addItem('element::individuals', 'Individuals / Observations', '', { markType: 'point', symbol: 'circle', color: '#2563eb' });
+        if (mvEnabled('show_biplot_vectors', resultMode === 'multivariate_pca_biplot')) {
+          addItem('element::biplot_vectors', 'Variable vectors (loadings)', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#dc2626' });
+        }
+        if (groupingName && mvEnabled('show_group_ellipse', true)) {
+          addItem('element::group_ellipse', 'Group confidence ellipses', '', { markType: 'line', lineType: 'dashed', lineWidth: 0.8, color: '#475569' });
+        }
+        if (groupingName) {
+          addItem('element::group_centroids', 'Group centroids', '', { markType: 'point', symbol: 'diamond', color: '#0f766e' });
+        }
+      }
+    } else if (safePlotKey.startsWith('distribution_')) {
+      addItem('element::histogram', 'Histogram bars', '', { markType: 'fill', symbol: 'square', color: '#2563eb' });
+      addItem('element::density', 'Density curve', '', { markType: 'line', lineType: 'solid', lineWidth: 0.8, color: '#0f766e' });
+      addItem('element::mean', 'Mean', '', { markType: 'line', lineType: 'dashed', lineWidth: 0.8, color: '#dc2626' });
+      addItem('element::median', 'Median', '', { markType: 'line', lineType: 'dashed', lineWidth: 0.8, color: '#7c3aed' });
     } else if (safePlotKey === 'exploratory_chart_plot' || safePlotKey.startsWith('exploratory_multi_')) {
       if (['stacked_bar', 'grouped_bar', 'mosaic', 'cat_heatmap'].includes(chartType)) {
         addLevelsFromVariable(yName, { markType: 'fill', symbol: 'square' });
@@ -39151,6 +39400,90 @@ except Exception as _ngr_error:
       addStatisticElement('q3', 'Q3', '#ea580c');
       addStatisticElement('min', 'Minimum', '#b45309');
       addStatisticElement('max', 'Maximum', '#92400e');
+    } else if ([
+      'ttest_mean_ci_plot', 'rm_spaghetti_ci_plot', 'friedman_spaghetti_iqr_plot',
+      'regression_scatter_plot', 'regression_publication_plot', 'diagnostic_plot',
+      'residual_qq_plot', 'shapiro_group_qq_plot', 'anova_residual_plot',
+      'sphericity_plot', 'heatmap_plot', 'spearman_heatmap_plot', 'scree_plot',
+      'elbow_plot', 'silhouette_trend_plot', 'silhouette_plot', 'dendrogram_plot',
+      'linearity_plot', 'spearman_linearity_plot'
+    ].includes(safePlotKey)) {
+      const elementConfig = plotLabelStateByKey?.[safePlotKey]?.elements || {};
+      const elementEnabled = (key, fallback = true) => (
+        elementConfig[key] == null ? fallback : Boolean(elementConfig[key])
+      );
+      const addLine = (key, label, color, lineType = 'solid') => {
+        if (elementEnabled(key)) {
+          addItem(`element::${key}`, label, '', { markType: 'line', lineType, lineWidth: 0.8, color });
+        }
+      };
+      const addPoints = (key, label, color, fallback = true) => {
+        if (elementEnabled(key, fallback)) {
+          addItem(`element::${key}`, label, '', { markType: 'point', symbol: 'circle', color });
+        }
+      };
+
+      if (safePlotKey === 'ttest_mean_ci_plot') {
+        const ttestGroupingName = String(result?.grouping_variable || result?.factor1 || groupVar || '').trim();
+        const itemCountBeforeLevels = items.length;
+        addLevelsFromVariable(ttestGroupingName);
+        if (items.length === itemCountBeforeLevels) addLevelsFromAnyVariable(ttestGroupingName);
+        addItem('element::mean_ci', 'Mean and confidence interval', '', { markType: 'line', color: '#2563eb' });
+        addPoints('show_mean_point', 'Group means', '#dc2626');
+        addLine('show_reference_line', 'Null reference line', '#64748b', 'dashed');
+      } else if (safePlotKey === 'rm_spaghetti_ci_plot' || safePlotKey === 'friedman_spaghetti_iqr_plot') {
+        addLine('show_individual_lines', 'Individual trajectories', '#64748b');
+        addLine('show_mean_line', 'Group mean', '#2563eb');
+        addItem('element::interval', safePlotKey === 'rm_spaghetti_ci_plot' ? 'Confidence interval' : 'Interquartile range', '', {
+          markType: 'fill', symbol: 'square', color: '#93c5fd'
+        });
+      } else if (safePlotKey === 'regression_scatter_plot') {
+        addPoints('show_points', 'Observed values', '#2563eb');
+        addLine('show_trend_line', 'Regression line', '#dc2626');
+        if (elementEnabled('show_ci_band')) {
+          addItem('element::ci_band', 'Confidence interval band', '', { markType: 'fill', symbol: 'square', color: '#bfdbfe' });
+        }
+        addLevelsFromVariable(groupingName, { markType: 'point', symbol: 'circle' });
+      } else if (safePlotKey === 'linearity_plot' || safePlotKey === 'spearman_linearity_plot') {
+        addPoints('show_points', 'Observed values', '#2563eb');
+        addLine('show_trend_line', 'Trend line', '#dc2626');
+        if (elementEnabled('show_ci_band')) {
+          addItem('element::ci_band', 'Confidence interval band', '', { markType: 'fill', symbol: 'square', color: '#bfdbfe' });
+        }
+      } else if (safePlotKey === 'regression_publication_plot') {
+        addPoints('show_coefficients', 'Model coefficients', '#2563eb', true);
+        addLine('show_confidence_intervals', 'Confidence intervals', '#2563eb');
+        addLine('show_reference_line', 'Zero reference', '#64748b', 'dashed');
+      } else if (safePlotKey === 'diagnostic_plot') {
+        ['Residuals vs fitted', 'Normal Q-Q', 'Scale-location', 'Residuals vs leverage'].forEach((label, index) => {
+          addItem(`element::diagnostic_${index + 1}`, label, '', { markType: 'point', symbol: 'circle', color: '#2563eb' });
+        });
+        addLine('show_smooth_trend', 'Diagnostic trend line', '#dc2626', 'dashed');
+      } else if (safePlotKey === 'residual_qq_plot' || safePlotKey === 'shapiro_group_qq_plot') {
+        addPoints('show_points', safePlotKey === 'shapiro_group_qq_plot' ? 'Group observations' : 'Residual observations', '#2563eb');
+        addLine('show_reference_line', 'Normal reference line', '#dc2626', 'dashed');
+        if (safePlotKey === 'shapiro_group_qq_plot') addLevelsFromVariable(groupingName, { markType: 'point', symbol: 'circle' });
+      } else if (safePlotKey === 'anova_residual_plot') {
+        addPoints('show_residuals', 'Residuals', '#2563eb');
+        addLine('show_reference_line', 'Zero reference', '#dc2626', 'dashed');
+      } else if (safePlotKey === 'sphericity_plot') {
+        addPoints('show_points', 'Repeated-measure contrasts', '#2563eb');
+        addLine('show_reference_line', 'Sphericity reference', '#dc2626', 'dashed');
+      } else if (safePlotKey === 'heatmap_plot' || safePlotKey === 'spearman_heatmap_plot') {
+        addItem('element::heatmap_scale', 'Correlation / intensity scale', '', { markType: 'fill', symbol: 'square', color: '#2563eb' });
+        addItem('element::heatmap_cells', 'Matrix cells', '', { markType: 'fill', symbol: 'square', color: '#dc2626' });
+      } else if (safePlotKey === 'scree_plot' || safePlotKey === 'elbow_plot' || safePlotKey === 'silhouette_trend_plot') {
+        addLine('show_line', safePlotKey === 'scree_plot' ? 'Explained variance' : (safePlotKey === 'elbow_plot' ? 'Within-cluster variation' : 'Silhouette score'), '#2563eb');
+        addPoints('show_points', 'Values', '#2563eb');
+      } else if (safePlotKey === 'silhouette_plot') {
+        addItem('element::silhouette', 'Silhouette widths', '', { markType: 'fill', symbol: 'square', color: '#2563eb' });
+        addLine('show_average_silhouette', 'Mean silhouette width', '#dc2626', 'dashed');
+        addLevelsFromAnyVariable(groupingName);
+      } else if (safePlotKey === 'dendrogram_plot') {
+        addLine('show_branches', 'Cluster branches', '#2563eb');
+        addItem('element::clusters', 'Clusters', '', { markType: 'fill', symbol: 'square', color: '#7c3aed' });
+        addLine('show_cut_line', 'Cluster cut height', '#dc2626', 'dashed');
+      }
     }
 
     if (items.length === 0) {
@@ -39163,6 +39496,20 @@ except Exception as _ngr_error:
         const levelName = String(keyParts.slice(2).join('::') || '').trim();
         if (!levelName) return;
         addItem(levelName, levelName, `level::${factorName}::${levelName}`);
+      });
+    }
+
+    if (items.length === 0) {
+      const fallbackGroup = String(groupingName || result?.factor1 || groupVar || '').trim();
+      if (fallbackGroup) {
+        addLevelsFromVariable(fallbackGroup);
+        if (items.length === 0) addLevelsFromAnyVariable(fallbackGroup);
+      }
+      addItem('element::primary_series', String(selectedImage?.title || 'Primary data').trim() || 'Primary data', '', {
+        markType: 'point', symbol: 'circle', color: '#2563eb'
+      });
+      addItem('element::reference', 'Reference / summary', '', {
+        markType: 'line', lineType: 'dashed', lineWidth: 0.8, color: '#dc2626'
       });
     }
 
@@ -39184,7 +39531,12 @@ except Exception as _ngr_error:
     exploratoryYVar,
     groupVar,
     groupVar2,
+    responseVar,
     activeOneValueDataType,
+    oneValueHasWilcoxonMetric,
+    oneValueHasCiLine,
+    oneValueHasBinaryCI,
+    twoGroupHasPairedOverlay,
     colorScheme,
     exploratoryChartColors,
     getCategoricalLevelsForLegendVariable,
@@ -43807,10 +44159,10 @@ except Exception as _ngr_error:
                 ? mainBarActiveClass
                 : mainBarIdleClass
             )}
-            title={isBioinformaticsModeEnabled ? 'Hide Bioinformatics Mode' : 'Show Bioinformatics Mode'}
+            title={isBioinformaticsModeEnabled ? 'Hide Omics Mode' : 'Show Omics Mode'}
           >
             <Dna size={12} />
-            Bioinformatics Mode
+            Omics Mode
           </button>
 
         </div>
@@ -44075,6 +44427,7 @@ except Exception as _ngr_error:
                   onTapImage={cycleFullscreenPlotPalette}
                   embedded
                   panelOnly={options.panelOnly === true}
+                  availablePlots={generatedPlots}
                   editablePlotMetadata={{
                     ...plot,
                     analysisContext: editablePlotAnalysisContext,
@@ -45029,7 +45382,7 @@ except Exception as _ngr_error:
                     <div className="analysis-config-step-badge px-2.5 py-0.5 rounded-full bg-[#181818] text-zinc-300 text-[10px] font-semibold uppercase tracking-wider border-0">
                       Step 02
                     </div>
-                    <h3 className="analysis-config-title text-base font-bold text-zinc-100 font-sans tracking-tight">Bioinformatics Configuration</h3>
+                    <h3 className="analysis-config-title text-base font-bold text-zinc-100 font-sans tracking-tight">Omics Configuration</h3>
                   </div>
                   <p className="analysis-config-subtitle text-xs text-zinc-400 mb-4">
                     Advanced genomic processing and sequence analysis pipelines for high-throughput biological data.
@@ -52971,6 +53324,7 @@ except Exception as _ngr_error:
         editor={activeImageEditor}
         editorLanguage={editorLanguage}
         onTapImage={selectedImage?.editable === false ? undefined : cycleFullscreenPlotPalette}
+        availablePlots={generatedPlots}
         editablePlotMetadata={{
           ...selectedImage,
           analysisContext: editablePlotAnalysisContext,
