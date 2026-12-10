@@ -161,38 +161,38 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const visiblePlots = placedPlots;
 
   return (
-    <div className={`${embedded ? 'absolute inset-0 z-[80]' : 'fixed inset-0 z-[300]'} flex flex-col bg-[#101010] text-zinc-100`} onPointerMove={moveDrag} onPointerUp={() => setDragging(null)} onPointerCancel={() => setDragging(null)}>
-      <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2">
+    <div className={`${embedded ? 'absolute inset-0 z-[80]' : 'fixed inset-0 z-[300]'} flex flex-col bg-[#0a0a0a] text-slate-100`} onPointerMove={moveDrag} onPointerUp={() => setDragging(null)} onPointerCancel={() => setDragging(null)}>
+      <header className="plot-editor-panel-header flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-1.5">
         <div>
-          <h2 className="text-sm font-semibold">Combine plots</h2>
-          <p className="text-[11px] text-zinc-400">Drag plots and notes to arrange the figure.</p>
+          <h2 className="text-xs font-semibold text-slate-100">Combine plots</h2>
+          <p className="text-[10px] text-slate-400">Drag plots and notes to arrange the figure.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Choose plot to add" className="h-8 max-w-56 rounded border border-zinc-700 bg-zinc-900 px-2 text-xs" value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId} onChange={(event) => setSelectedPlotId(event.target.value)}>
+          <select aria-label="Choose plot to add" className="h-8 max-w-56 rounded-md border border-white/10 bg-[#141414] px-2 text-xs text-slate-200" value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId} onChange={(event) => setSelectedPlotId(event.target.value)}>
             <option value="">Select a plot…</option>
             {availablePlots.map((plot, index) => {
               const id = String(plot.id || getPlotSource(plot));
               return <option key={`${id}_${index}`} value={id}>{plot.title || `Plot ${index + 1}`}</option>;
             })}
           </select>
-          <button type="button" onClick={addPlot} disabled={!selectedPlotId || selectedPlotId.startsWith('placed:')} className="h-8 rounded bg-zinc-700 px-3 text-xs hover:bg-zinc-600 disabled:opacity-40">Add plot</button>
+          <button type="button" onClick={addPlot} disabled={!selectedPlotId || selectedPlotId.startsWith('placed:')} className="plot-editor-apply-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /> Add plot</button>
           <button type="button" onClick={() => {
             const id = selectedPlotId.replace(/^placed:/, '');
             setPlacedPlots((items) => items.filter((item) => item.id !== id));
             setSelectedPlotId('');
-          }} disabled={!selectedPlotId.startsWith('placed:')} className="flex h-8 items-center gap-1 rounded border border-zinc-700 px-2 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40" title="Remove selected plot"><Trash2 size={12} /> Remove</button>
-          <button type="button" onClick={addNote} className="flex h-8 items-center gap-1.5 rounded border border-zinc-700 px-3 text-xs hover:bg-zinc-800"><StickyNote size={13} /> Add note</button>
-          <div className="flex h-8 items-center rounded border border-zinc-700" title={selectedPlot ? 'Zoom selected plot' : 'Select a plot to zoom'}>
-            <button type="button" aria-label="Zoom out selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(-0.1)} className="px-2 text-zinc-300 hover:text-white disabled:opacity-40"><Minus size={13} /></button>
-            <span className="min-w-12 text-center text-[11px] text-zinc-400">{selectedPlot ? `${Math.round(selectedPlotZoom * 100)}%` : 'Select'}</span>
-            <button type="button" aria-label="Zoom in selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(0.1)} className="px-2 text-zinc-300 hover:text-white disabled:opacity-40"><Plus size={13} /></button>
+          }} disabled={!selectedPlotId.startsWith('placed:')} className="plot-editor-reset-btn disabled:cursor-not-allowed disabled:opacity-40" title="Remove selected plot" aria-label="Remove selected plot"><Trash2 size={13} /></button>
+          <button type="button" onClick={addNote} className="plot-editor-reset-btn" title="Add note" aria-label="Add note"><StickyNote size={13} /></button>
+          <div className="flex h-7 items-center" title={selectedPlot ? 'Zoom selected plot' : 'Select a plot to zoom'}>
+            <button type="button" aria-label="Zoom out selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(-0.1)} className="plot-editor-reset-btn disabled:cursor-not-allowed disabled:opacity-40"><Minus size={13} /></button>
+            <span className="min-w-10 text-center text-[10px] text-slate-400">{selectedPlot ? `${Math.round(selectedPlotZoom * 100)}%` : 'Select'}</span>
+            <button type="button" aria-label="Zoom in selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(0.1)} className="plot-editor-reset-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /></button>
           </div>
-          <button type="button" onClick={downloadSvg} className="flex h-8 items-center gap-1.5 rounded bg-slate-600 px-3 text-xs hover:bg-slate-500"><Download size={13} /> Export SVG</button>
-          <button type="button" onClick={onClose} aria-label="Close composition canvas" className="flex h-8 w-8 items-center justify-center rounded text-zinc-400 hover:bg-zinc-800 hover:text-white"><X size={15} /></button>
+          <button type="button" onClick={downloadSvg} className="plot-editor-apply-btn" title="Export combined figure as SVG"><Download size={13} /> Export SVG</button>
+          <button type="button" onClick={onClose} aria-label="Close composition canvas" className="plot-editor-close-btn" title="Close combine plots"><X size={14} /></button>
         </div>
       </header>
-      <main className={`flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#191919] ${embedded ? 'p-2' : 'overflow-auto p-5'}`}>
-        <div className="relative h-full w-full overflow-hidden rounded border border-zinc-700 bg-white shadow-2xl">
+      <main className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#0c0c0c] p-0">
+        <div className="relative h-full w-full overflow-hidden bg-white">
           <svg ref={svgRef} className="h-full w-full touch-none" viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`}>
             <rect x="0" y="0" width={CANVAS_WIDTH} height={CANVAS_HEIGHT} fill="#fff" />
             {visiblePlots.map((plot) => (
@@ -219,7 +219,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
           </svg>
         </div>
       </main>
-      <footer className="flex min-h-9 items-center border-t border-zinc-800 px-4 text-[11px] text-zinc-400">{status || `${placedPlots.length} plot${placedPlots.length === 1 ? '' : 's'} · ${notes.length} note${notes.length === 1 ? '' : 's'} · Canvas 1000 × 700`}</footer>
+      <footer className="flex min-h-8 items-center border-t border-white/[0.08] bg-[#111111] px-3 text-[10px] text-slate-400">{status || `${placedPlots.length} plot${placedPlots.length === 1 ? '' : 's'} · ${notes.length} note${notes.length === 1 ? '' : 's'} · Canvas 1000 × 700`}</footer>
     </div>
   );
 }
