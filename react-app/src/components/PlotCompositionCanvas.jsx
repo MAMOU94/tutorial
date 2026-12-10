@@ -1,8 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Download, Minus, Plus, StickyNote, Trash2, Upload, X } from 'lucide-react';
 
-const CANVAS_WIDTH = 1000;
-const CANVAS_HEIGHT = 700;
+const DEFAULT_CANVAS_WIDTH = 1000;
+const DEFAULT_CANVAS_HEIGHT = 700;
 
 const escapeXml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
@@ -13,11 +13,33 @@ const getPlotSource = (plot) => String(plot?.url || plot?.base64 || plot?.src ||
 export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose, embedded = false }) {
   const svgRef = useRef(null);
   const uploadInputRef = useRef(null);
+  const [canvasSizeDraft, setCanvasSizeDraft] = useState({ width: '1000', height: '700' });
   const [selectedPlotId, setSelectedPlotId] = useState('');
   const [placedPlots, setPlacedPlots] = useState([]);
+  const [pendingPlacement, setPendingPlacement] = useState(null);
   const [notes, setNotes] = useState([]);
   const [dragging, setDragging] = useState(null);
   const [status, setStatus] = useState('');
+  const canvasWidth = Math.max(420, Math.min(10000, Math.round(Number(canvasSizeDraft.width) || DEFAULT_CANVAS_WIDTH)));
+  const canvasHeight = Math.max(294, Math.min(10000, Math.round(Number(canvasSizeDraft.height) || DEFAULT_CANVAS_HEIGHT)));
+
+  const handleCanvasSizeChange = (axis, value) => setCanvasSizeDraft((current) => ({ ...current, [axis]: value }));
+  const normalizeCanvasSizeDraft = (axis) => {
+    setCanvasSizeDraft((current) => ({
+      ...current,
+      [axis]: String(axis === 'width' ? canvasWidth : canvasHeight)
+    }));
+    setPlacedPlots((items) => items.map((plot) => ({
+      ...plot,
+      x: Math.max(0, Math.min(canvasWidth - plot.width, plot.x)),
+      y: Math.max(0, Math.min(canvasHeight - plot.height, plot.y))
+    })));
+    setNotes((items) => items.map((note) => ({
+      ...note,
+      x: Math.max(0, Math.min(canvasWidth - 240, note.x)),
+      y: Math.max(30, Math.min(canvasHeight - 90, note.y))
+    })));
+  };
 
   const availablePlots = useMemo(() => {
     const allPlots = [...plots, ...(currentPlot ? [currentPlot] : [])];
@@ -44,38 +66,54 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     const rect = svg.getBoundingClientRect();
     if (!rect.width || !rect.height) return { x: 0, y: 0 };
     return {
-      x: ((event.clientX - rect.left) / rect.width) * CANVAS_WIDTH,
-      y: ((event.clientY - rect.top) / rect.height) * CANVAS_HEIGHT
+      x: ((event.clientX - rect.left) / rect.width) * canvasWidth,
+      y: ((event.clientY - rect.top) / rect.height) * canvasHeight
     };
   };
 
   const addPlot = () => {
     const plot = availablePlots.find((item) => String(item.id || getPlotSource(item)) === selectedPlotId);
     if (!plot) return;
-    placePlot(getPlotSource(plot), plot.title || `Plot ${placedPlots.length + 1}`);
+    setPendingPlacement({ source: getPlotSource(plot), title: plot.title || `Plot ${placedPlots.length + 1}` });
+    setStatus('Click the plot area to place it.');
   };
 
-  const placePlot = (source, title) => {
+  const placePlot = (source, title, point = null) => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const offset = (placedPlots.length % 5) * 28;
+    const width = 420;
+    const height = 294;
     setPlacedPlots((items) => [...items, {
       id,
       source,
       title: String(title || `Plot ${items.length + 1}`),
-      x: 80 + offset,
-      y: 70 + offset,
-      width: 420,
-      height: 294
+      x: point ? Math.max(0, Math.min(canvasWidth - width, point.x - width / 2)) : 80 + offset,
+      y: point ? Math.max(0, Math.min(canvasHeight - height, point.y - height / 2)) : 70 + offset,
+      width,
+      height
     }]);
     setSelectedPlotId(`placed:${id}`);
     setStatus('');
   };
 
-  const addImageFile = (file) => {
+  const placePendingPlot = (event) => {
+    if (!pendingPlacement) return;
+    event.preventDefault();
+    event.stopPropagation();
+    placePlot(pendingPlacement.source, pendingPlacement.title, getCanvasPoint(event));
+    setPendingPlacement(null);
+  };
+
+  const addImageFile = (file, point = null) => {
     if (!file || !String(file.type || '').startsWith('image/')) return;
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') placePlot(reader.result, file.name || 'Uploaded plot');
+      if (typeof reader.result !== 'string') return;
+      if (point) placePlot(reader.result, file.name || 'Uploaded plot', point);
+      else {
+        setPendingPlacement({ source: reader.result, title: file.name || 'Uploaded plot' });
+        setStatus('Click the plot area to place it.');
+      }
     };
     reader.onerror = () => setStatus('Could not read that image file.');
     reader.readAsDataURL(file);
@@ -102,7 +140,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    svgRef.current?.setPointerCapture?.(event.pointerId);
     const point = getCanvasPoint(event);
     const item = (type === 'plot' ? placedPlots : notes).find((entry) => entry.id === id);
     if (!item) return;
@@ -114,7 +152,11 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     if (!dragging) return;
     const point = getCanvasPoint(event);
     const update = (items) => items.map((item) => item.id === dragging.id
-      ? { ...item, x: Math.max(0, Math.min(CANVAS_WIDTH - item.width, point.x - dragging.offsetX)), y: Math.max(0, Math.min(CANVAS_HEIGHT - item.height, point.y - dragging.offsetY)) }
+      ? {
+        ...item,
+        x: Math.max(0, Math.min(canvasWidth - (dragging.type === 'plot' ? item.width : 240), point.x - dragging.offsetX)),
+        y: Math.max(dragging.type === 'plot' ? 0 : 30, Math.min(canvasHeight - (dragging.type === 'plot' ? item.height : 90), point.y - dragging.offsetY))
+      }
       : item);
     if (dragging.type === 'plot') setPlacedPlots(update);
     else setNotes(update);
@@ -136,8 +178,8 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         ...plot,
         width,
         height,
-        x: Math.max(0, Math.min(CANVAS_WIDTH - width, centerX - width / 2)),
-        y: Math.max(0, Math.min(CANVAS_HEIGHT - height, centerY - height / 2))
+        x: Math.max(0, Math.min(canvasWidth - width, centerX - width / 2)),
+        y: Math.max(0, Math.min(canvasHeight - height, centerY - height / 2))
       };
     }));
   };
@@ -169,7 +211,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       const spans = lines.map((line, index) => `<tspan x="${note.x}" dy="${index === 0 ? 0 : 24}">${escapeXml(line)}</tspan>`).join('');
       return `<text y="${note.y}" font-family="Arial,sans-serif" font-size="20" fill="#111827">${spans}</text>`;
     }).join('');
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}"><rect width="100%" height="100%" fill="#ffffff"/>${plotMarkup}${noteMarkup}</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${canvasWidth}" height="${canvasHeight}" viewBox="0 0 ${canvasWidth} ${canvasHeight}"><rect width="100%" height="100%" fill="#ffffff"/>${plotMarkup}${noteMarkup}</svg>`;
     const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -197,7 +239,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         const file = Array.from(event.dataTransfer?.files || []).find((item) => String(item.type || '').startsWith('image/'));
         if (!file) return;
         event.preventDefault();
-        addImageFile(file);
+        addImageFile(file, getCanvasPoint(event));
       }}
     >
       <input ref={uploadInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => {
@@ -207,7 +249,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       <header className="plot-editor-panel-header flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-1.5">
         <div>
           <h2 className="text-xs font-semibold text-slate-100">Combine plots</h2>
-          <p className="text-[10px] text-slate-400">Add from the gallery, upload a file, or paste an image.</p>
+          <p className="text-[10px] text-slate-400">Click to place, then drag to arrange. Add from gallery, files, or clipboard.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Choose plot to add" className="h-8 max-w-56 rounded-md border border-white/10 bg-[#141414] px-2 text-xs text-slate-200" value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId} onChange={(event) => setSelectedPlotId(event.target.value)}>
@@ -217,6 +259,12 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
               return <option key={`${id}_${index}`} value={id}>{plot.title || `Plot ${index + 1}`}</option>;
             })}
           </select>
+          <label className="flex h-8 items-center gap-1 text-[10px] text-slate-400">
+            <span>SVG px</span>
+            <input aria-label="SVG width in pixels" type="number" min="420" max="10000" step="100" value={canvasSizeDraft.width} onChange={(event) => handleCanvasSizeChange('width', event.target.value)} onBlur={() => normalizeCanvasSizeDraft('width')} className="h-8 w-16 rounded-md border border-white/10 bg-[#141414] px-1.5 text-center text-xs text-slate-200" />
+            <span>×</span>
+            <input aria-label="SVG height in pixels" type="number" min="294" max="10000" step="100" value={canvasSizeDraft.height} onChange={(event) => handleCanvasSizeChange('height', event.target.value)} onBlur={() => normalizeCanvasSizeDraft('height')} className="h-8 w-16 rounded-md border border-white/10 bg-[#141414] px-1.5 text-center text-xs text-slate-200" />
+          </label>
           <button type="button" onClick={addPlot} disabled={!selectedPlotId || selectedPlotId.startsWith('placed:')} className="plot-editor-apply-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /> Add plot</button>
           <button type="button" onClick={() => uploadInputRef.current?.click()} className="plot-editor-apply-btn" title="Upload a plot image from your device"><Upload size={13} /> Upload file</button>
           <button type="button" onClick={() => {
@@ -234,10 +282,10 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
           <button type="button" onClick={onClose} aria-label="Close composition canvas" className="plot-editor-close-btn" title="Close combine plots"><X size={14} /></button>
         </div>
       </header>
-      <main className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#0c0c0c] p-0">
-        <div className="relative h-full w-full overflow-hidden bg-white">
-          <svg ref={svgRef} className="h-full w-full touch-none" viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`}>
-            <rect x="0" y="0" width={CANVAS_WIDTH} height={CANVAS_HEIGHT} fill="#fff" />
+      <main className="flex min-h-0 flex-1 items-start justify-start overflow-auto bg-[#0c0c0c] p-0">
+        <div className="relative min-h-full min-w-full bg-white">
+          <svg ref={svgRef} width={canvasWidth} height={canvasHeight} className={`block touch-none ${pendingPlacement ? 'cursor-crosshair' : ''}`} viewBox={`0 0 ${canvasWidth} ${canvasHeight}`} onPointerDownCapture={placePendingPlot}>
+            <rect x="0" y="0" width={canvasWidth} height={canvasHeight} fill="#fff" />
             {visiblePlots.map((plot) => (
               <g key={plot.id} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className="cursor-move">
                 <image href={plot.source} x={plot.x} y={plot.y} width={plot.width} height={plot.height} preserveAspectRatio="xMidYMid meet" />
@@ -258,11 +306,11 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
                 </g>
               </g>
             ))}
-            {placedPlots.length === 0 && <text x="500" y="340" textAnchor="middle" fill="#71717a" fontFamily="Arial,sans-serif" fontSize="22" pointerEvents="none">Choose a plot above to start your figure</text>}
+            {placedPlots.length === 0 && <text x={canvasWidth / 2} y={canvasHeight / 2} textAnchor="middle" fill="#71717a" fontFamily="Arial,sans-serif" fontSize="22" pointerEvents="none">Choose a plot above to start your figure</text>}
           </svg>
         </div>
       </main>
-      <footer className="flex min-h-8 items-center border-t border-white/[0.08] bg-[#111111] px-3 text-[10px] text-slate-400">{status || `${placedPlots.length} plot${placedPlots.length === 1 ? '' : 's'} · ${notes.length} note${notes.length === 1 ? '' : 's'} · Canvas 1000 × 700`}</footer>
+      <footer className="flex min-h-8 items-center border-t border-white/[0.08] bg-[#111111] px-3 text-[10px] text-slate-400">{status || `${placedPlots.length} plot${placedPlots.length === 1 ? '' : 's'} · ${notes.length} note${notes.length === 1 ? '' : 's'} · SVG ${canvasWidth} × ${canvasHeight} px`}</footer>
     </div>
   );
 }
