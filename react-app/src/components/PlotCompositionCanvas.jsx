@@ -10,10 +10,8 @@ const escapeXml = (value) => String(value ?? '').replace(/[&<>"']/g, (character)
 
 const getPlotSource = (plot) => String(plot?.url || plot?.base64 || plot?.src || '').trim();
 
-export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose }) {
+export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose, embedded = false }) {
   const svgRef = useRef(null);
-  const [zoom, setZoom] = useState(1);
-  const [viewOrigin, setViewOrigin] = useState({ x: 0, y: 0 });
   const [selectedPlotId, setSelectedPlotId] = useState('');
   const [placedPlots, setPlacedPlots] = useState([]);
   const [notes, setNotes] = useState([]);
@@ -32,11 +30,21 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   }, [plots, currentPlot]);
 
   const getCanvasPoint = (event) => {
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const point = svg.createSVGPoint();
+    point.x = event.clientX;
+    point.y = event.clientY;
+    const matrix = svg.getScreenCTM();
+    if (matrix) {
+      const canvasPoint = point.matrixTransform(matrix.inverse());
+      return { x: canvasPoint.x, y: canvasPoint.y };
+    }
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { x: 0, y: 0 };
     return {
-      x: viewOrigin.x + ((event.clientX - rect.left) / rect.width) * (CANVAS_WIDTH / zoom),
-      y: viewOrigin.y + ((event.clientY - rect.top) / rect.height) * (CANVAS_HEIGHT / zoom)
+      x: ((event.clientX - rect.left) / rect.width) * CANVAS_WIDTH,
+      y: ((event.clientY - rect.top) / rect.height) * CANVAS_HEIGHT
     };
   };
 
@@ -54,6 +62,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       width: 420,
       height: 294
     }]);
+    setSelectedPlotId(`placed:${id}`);
     setStatus('');
   };
 
@@ -80,31 +89,34 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
 
   const moveDrag = (event) => {
     if (!dragging) return;
-    if (dragging.type === 'pan') {
-      const rect = svgRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const dx = (event.clientX - dragging.lastX) * (CANVAS_WIDTH / zoom) / rect.width;
-      const dy = (event.clientY - dragging.lastY) * (CANVAS_HEIGHT / zoom) / rect.height;
-      setViewOrigin((origin) => ({
-        x: Math.max(0, Math.min(CANVAS_WIDTH - CANVAS_WIDTH / zoom, origin.x - dx)),
-        y: Math.max(0, Math.min(CANVAS_HEIGHT - CANVAS_HEIGHT / zoom, origin.y - dy))
-      }));
-      setDragging((current) => ({ ...current, lastX: event.clientX, lastY: event.clientY }));
-      return;
-    }
     const point = getCanvasPoint(event);
     const update = (items) => items.map((item) => item.id === dragging.id
-      ? { ...item, x: Math.max(0, Math.min(CANVAS_WIDTH - 80, point.x - dragging.offsetX)), y: Math.max(0, Math.min(CANVAS_HEIGHT - 32, point.y - dragging.offsetY)) }
+      ? { ...item, x: Math.max(0, Math.min(CANVAS_WIDTH - item.width, point.x - dragging.offsetX)), y: Math.max(0, Math.min(CANVAS_HEIGHT - item.height, point.y - dragging.offsetY)) }
       : item);
     if (dragging.type === 'plot') setPlacedPlots(update);
     else setNotes(update);
   };
 
   const updateNote = (id, text) => setNotes((items) => items.map((item) => item.id === id ? { ...item, text } : item));
-  const startPan = (event) => {
-    event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    setDragging({ type: 'pan', lastX: event.clientX, lastY: event.clientY });
+  const selectedPlot = placedPlots.find((item) => `placed:${item.id}` === selectedPlotId) || null;
+  const selectedPlotZoom = selectedPlot ? selectedPlot.width / 420 : 1;
+  const changeSelectedPlotZoom = (amount) => {
+    if (!selectedPlot) return;
+    setPlacedPlots((items) => items.map((plot) => {
+      if (plot.id !== selectedPlot.id) return plot;
+      const zoom = Math.max(0.35, Math.min(3, plot.width / 420 + amount));
+      const width = 420 * zoom;
+      const height = 294 * zoom;
+      const centerX = plot.x + plot.width / 2;
+      const centerY = plot.y + plot.height / 2;
+      return {
+        ...plot,
+        width,
+        height,
+        x: Math.max(0, Math.min(CANVAS_WIDTH - width, centerX - width / 2)),
+        y: Math.max(0, Math.min(CANVAS_HEIGHT - height, centerY - height / 2))
+      };
+    }));
   };
 
   const downloadSvg = () => {
@@ -147,11 +159,9 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   };
 
   const visiblePlots = placedPlots;
-  const viewWidth = CANVAS_WIDTH / zoom;
-  const viewHeight = CANVAS_HEIGHT / zoom;
 
   return (
-    <div className="fixed inset-0 z-[300] flex flex-col bg-[#101010] text-zinc-100" onPointerMove={moveDrag} onPointerUp={() => setDragging(null)} onPointerCancel={() => setDragging(null)}>
+    <div className={`${embedded ? 'absolute inset-0 z-[80]' : 'fixed inset-0 z-[300]'} flex flex-col bg-[#101010] text-zinc-100`} onPointerMove={moveDrag} onPointerUp={() => setDragging(null)} onPointerCancel={() => setDragging(null)}>
       <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2">
         <div>
           <h2 className="text-sm font-semibold">Combine plots</h2>
@@ -172,19 +182,19 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             setSelectedPlotId('');
           }} disabled={!selectedPlotId.startsWith('placed:')} className="flex h-8 items-center gap-1 rounded border border-zinc-700 px-2 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-40" title="Remove selected plot"><Trash2 size={12} /> Remove</button>
           <button type="button" onClick={addNote} className="flex h-8 items-center gap-1.5 rounded border border-zinc-700 px-3 text-xs hover:bg-zinc-800"><StickyNote size={13} /> Add note</button>
-          <div className="flex h-8 items-center rounded border border-zinc-700">
-            <button type="button" aria-label="Zoom out" onClick={() => setZoom((value) => Math.max(0.5, Number((value - 0.1).toFixed(2))))} className="px-2 text-zinc-300 hover:text-white"><Minus size={13} /></button>
-            <span className="min-w-10 text-center text-[11px] text-zinc-400">{Math.round(zoom * 100)}%</span>
-            <button type="button" aria-label="Zoom in" onClick={() => setZoom((value) => Math.min(2, Number((value + 0.1).toFixed(2))))} className="px-2 text-zinc-300 hover:text-white"><Plus size={13} /></button>
+          <div className="flex h-8 items-center rounded border border-zinc-700" title={selectedPlot ? 'Zoom selected plot' : 'Select a plot to zoom'}>
+            <button type="button" aria-label="Zoom out selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(-0.1)} className="px-2 text-zinc-300 hover:text-white disabled:opacity-40"><Minus size={13} /></button>
+            <span className="min-w-12 text-center text-[11px] text-zinc-400">{selectedPlot ? `${Math.round(selectedPlotZoom * 100)}%` : 'Select'}</span>
+            <button type="button" aria-label="Zoom in selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(0.1)} className="px-2 text-zinc-300 hover:text-white disabled:opacity-40"><Plus size={13} /></button>
           </div>
           <button type="button" onClick={downloadSvg} className="flex h-8 items-center gap-1.5 rounded bg-slate-600 px-3 text-xs hover:bg-slate-500"><Download size={13} /> Export SVG</button>
           <button type="button" onClick={onClose} aria-label="Close composition canvas" className="flex h-8 w-8 items-center justify-center rounded text-zinc-400 hover:bg-zinc-800 hover:text-white"><X size={15} /></button>
         </div>
       </header>
-      <main className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#191919] p-5">
-        <div className="relative aspect-[10/7] w-full max-w-[1100px] overflow-hidden rounded border border-zinc-700 bg-white shadow-2xl">
-          <svg ref={svgRef} className="h-full w-full touch-none" viewBox={`${viewOrigin.x} ${viewOrigin.y} ${viewWidth} ${viewHeight}`}>
-            <rect x={viewOrigin.x} y={viewOrigin.y} width={viewWidth} height={viewHeight} fill="#fff" onPointerDown={startPan} className="cursor-grab" />
+      <main className={`flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#191919] ${embedded ? 'p-2' : 'overflow-auto p-5'}`}>
+        <div className="relative h-full w-full overflow-hidden rounded border border-zinc-700 bg-white shadow-2xl">
+          <svg ref={svgRef} className="h-full w-full touch-none" viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`}>
+            <rect x="0" y="0" width={CANVAS_WIDTH} height={CANVAS_HEIGHT} fill="#fff" />
             {visiblePlots.map((plot) => (
               <g key={plot.id} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className="cursor-move">
                 <image href={plot.source} x={plot.x} y={plot.y} width={plot.width} height={plot.height} preserveAspectRatio="xMidYMid meet" />

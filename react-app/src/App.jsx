@@ -4110,15 +4110,6 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   };
 
   const canTapToCycle = hasEditor && typeof onTapImage === 'function';
-  if (isCompositionOpen) {
-    return (
-      <PlotCompositionCanvas
-        plots={availablePlots}
-        currentPlot={{ url: imageUrl, title }}
-        onClose={() => setIsCompositionOpen(false)}
-      />
-    );
-  }
   const downloadEditablePlot = (downloadUrl, stem, extension = 'png') => {
     const metadata = editablePlotMetadata && typeof editablePlotMetadata === 'object'
       ? editablePlotMetadata
@@ -4459,8 +4450,15 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
           </div>
 
           {/* Plot image or upload area */}
-          <div className={`plot-editor-stage ${editorPanelOpen ? 'plot-editor-stage-with-editor' : ''} flex-1 min-w-0 min-h-0 p-0 flex items-center justify-center transition-transform duration-500 ease-out ${isEntering ? 'scale-100' : 'scale-[0.99]'}`}>
-            {imageUrl ? (
+          <div className={`plot-editor-stage ${editorPanelOpen ? 'plot-editor-stage-with-editor' : ''} relative flex-1 min-w-0 min-h-0 overflow-hidden p-0 flex items-center justify-center transition-transform duration-500 ease-out ${isEntering ? 'scale-100' : 'scale-[0.99]'}`}>
+            {isCompositionOpen ? (
+              <PlotCompositionCanvas
+                embedded
+                plots={availablePlots}
+                currentPlot={{ url: imageUrl, title }}
+                onClose={() => setIsCompositionOpen(false)}
+              />
+            ) : imageUrl ? (
               <div className="plot-editor-image-shell">
                 <div ref={plotImageWrapperRef} className="plot-editor-image-wrapper relative" style={{ lineHeight: 0 }}>
                   <img
