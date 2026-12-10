@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Download, Minus, Plus, StickyNote, Trash2, X } from 'lucide-react';
+import { Download, Minus, Plus, StickyNote, Trash2, Upload, X } from 'lucide-react';
 
 const CANVAS_WIDTH = 1000;
 const CANVAS_HEIGHT = 700;
@@ -12,6 +12,7 @@ const getPlotSource = (plot) => String(plot?.url || plot?.base64 || plot?.src ||
 
 export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose, embedded = false }) {
   const svgRef = useRef(null);
+  const uploadInputRef = useRef(null);
   const [selectedPlotId, setSelectedPlotId] = useState('');
   const [placedPlots, setPlacedPlots] = useState([]);
   const [notes, setNotes] = useState([]);
@@ -51,12 +52,16 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const addPlot = () => {
     const plot = availablePlots.find((item) => String(item.id || getPlotSource(item)) === selectedPlotId);
     if (!plot) return;
+    placePlot(getPlotSource(plot), plot.title || `Plot ${placedPlots.length + 1}`);
+  };
+
+  const placePlot = (source, title) => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const offset = (placedPlots.length % 5) * 28;
     setPlacedPlots((items) => [...items, {
       id,
-      source: getPlotSource(plot),
-      title: String(plot.title || `Plot ${items.length + 1}`),
+      source,
+      title: String(title || `Plot ${items.length + 1}`),
       x: 80 + offset,
       y: 70 + offset,
       width: 420,
@@ -64,6 +69,24 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     }]);
     setSelectedPlotId(`placed:${id}`);
     setStatus('');
+  };
+
+  const addImageFile = (file) => {
+    if (!file || !String(file.type || '').startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') placePlot(reader.result, file.name || 'Uploaded plot');
+    };
+    reader.onerror = () => setStatus('Could not read that image file.');
+    reader.readAsDataURL(file);
+  };
+
+  const handlePaste = (event) => {
+    const pastedFile = Array.from(event.clipboardData?.items || [])
+      .find((item) => item.type.startsWith('image/'))?.getAsFile();
+    if (!pastedFile) return;
+    event.preventDefault();
+    addImageFile(pastedFile);
   };
 
   const addNote = () => {
@@ -161,11 +184,30 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const visiblePlots = placedPlots;
 
   return (
-    <div className={`${embedded ? 'absolute inset-0 z-[80]' : 'fixed inset-0 z-[300]'} flex flex-col bg-[#0a0a0a] text-slate-100`} onPointerMove={moveDrag} onPointerUp={() => setDragging(null)} onPointerCancel={() => setDragging(null)}>
+    <div
+      className={`${embedded ? 'absolute inset-0 z-[80]' : 'fixed inset-0 z-[300]'} flex flex-col bg-[#0a0a0a] text-slate-100`}
+      onPointerMove={moveDrag}
+      onPointerUp={() => setDragging(null)}
+      onPointerCancel={() => setDragging(null)}
+      onPaste={handlePaste}
+      onDragOver={(event) => {
+        if (Array.from(event.dataTransfer?.types || []).includes('Files')) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        const file = Array.from(event.dataTransfer?.files || []).find((item) => String(item.type || '').startsWith('image/'));
+        if (!file) return;
+        event.preventDefault();
+        addImageFile(file);
+      }}
+    >
+      <input ref={uploadInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => {
+        addImageFile(event.target.files?.[0]);
+        event.target.value = '';
+      }} />
       <header className="plot-editor-panel-header flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-1.5">
         <div>
           <h2 className="text-xs font-semibold text-slate-100">Combine plots</h2>
-          <p className="text-[10px] text-slate-400">Drag plots and notes to arrange the figure.</p>
+          <p className="text-[10px] text-slate-400">Add from the gallery, upload a file, or paste an image.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Choose plot to add" className="h-8 max-w-56 rounded-md border border-white/10 bg-[#141414] px-2 text-xs text-slate-200" value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId} onChange={(event) => setSelectedPlotId(event.target.value)}>
@@ -176,6 +218,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             })}
           </select>
           <button type="button" onClick={addPlot} disabled={!selectedPlotId || selectedPlotId.startsWith('placed:')} className="plot-editor-apply-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /> Add plot</button>
+          <button type="button" onClick={() => uploadInputRef.current?.click()} className="plot-editor-apply-btn" title="Upload a plot image from your device"><Upload size={13} /> Upload file</button>
           <button type="button" onClick={() => {
             const id = selectedPlotId.replace(/^placed:/, '');
             setPlacedPlots((items) => items.filter((item) => item.id !== id));
