@@ -9,6 +9,10 @@ const escapeXml = (value) => String(value ?? '').replace(/[&<>"']/g, (character)
 }[character]));
 
 const getPlotSource = (plot) => String(plot?.url || plot?.base64 || plot?.src || '').trim();
+const isImageFile = (file) => Boolean(file) && (
+  String(file.type || '').toLowerCase().startsWith('image/')
+  || /\.(avif|bmp|gif|jpe?g|png|svg|tiff?|webp)$/i.test(String(file.name || ''))
+);
 
 export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose, embedded = false }) {
   const svgRef = useRef(null);
@@ -105,15 +109,18 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   };
 
   const addImageFile = (file, point = null) => {
-    if (!file || !String(file.type || '').startsWith('image/')) return;
+    if (!isImageFile(file)) {
+      setStatus('Choose an image file to add a plot.');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result !== 'string') return;
-      if (point) placePlot(reader.result, file.name || 'Uploaded plot', point);
-      else {
-        setPendingPlacement({ source: reader.result, title: file.name || 'Uploaded plot' });
-        setStatus('Click the plot area to place it.');
+      if (typeof reader.result !== 'string' || !reader.result.startsWith('data:image/')) {
+        setStatus('Could not load that image. Try PNG, JPG, SVG, or WebP.');
+        return;
       }
+      const placementPoint = point || { x: canvasWidth / 2, y: canvasHeight / 2 };
+      placePlot(reader.result, file.name || 'Uploaded plot', placementPoint);
     };
     reader.onerror = () => setStatus('Could not read that image file.');
     reader.readAsDataURL(file);
@@ -236,13 +243,13 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         if (Array.from(event.dataTransfer?.types || []).includes('Files')) event.preventDefault();
       }}
       onDrop={(event) => {
-        const file = Array.from(event.dataTransfer?.files || []).find((item) => String(item.type || '').startsWith('image/'));
+        const file = Array.from(event.dataTransfer?.files || []).find(isImageFile);
         if (!file) return;
         event.preventDefault();
         addImageFile(file, getCanvasPoint(event));
       }}
     >
-      <input ref={uploadInputRef} type="file" accept="image/*" className="hidden" onChange={(event) => {
+      <input ref={uploadInputRef} type="file" accept="image/*,.svg" className="hidden" onChange={(event) => {
         addImageFile(event.target.files?.[0]);
         event.target.value = '';
       }} />
