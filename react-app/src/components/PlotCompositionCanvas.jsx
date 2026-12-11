@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Minus, Plus, StickyNote, Trash2, Upload, X } from 'lucide-react';
+import { Download, Eye, Minus, Plus, StickyNote, Trash2, Upload, X } from 'lucide-react';
 
 const DEFAULT_CANVAS_WIDTH = 1000;
 const DEFAULT_CANVAS_HEIGHT = 700;
@@ -13,6 +13,21 @@ const isImageFile = (file) => Boolean(file) && (
   String(file.type || '').toLowerCase().startsWith('image/')
   || /\.(avif|bmp|gif|jpe?g|png|svg|tiff?|webp)$/i.test(String(file.name || ''))
 );
+const wrapNoteLines = (value) => String(value || '').split('\n').flatMap((line) => {
+  const words = line.split(/\s+/).filter(Boolean);
+  if (!words.length) return [''];
+  const wrapped = [];
+  let current = '';
+  words.forEach((word) => {
+    const next = current ? `${current} ${word}` : word;
+    if (current && next.length > 38) {
+      wrapped.push(current);
+      current = word;
+    } else current = next;
+  });
+  if (current) wrapped.push(current);
+  return wrapped;
+});
 
 export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose, embedded = false }) {
   const svgRef = useRef(null);
@@ -23,6 +38,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const [selectedPlotId, setSelectedPlotId] = useState('');
   const [placedPlots, setPlacedPlots] = useState([]);
   const [notes, setNotes] = useState([]);
+  const [isExportPreview, setIsExportPreview] = useState(false);
   const [dragging, setDragging] = useState(null);
   const [status, setStatus] = useState('');
   const canvasWidth = Math.max(420, Math.min(10000, Math.round(Number(canvasSizeDraft.width) || DEFAULT_CANVAS_WIDTH)));
@@ -155,6 +171,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   };
 
   const startDrag = (event, type, id) => {
+    if (isExportPreview) return;
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
@@ -211,21 +228,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       `<g><image href="${escapeXml(plot.source)}" x="${plot.x}" y="${plot.y}" width="${plot.width}" height="${plot.height}" preserveAspectRatio="xMidYMid meet"/><text x="${plot.x + 8}" y="${plot.y + 20}" font-family="Arial,sans-serif" font-size="16" fill="#1f2937">${escapeXml(plot.title)}</text></g>`
     )).join('');
     const noteMarkup = notes.map((note) => {
-      const lines = String(note.text || '').split('\n').flatMap((line) => {
-        const words = line.split(/\s+/).filter(Boolean);
-        if (!words.length) return [''];
-        const wrapped = [];
-        let current = '';
-        words.forEach((word) => {
-          const next = current ? `${current} ${word}` : word;
-          if (current && next.length > 38) {
-            wrapped.push(current);
-            current = word;
-          } else current = next;
-        });
-        if (current) wrapped.push(current);
-        return wrapped;
-      });
+      const lines = wrapNoteLines(note.text);
       const spans = lines.map((line, index) => `<tspan x="${note.x}" dy="${index === 0 ? 0 : 24}">${escapeXml(line)}</tspan>`).join('');
       return `<text y="${note.y}" font-family="Arial,sans-serif" font-size="20" fill="#111827">${spans}</text>`;
     }).join('');
@@ -283,6 +286,9 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             <span>×</span>
             <input aria-label="SVG height in pixels" type="number" min="294" max="10000" step="100" value={canvasSizeDraft.height} onChange={(event) => handleCanvasSizeChange('height', event.target.value)} onBlur={() => normalizeCanvasSizeDraft('height')} className="h-8 w-16 rounded-md border border-white/10 bg-[#141414] px-1.5 text-center text-xs text-slate-200" />
           </label>
+          <button type="button" onClick={() => setIsExportPreview((preview) => !preview)} aria-pressed={isExportPreview} className="plot-editor-apply-btn" title={isExportPreview ? 'Return to composition editing' : 'Preview the exported SVG'}>
+            <Eye size={13} /> {isExportPreview ? 'Edit layout' : 'Preview SVG'}
+          </button>
           <button type="button" onClick={addPlot} disabled={!selectedPlotId || selectedPlotId.startsWith('placed:')} className="plot-editor-apply-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /> Add plot</button>
           <button type="button" onClick={() => uploadInputRef.current?.click()} className="plot-editor-apply-btn" title="Upload a plot image from your device"><Upload size={13} /> Upload file</button>
           <button type="button" onClick={() => {
@@ -301,26 +307,35 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         </div>
       </header>
       <main ref={canvasViewportRef} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#0c0c0c] p-0">
-        <svg ref={svgRef} width="100%" height="100%" preserveAspectRatio="none" className="block h-full w-full touch-none" viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}>
+        <svg ref={svgRef} width="100%" height="100%" preserveAspectRatio={isExportPreview ? 'xMidYMid meet' : 'none'} className={`block h-full w-full ${isExportPreview ? '' : 'touch-none'}`} viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}>
             <rect x="0" y="0" width={canvasWidth} height={canvasHeight} fill="#fff" />
             {visiblePlots.map((plot) => (
-              <g key={plot.id} transform={`translate(${plot.x} 0) scale(${horizontalCompensation} 1) translate(${-plot.x} 0)`} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className="cursor-move">
+              <g key={plot.id} transform={isExportPreview ? undefined : `translate(${plot.x} 0) scale(${horizontalCompensation} 1) translate(${-plot.x} 0)`} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className={isExportPreview ? '' : 'cursor-move'}>
                 <image href={plot.source} x={plot.x} y={plot.y} width={plot.width} height={plot.height} preserveAspectRatio="xMidYMid meet" />
-                <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} fill="transparent" stroke={selectedPlotId === `placed:${plot.id}` ? '#64748b' : 'transparent'} strokeWidth="2" />
+                {!isExportPreview && <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} fill="transparent" stroke={selectedPlotId === `placed:${plot.id}` ? '#64748b' : 'transparent'} strokeWidth="2" />}
+                {isExportPreview && <text x={plot.x + 8} y={plot.y + 20} fontFamily="Arial,sans-serif" fontSize="16" fill="#1f2937">{plot.title}</text>}
                 <title>{plot.title}</title>
               </g>
             ))}
             {notes.map((note) => (
-              <g key={note.id} transform={`translate(${note.x} 0) scale(${horizontalCompensation} 1) translate(${-note.x} 0)`} onPointerDown={(event) => startDrag(event, 'note', note.id)} className="cursor-move">
-                <rect x={note.x} y={note.y - 30} width="210" height="20" rx="4" fill="#fcd34d" onPointerDown={(event) => startDrag(event, 'note', note.id)} />
-                <text x={note.x + 8} y={note.y - 16} fontFamily="Arial,sans-serif" fontSize="11" fill="#713f12" pointerEvents="none">Drag note</text>
-                <foreignObject x={note.x} y={note.y - 6} width="240" height="90">
-                  <textarea xmlns="http://www.w3.org/1999/xhtml" value={note.text} onChange={(event) => updateNote(note.id, event.target.value)} onPointerDown={(event) => event.stopPropagation()} className="h-16 w-56 resize rounded border border-amber-300 bg-amber-100/95 p-2 text-sm text-zinc-900 shadow-md outline-none focus:border-amber-500" aria-label="Plot note" />
-                </foreignObject>
-                <g onPointerDown={(event) => { event.stopPropagation(); setNotes((items) => items.filter((item) => item.id !== note.id)); }} className="cursor-pointer">
-                  <circle cx={note.x + 224} cy={note.y + 10} r="11" fill="#7f1d1d" />
-                  <foreignObject x={note.x + 217} y={note.y + 3} width="14" height="14"><span xmlns="http://www.w3.org/1999/xhtml" className="flex h-3.5 w-3.5 items-center justify-center text-white"><Trash2 size={10} /></span></foreignObject>
-                </g>
+              <g key={note.id} transform={isExportPreview ? undefined : `translate(${note.x} 0) scale(${horizontalCompensation} 1) translate(${-note.x} 0)`} onPointerDown={(event) => startDrag(event, 'note', note.id)} className={isExportPreview ? '' : 'cursor-move'}>
+                {isExportPreview ? (
+                  <text x={note.x} y={note.y} fontFamily="Arial,sans-serif" fontSize="20" fill="#111827">
+                    {wrapNoteLines(note.text).map((line, index) => <tspan key={`${note.id}_line_${index}`} x={note.x} dy={index === 0 ? 0 : 24}>{line}</tspan>)}
+                  </text>
+                ) : (
+                  <>
+                    <rect x={note.x} y={note.y - 30} width="210" height="20" rx="4" fill="#fcd34d" onPointerDown={(event) => startDrag(event, 'note', note.id)} />
+                    <text x={note.x + 8} y={note.y - 16} fontFamily="Arial,sans-serif" fontSize="11" fill="#713f12" pointerEvents="none">Drag note</text>
+                    <foreignObject x={note.x} y={note.y - 6} width="240" height="90">
+                      <textarea xmlns="http://www.w3.org/1999/xhtml" value={note.text} onChange={(event) => updateNote(note.id, event.target.value)} onPointerDown={(event) => event.stopPropagation()} className="h-16 w-56 resize rounded border border-amber-300 bg-amber-100/95 p-2 text-sm text-zinc-900 shadow-md outline-none focus:border-amber-500" aria-label="Plot note" />
+                    </foreignObject>
+                    <g onPointerDown={(event) => { event.stopPropagation(); setNotes((items) => items.filter((item) => item.id !== note.id)); }} className="cursor-pointer">
+                      <circle cx={note.x + 224} cy={note.y + 10} r="11" fill="#7f1d1d" />
+                      <foreignObject x={note.x + 217} y={note.y + 3} width="14" height="14"><span xmlns="http://www.w3.org/1999/xhtml" className="flex h-3.5 w-3.5 items-center justify-center text-white"><Trash2 size={10} /></span></foreignObject>
+                    </g>
+                  </>
+                )}
               </g>
             ))}
             {placedPlots.length === 0 && <text x={canvasWidth / 2} y={canvasHeight / 2} textAnchor="middle" fill="#71717a" fontFamily="Arial,sans-serif" fontSize="22" pointerEvents="none">Choose a plot above to start your figure</text>}
