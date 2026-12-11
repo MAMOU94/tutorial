@@ -522,6 +522,13 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const clippedPlots = placedPlots.filter((plot) => (
     plot.x < 0 || plot.y < 0 || plot.x + plot.width > canvasWidth || plot.y + plot.height > canvasHeight
   ));
+  const plotOverlaps = placedPlots.flatMap((plot, index) => placedPlots.slice(index + 1).flatMap((otherPlot) => {
+    const x = Math.max(plot.x, otherPlot.x);
+    const y = Math.max(plot.y, otherPlot.y);
+    const right = Math.min(plot.x + plot.width, otherPlot.x + otherPlot.width);
+    const bottom = Math.min(plot.y + plot.height, otherPlot.y + otherPlot.height);
+    return right > x && bottom > y ? [{ x, y, width: right - x, height: bottom - y, id: `${plot.id}-${otherPlot.id}` }] : [];
+  }));
 
   return (
     <div
@@ -1050,11 +1057,33 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
               if (plot.y + plot.height > canvasHeight && right > left) markers.push(<line key={`${plot.id}-clip-bottom`} x1={left} y1={canvasHeight - 1.5} x2={right} y2={canvasHeight - 1.5} stroke="#ef4444" strokeWidth="3" vectorEffect="non-scaling-stroke" pointerEvents="none" />);
               return markers;
             })}
+            {!isExportPreview && plotOverlaps.map((overlap) => (
+              <rect
+                key={`plot-overlap-${overlap.id}`}
+                x={overlap.x}
+                y={overlap.y}
+                width={overlap.width}
+                height={overlap.height}
+                fill="rgba(239,68,68,0.12)"
+                stroke="#ef4444"
+                strokeWidth="2"
+                strokeDasharray="5 3"
+                vectorEffect="non-scaling-stroke"
+                pointerEvents="none"
+              />
+            ))}
         </svg>
       </main>
       <footer className="flex min-h-8 items-center justify-between gap-3 border-t border-white/[0.08] bg-[#111111] px-3 text-[10px] text-slate-400">
         <span>{status || `${placedPlots.length} plot${placedPlots.length === 1 ? '' : 's'} · ${notes.length} note${notes.length === 1 ? '' : 's'} · SVG ${canvasWidth} × ${canvasHeight} px`}</span>
-        {clippedPlots.length > 0 && !isExportPreview && <span className="text-red-400">{clippedPlots.length} plot{clippedPlots.length === 1 ? '' : 's'} clipped by SVG bounds — move them or increase the canvas size.</span>}
+        {!isExportPreview && (clippedPlots.length > 0 || plotOverlaps.length > 0) && (
+          <span className="text-red-400">
+            {clippedPlots.length > 0 && `${clippedPlots.length} plot${clippedPlots.length === 1 ? '' : 's'} clipped by SVG bounds`}
+            {clippedPlots.length > 0 && plotOverlaps.length > 0 && ' · '}
+            {plotOverlaps.length > 0 && `${plotOverlaps.length} plot overlap${plotOverlaps.length === 1 ? '' : 's'}`}
+            {clippedPlots.length > 0 && ' — move them or increase the canvas size.'}
+          </span>
+        )}
       </footer>
     </div>
   );
