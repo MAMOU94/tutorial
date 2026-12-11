@@ -4,6 +4,7 @@ import {
   AlignLeft,
   AlignRight,
   Bold,
+  ChevronDown,
   Copy,
   Download,
   Eye,
@@ -57,6 +58,88 @@ const wrapNoteLines = (value, maxWidth = 240, fontSize = 20) => {
     if (current) wrapped.push(current);
     return wrapped;
   });
+};
+
+const CombineListSelect = ({ value, options, onChange, placeholder, label, className = '' }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const rootRef = useRef(null);
+  const triggerRef = useRef(null);
+  const optionRefs = useRef([]);
+  const selected = options.find((option) => option.value === value);
+
+  useEffect(() => {
+    const closeOnOutsideClick = (event) => {
+      if (!rootRef.current?.contains(event.target)) setIsOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape') return;
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, []);
+
+  const focusOption = (index) => {
+    const targetIndex = (index + options.length) % options.length;
+    optionRefs.current[targetIndex]?.focus();
+  };
+
+  return (
+    <div ref={rootRef} className={`relative min-w-0 ${className}`}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="flex h-[30px] w-full items-center justify-between gap-2 rounded-md bg-[#111111] px-2.5 text-left text-xs text-zinc-300 outline-none transition-colors hover:bg-[#181818] focus-visible:ring-1 focus-visible:ring-white/20"
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((open) => !open)}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowDown' || !options.length) return;
+          event.preventDefault();
+          setIsOpen(true);
+          requestAnimationFrame(() => focusOption(Math.max(0, options.findIndex((option) => option.value === value))));
+        }}
+      >
+        <span className="truncate">{selected?.label || placeholder}</span>
+        <ChevronDown size={13} className={`shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+      {isOpen && (
+        <div role="listbox" aria-label={label} className="absolute left-0 right-0 top-full z-[500] max-h-60 overflow-y-auto rounded-b-md bg-[#111111] py-1 shadow-[0_12px_30px_rgba(0,0,0,0.55)] custom-scrollbar">
+          {options.map((option, index) => {
+            const isSelected = option.value === value;
+            return (
+              <button
+                key={option.value}
+                ref={(node) => { optionRefs.current[index] = node; }}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                className={`flex h-[34px] w-full items-center px-3 text-left text-[13px] font-normal transition-colors focus:outline-none ${isSelected ? 'bg-white/[0.07] text-zinc-100' : 'text-zinc-300 hover:bg-white/[0.07] hover:text-white'}`}
+                onClick={() => {
+                  onChange(option.value);
+                  setIsOpen(false);
+                  triggerRef.current?.focus();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                  event.preventDefault();
+                  focusOption(index + (event.key === 'ArrowDown' ? 1 : -1));
+                }}
+              >
+                <span className="truncate">{option.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 };
 
 export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose, embedded = false }) {
@@ -398,18 +481,17 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
 
         <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
           <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#161618] p-1">
-            <select
-              aria-label="Choose plot to add"
-              className="h-7 w-40 max-w-48 rounded-md border-none bg-[#161618] px-2 text-[11px] font-medium text-slate-200 outline-none transition-colors focus:border-none focus:ring-0"
+            <CombineListSelect
+              label="Choose plot to add"
+              placeholder="Select a plot…"
               value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId}
-              onChange={(event) => setSelectedPlotId(event.target.value)}
-            >
-              <option value="" className="bg-[#161618] text-slate-200">Select a plot…</option>
-              {availablePlots.map((plot, index) => {
+              options={availablePlots.map((plot, index) => {
                 const id = String(plot.id || getPlotSource(plot));
-                return <option key={`${id}_${index}`} value={id} className="bg-[#161618] text-slate-200">{plot.title || `Plot ${index + 1}`}</option>;
+                return { value: id, label: plot.title || `Plot ${index + 1}` };
               })}
-            </select>
+              onChange={setSelectedPlotId}
+              className="w-40 max-w-48"
+            />
             <button
               type="button"
               onClick={addPlot}
@@ -559,18 +641,13 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             <Type size={12} />
             <span>Text</span>
           </span>
-          <select
-            aria-label="Text font family"
+          <CombineListSelect
+            label="Text font family"
             value={selectedNote.fontFamily || 'Arial, sans-serif'}
-            onChange={(event) => updateNoteStyle(selectedNote.id, { fontFamily: event.target.value })}
-            className="h-7 rounded-md border border-white/[0.08] bg-[#101012] px-2 text-[11px] text-slate-200 outline-none focus:border-white/25"
-          >
-            {TEXT_FONT_OPTIONS.map((font) => (
-              <option key={font.value} value={font.value} className="bg-[#111111]">
-                {font.label}
-              </option>
-            ))}
-          </select>
+            options={TEXT_FONT_OPTIONS}
+            onChange={(fontFamily) => updateNoteStyle(selectedNote.id, { fontFamily })}
+            className="w-36"
+          />
           <div className="flex h-7 items-center rounded-md border border-white/[0.08] bg-[#101012] px-0.5">
             <button
               type="button"
