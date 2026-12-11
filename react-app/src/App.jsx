@@ -4432,7 +4432,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       onClick={handleClose}
     >
       <div
-        className={`plot-editor-container absolute inset-0 ${panelOnly ? 'overflow-visible' : 'overflow-hidden'} rounded-none flex flex-row ${panelOnly ? 'plot-editor-panel-only-container translate-x-0 opacity-100' : `transition-all duration-300 ease-out ${isEntering ? 'translate-x-0 opacity-100' : '-translate-x-full opacity-0'}`}`}
+        className={`plot-editor-container absolute ${panelOnly || embedded ? 'inset-0' : 'left-14 right-0 top-0 bottom-0'} ${panelOnly ? 'overflow-visible' : 'overflow-hidden'} rounded-none flex flex-row ${panelOnly ? 'plot-editor-panel-only-container translate-x-0 opacity-100' : `transition-all duration-300 ease-out ${isEntering ? 'translate-x-0 opacity-100' : '-translate-x-full opacity-0'}`}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── LEFT: Plot area ───────────────────────────────── */}
