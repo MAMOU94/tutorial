@@ -3101,6 +3101,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     ? editor.detectedLegendItems()
     : (Array.isArray(editor?.detectedLegendItems) ? editor.detectedLegendItems : []);
   const [isEntering, setIsEntering] = useState(false);
+  const closeTimeoutRef = useRef(null);
   const editorPanelRef = useRef(null);
   const plotImageWrapperRef = useRef(null);
   const legendDragOffsetRef = useRef(null);
@@ -3108,6 +3109,24 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   const [isApplyingTap, setIsApplyingTap] = useState(false);
   const [previewStatus, setPreviewStatus] = useState('');
   const [isCompositionOpen, setIsCompositionOpen] = useState(false);
+  const handleClose = useCallback(() => {
+    if (closeTimeoutRef.current) return;
+    setIsEntering(false);
+    closeTimeoutRef.current = window.setTimeout(() => {
+      closeTimeoutRef.current = null;
+      onClose?.();
+    }, 300);
+  }, [onClose]);
+
+  useEffect(() => () => {
+    if (closeTimeoutRef.current) window.clearTimeout(closeTimeoutRef.current);
+  }, []);
+
+  useEffect(() => {
+    const closeFromSidebar = () => handleClose();
+    window.addEventListener('plot-editor-close', closeFromSidebar);
+    return () => window.removeEventListener('plot-editor-close', closeFromSidebar);
+  }, [handleClose]);
   const CUSTOM_ELEMENT_LINE_TYPES = ['solid', 'dashed', 'dotted', 'dotdash', 'longdash', 'twodash'];
   const createCustomElementId = () => `custom_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const normalizeStepValue = (value) => {
@@ -3672,13 +3691,13 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
         if (editorPanelOpen) {
           setEditorPanelOpen(false);
         } else {
-          onClose();
+          handleClose();
         }
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [isOpen, editorPanelOpen, onClose]);
+  }, [isOpen, editorPanelOpen, handleClose]);
 
 
   if (!isOpen) return null;
@@ -4390,9 +4409,9 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
 
   if (!hasEditor) {
     return (
-      <div className="fixed inset-0 z-[250] flex items-center justify-center p-4 bg-black/95 backdrop-blur-2xl animate-in fade-in duration-200" onClick={onClose}>
+      <div className={`fixed inset-0 z-[250] flex items-center justify-center p-4 bg-black/95 backdrop-blur-2xl transition-all duration-300 ${isEntering ? 'translate-x-0 opacity-100' : '-translate-x-full opacity-0 pointer-events-none'}`} onClick={handleClose}>
         <div className="relative max-w-full max-h-full overflow-hidden flex flex-col items-center fade-in-up" onClick={e => e.stopPropagation()}>
-          <button onClick={onClose} className="absolute top-4 right-4 z-10 p-3 bg-black/60 hover:bg-black/80 text-white rounded-full transition-all hover:scale-110 backdrop-blur-md border border-white/20 shadow-xl">
+          <button onClick={handleClose} className="absolute top-4 right-4 z-10 p-3 bg-black/60 hover:bg-black/80 text-white rounded-full transition-all hover:scale-110 backdrop-blur-md border border-white/20 shadow-xl">
             <X size={24} />
           </button>
           <img
@@ -4410,10 +4429,10 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   return (
     <div
       className={`${panelOnly ? 'plot-editor-gallery-panel-only absolute inset-0 z-[60] opacity-100 pointer-events-auto' : embedded ? 'plot-editor-gallery-embedded absolute inset-0 z-[60]' : 'plot-editor-fullscreen fixed left-14 top-12 right-0 bottom-0 z-[180]'} plot-editor-backdrop ${panelOnly ? '' : `transition-all duration-300 ease-out ${isEntering ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}`}
-      onClick={onClose}
+      onClick={handleClose}
     >
       <div
-        className={`plot-editor-container absolute inset-0 ${panelOnly ? 'overflow-visible' : 'overflow-hidden'} rounded-none flex flex-row ${panelOnly ? 'plot-editor-panel-only-container translate-x-0 opacity-100' : `transition-all duration-300 ease-out ${isEntering ? 'translate-x-0 opacity-100' : '-translate-x-6 opacity-0'}`}`}
+        className={`plot-editor-container absolute inset-0 ${panelOnly ? 'overflow-visible' : 'overflow-hidden'} rounded-none flex flex-row ${panelOnly ? 'plot-editor-panel-only-container translate-x-0 opacity-100' : `transition-all duration-300 ease-out ${isEntering ? 'translate-x-0 opacity-100' : '-translate-x-full opacity-0'}`}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── LEFT: Plot area ───────────────────────────────── */}
@@ -4440,7 +4459,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
               </button>
               {/* Close */}
               <button
-                onClick={onClose}
+                onClick={handleClose}
                 className="plot-editor-close-btn"
                 title="Close fullscreen editor"
               >
@@ -4678,7 +4697,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   </button>
                 </>
               )}
-              <button type="button" onClick={onClose} className="plot-editor-close-btn" title="Close plot editor" aria-label="Close plot editor">
+              <button type="button" onClick={handleClose} className="plot-editor-close-btn" title="Close plot editor" aria-label="Close plot editor">
                 <X size={14} />
               </button>
             </div>
@@ -36159,7 +36178,7 @@ except Exception as _ngr_error:
   const handleLateralPanelToggle = (panelKey) => {
     if (panelKey === 'plot_editor') {
       if (selectedImage && !selectedImage.galleryEmbedded && selectedImage.editable !== false) {
-        setSelectedImage(null);
+        window.dispatchEvent(new Event('plot-editor-close'));
       } else if (selectedImage?.galleryEmbedded) {
         setSelectedImage((current) => current ? { ...current, galleryEmbedded: false } : current);
       } else {
