@@ -4613,7 +4613,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 { key: 'legend', label: 'Legend', icon: <Palette size={14} /> },
                 { key: 'customElements', label: 'Custom', icon: <PlusCircle size={14} /> },
                 { key: 'notes', label: 'Notes', icon: <FileText size={14} /> },
-                ...(imageUrl ? [{ key: 'combinePlots', label: 'Combine', icon: <Layers size={14} /> }] : [])
+                { key: 'combinePlots', label: 'Combine', icon: <Layers size={14} /> }
               ].map((item) => {
                 const isActive = item.key === 'legend' ? legendDrawerOpen : item.key === 'combinePlots' ? isCompositionOpen : activeEditorSection === item.key;
                 const handleSelect = () => {
@@ -12077,7 +12077,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (!selectedImage || selectedImage.editable === false || !result) return;
+    if (!selectedImage || selectedImage.isBlankPlotEditor || selectedImage.editable === false || !result) return;
     const expectedCurrentUrl = String(selectedImage?.url || '');
     const refreshedUrl = resolveFullscreenImageFromResult(result, selectedImage, selectedImage.url || '');
     if (!refreshedUrl || refreshedUrl === selectedImage.url) return;
@@ -13128,7 +13128,6 @@ function App() {
       analysisResultId: plot.analysisResultId,
       galleryEmbedded: false
     });
-    setIsPlotsOverlayOpen(false);
   }, [analysisResults]);
 
   const handleGalleryPlotDownload = useCallback((plot) => {
@@ -13335,7 +13334,7 @@ function App() {
           importedPlot
         ].slice(-MAX_GENERATED_PLOTS));
         setSelectedPlotId(plotId);
-        setIsPlotsOverlayOpen(false);
+        setIsPlotsOverlayOpen(true);
         setSelectedImage({ ...importedPlot, galleryEmbedded: false });
         setError(null);
       } catch (error) {
@@ -36157,13 +36156,19 @@ except Exception as _ngr_error:
   }, []);
   const handleLateralPanelToggle = (panelKey) => {
     if (panelKey === 'plot_editor') {
-      setIsFilesOverlayOpen(false);
-      setIsLateralPanelOpen(false);
-      if (isPlotsOverlayOpen) setIsPlotsOverlayOpen(false);
-      if (selectedImage && selectedImage.editable !== false) {
+      if (selectedImage && !selectedImage.galleryEmbedded && selectedImage.editable !== false) {
+        setSelectedImage(null);
+      } else if (selectedImage?.galleryEmbedded) {
         setSelectedImage((current) => current ? { ...current, galleryEmbedded: false } : current);
       } else {
-        setIsPlotsOverlayOpen(true);
+        setSelectedImage({
+          url: '',
+          title: 'Plot Editor',
+          plotKey: 'default',
+          editable: true,
+          isBlankPlotEditor: true,
+          galleryEmbedded: false
+        });
       }
       return;
     }
