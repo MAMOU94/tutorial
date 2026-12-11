@@ -400,14 +400,14 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
           <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#161618] p-1">
             <select
               aria-label="Choose plot to add"
-              className="h-7 w-40 max-w-48 rounded-md border border-white/[0.08] bg-[#101012] px-2 text-[11px] font-medium text-slate-200 outline-none transition-colors focus:border-white/25"
+              className="h-7 w-40 max-w-48 rounded-md border-none bg-[#161618] px-2 text-[11px] font-medium text-slate-200 outline-none transition-colors focus:border-none focus:ring-0"
               value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId}
               onChange={(event) => setSelectedPlotId(event.target.value)}
             >
-              <option value="" className="bg-[#111111]">Select a plot…</option>
+              <option value="" className="bg-[#161618] text-slate-200">Select a plot…</option>
               {availablePlots.map((plot, index) => {
                 const id = String(plot.id || getPlotSource(plot));
-                return <option key={`${id}_${index}`} value={id} className="bg-[#111111]">{plot.title || `Plot ${index + 1}`}</option>;
+                return <option key={`${id}_${index}`} value={id} className="bg-[#161618] text-slate-200">{plot.title || `Plot ${index + 1}`}</option>;
               })}
             </select>
             <button
