@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Minus, Plus, StickyNote, Trash2, Upload, X } from 'lucide-react';
 
 const DEFAULT_CANVAS_WIDTH = 1000;
@@ -16,7 +16,9 @@ const isImageFile = (file) => Boolean(file) && (
 
 export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose, embedded = false }) {
   const svgRef = useRef(null);
+  const canvasViewportRef = useRef(null);
   const uploadInputRef = useRef(null);
+  const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [canvasSizeDraft, setCanvasSizeDraft] = useState({ width: '1000', height: '700' });
   const [selectedPlotId, setSelectedPlotId] = useState('');
   const [placedPlots, setPlacedPlots] = useState([]);
@@ -25,7 +27,22 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const [status, setStatus] = useState('');
   const canvasWidth = Math.max(420, Math.min(10000, Math.round(Number(canvasSizeDraft.width) || DEFAULT_CANVAS_WIDTH)));
   const canvasHeight = Math.max(294, Math.min(10000, Math.round(Number(canvasSizeDraft.height) || DEFAULT_CANVAS_HEIGHT)));
+  const previewScale = viewportSize.width && viewportSize.height
+    ? Math.min(viewportSize.width / canvasWidth, viewportSize.height / canvasHeight)
+    : 1;
+  const previewWidth = canvasWidth * previewScale;
+  const previewHeight = canvasHeight * previewScale;
   const keepPartVisible = (position, itemSize, canvasSize) => Math.max(64 - itemSize, Math.min(canvasSize - 64, position));
+
+  useEffect(() => {
+    const viewport = canvasViewportRef.current;
+    if (!viewport || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      setViewportSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, []);
 
   const handleCanvasSizeChange = (axis, value) => setCanvasSizeDraft((current) => ({ ...current, [axis]: value }));
   const normalizeCanvasSizeDraft = (axis) => {
@@ -285,9 +302,9 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
           <button type="button" onClick={onClose} aria-label="Close composition canvas" className="plot-editor-close-btn" title="Close combine plots"><X size={14} /></button>
         </div>
       </header>
-      <main className="flex min-h-0 flex-1 items-start justify-start overflow-auto bg-[#0c0c0c] p-0">
-        <div className="relative min-h-full min-w-full bg-white">
-          <svg ref={svgRef} width={canvasWidth} height={canvasHeight} className="block touch-none" viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}>
+      <main ref={canvasViewportRef} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#0c0c0c] p-0">
+        <div className="relative flex-none overflow-hidden bg-white" style={{ width: previewWidth, height: previewHeight }}>
+          <svg ref={svgRef} width={previewWidth} height={previewHeight} className="block touch-none" viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}>
             <rect x="0" y="0" width={canvasWidth} height={canvasHeight} fill="#fff" />
             {visiblePlots.map((plot) => (
               <g key={plot.id} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className="cursor-move">
