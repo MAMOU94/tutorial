@@ -519,6 +519,9 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   };
 
   const visiblePlots = placedPlots;
+  const clippedPlots = placedPlots.filter((plot) => (
+    plot.x < 0 || plot.y < 0 || plot.x + plot.width > canvasWidth || plot.y + plot.height > canvasHeight
+  ));
 
   return (
     <div
@@ -1035,9 +1038,24 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             {!isExportPreview && alignmentGuides.horizontal.map((y, index) => (
               <line key={`horizontal-guide-${index}`} x1="0" y1={y} x2={canvasWidth} y2={y} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" pointerEvents="none" />
             ))}
+            {!isExportPreview && clippedPlots.flatMap((plot) => {
+              const left = Math.max(0, plot.x);
+              const right = Math.min(canvasWidth, plot.x + plot.width);
+              const top = Math.max(0, plot.y);
+              const bottom = Math.min(canvasHeight, plot.y + plot.height);
+              const markers = [];
+              if (plot.x < 0 && bottom > top) markers.push(<line key={`${plot.id}-clip-left`} x1="1.5" y1={top} x2="1.5" y2={bottom} stroke="#ef4444" strokeWidth="3" vectorEffect="non-scaling-stroke" pointerEvents="none" />);
+              if (plot.x + plot.width > canvasWidth && bottom > top) markers.push(<line key={`${plot.id}-clip-right`} x1={canvasWidth - 1.5} y1={top} x2={canvasWidth - 1.5} y2={bottom} stroke="#ef4444" strokeWidth="3" vectorEffect="non-scaling-stroke" pointerEvents="none" />);
+              if (plot.y < 0 && right > left) markers.push(<line key={`${plot.id}-clip-top`} x1={left} y1="1.5" x2={right} y2="1.5" stroke="#ef4444" strokeWidth="3" vectorEffect="non-scaling-stroke" pointerEvents="none" />);
+              if (plot.y + plot.height > canvasHeight && right > left) markers.push(<line key={`${plot.id}-clip-bottom`} x1={left} y1={canvasHeight - 1.5} x2={right} y2={canvasHeight - 1.5} stroke="#ef4444" strokeWidth="3" vectorEffect="non-scaling-stroke" pointerEvents="none" />);
+              return markers;
+            })}
         </svg>
       </main>
-      <footer className="flex min-h-8 items-center border-t border-white/[0.08] bg-[#111111] px-3 text-[10px] text-slate-400">{status || `${placedPlots.length} plot${placedPlots.length === 1 ? '' : 's'} · ${notes.length} note${notes.length === 1 ? '' : 's'} · SVG ${canvasWidth} × ${canvasHeight} px`}</footer>
+      <footer className="flex min-h-8 items-center justify-between gap-3 border-t border-white/[0.08] bg-[#111111] px-3 text-[10px] text-slate-400">
+        <span>{status || `${placedPlots.length} plot${placedPlots.length === 1 ? '' : 's'} · ${notes.length} note${notes.length === 1 ? '' : 's'} · SVG ${canvasWidth} × ${canvasHeight} px`}</span>
+        {clippedPlots.length > 0 && !isExportPreview && <span className="text-red-400">{clippedPlots.length} plot{clippedPlots.length === 1 ? '' : 's'} clipped by SVG bounds — move them or increase the canvas size.</span>}
+      </footer>
     </div>
   );
 }
