@@ -349,19 +349,50 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     event.preventDefault();
     const amount = event.shiftKey ? 10 : 1;
     const [dx, dy] = direction;
-    const update = (items) => items.map((item) => {
-      if (item.id !== id) return item;
-      const width = (type === 'plot' ? item.width : (item.width || 240)) * horizontalCompensation;
-      const height = type === 'plot' ? item.height : (item.height || 76);
-      return {
-        ...item,
-        x: keepPartVisible(item.x + dx * amount, width, canvasWidth),
-        y: keepPartVisible(item.y + dy * amount, height, canvasHeight)
-      };
+    const items = type === 'plot' ? placedPlots : notes;
+    const item = items.find((entry) => entry.id === id);
+    if (!item) return;
+    const width = (type === 'plot' ? item.width : (item.width || 240)) * horizontalCompensation;
+    const height = type === 'plot' ? item.height : (item.height || 76);
+    const otherBounds = [
+      ...placedPlots.filter((entry) => type !== 'plot' || entry.id !== id)
+        .map((entry) => ({ x: entry.x, y: entry.y, width: entry.width * horizontalCompensation, height: entry.height })),
+      ...notes.filter((entry) => type !== 'note' || entry.id !== id)
+        .map((entry) => ({ x: entry.x, y: entry.y, width: (entry.width || 240) * horizontalCompensation, height: entry.height || 76 }))
+    ];
+    const verticalTargets = [0, canvasWidth / 2, canvasWidth];
+    const horizontalTargets = [0, canvasHeight / 2, canvasHeight];
+    otherBounds.forEach((bounds) => {
+      verticalTargets.push(bounds.x, bounds.x + bounds.width / 2, bounds.x + bounds.width);
+      horizontalTargets.push(bounds.y, bounds.y + bounds.height / 2, bounds.y + bounds.height);
     });
+    const findSnap = (position, size, targets, tolerance) => {
+      let closest = null;
+      [position, position + size / 2, position + size].forEach((anchor) => targets.forEach((target) => {
+        const delta = target - anchor;
+        if (Math.abs(delta) <= tolerance && (!closest || Math.abs(delta) < Math.abs(closest.delta))) {
+          closest = { delta, target };
+        }
+      }));
+      return closest;
+    };
+    const desiredX = keepPartVisible(item.x + dx * amount, width, canvasWidth);
+    const desiredY = keepPartVisible(item.y + dy * amount, height, canvasHeight);
+    const snapX = findSnap(desiredX, width, verticalTargets, viewportSize.width ? (8 * canvasWidth) / viewportSize.width : 8);
+    const snapY = findSnap(desiredY, height, horizontalTargets, viewportSize.height ? (8 * canvasHeight) / viewportSize.height : 8);
+    const snappedX = desiredX + (snapX?.delta || 0);
+    const snappedY = desiredY + (snapY?.delta || 0);
+    const nextX = keepPartVisible(snappedX, width, canvasWidth);
+    const nextY = keepPartVisible(snappedY, height, canvasHeight);
+    setAlignmentGuides({
+      vertical: snapX && Math.abs(nextX - snappedX) < 0.01 ? [snapX.target] : [],
+      horizontal: snapY && Math.abs(nextY - snappedY) < 0.01 ? [snapY.target] : []
+    });
+    const update = (entries) => entries.map((entry) => entry.id === id
+      ? { ...entry, x: nextX, y: nextY }
+      : entry);
     if (type === 'plot') setPlacedPlots(update);
     else setNotes(update);
-    setAlignmentGuides({ vertical: [], horizontal: [] });
   };
 
   const startNoteResize = (event, id) => {
