@@ -2560,6 +2560,24 @@
     outline: none !important;
   }
 
+  .plot-editor-fullscreen .plot-composition-note-textarea,
+  .plot-editor-fullscreen .plot-composition-note-textarea:hover,
+  .plot-editor-fullscreen .plot-composition-note-textarea:focus,
+  .plot-editor-gallery-embedded .plot-composition-note-textarea,
+  .plot-editor-gallery-embedded .plot-composition-note-textarea:hover,
+  .plot-editor-gallery-embedded .plot-composition-note-textarea:focus,
+  .plot-editor-gallery-panel-only .plot-composition-note-textarea,
+  .plot-editor-gallery-panel-only .plot-composition-note-textarea:hover,
+  .plot-editor-gallery-panel-only .plot-composition-note-textarea:focus {
+    background: transparent !important;
+    color: var(--composition-note-color, #111827) !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    outline: none !important;
+  }
+
   :is(.plot-editor-gallery-panel-only, .plot-editor-gallery-embedded) input[type="text"],
   :is(.plot-editor-gallery-panel-only, .plot-editor-gallery-embedded) input[type="number"],
   :is(.plot-editor-gallery-panel-only, .plot-editor-gallery-embedded) input[type="search"],

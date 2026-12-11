@@ -1,8 +1,35 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Eye, Minus, Plus, StickyNote, Trash2, Upload, X } from 'lucide-react';
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  Copy,
+  Download,
+  Eye,
+  Italic,
+  Layers,
+  Minus,
+  Move,
+  Plus,
+  Trash2,
+  Type,
+  Underline,
+  Upload,
+  X
+} from 'lucide-react';
 
 const DEFAULT_CANVAS_WIDTH = 1000;
 const DEFAULT_CANVAS_HEIGHT = 700;
+const TEXT_FONT_OPTIONS = [
+  { label: 'Arial', value: 'Arial, sans-serif' },
+  { label: 'Georgia', value: 'Georgia, serif' },
+  { label: 'Times New Roman', value: '"Times New Roman", serif' },
+  { label: 'Courier New', value: '"Courier New", monospace' },
+  { label: 'Verdana', value: 'Verdana, sans-serif' }
+];
+const TEXT_COLOR_SWATCHES = ['#111827', '#ffffff', '#ef4444', '#2563eb', '#059669', '#d97706', '#7c3aed'];
+const TEXT_BG_SWATCHES = ['transparent', '#ffffff', '#fef3c7', '#dbeafe', '#dcfce7', '#fce7f3', '#18181b'];
 
 const escapeXml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
@@ -13,21 +40,24 @@ const isImageFile = (file) => Boolean(file) && (
   String(file.type || '').toLowerCase().startsWith('image/')
   || /\.(avif|bmp|gif|jpe?g|png|svg|tiff?|webp)$/i.test(String(file.name || ''))
 );
-const wrapNoteLines = (value) => String(value || '').split('\n').flatMap((line) => {
-  const words = line.split(/\s+/).filter(Boolean);
-  if (!words.length) return [''];
-  const wrapped = [];
-  let current = '';
-  words.forEach((word) => {
-    const next = current ? `${current} ${word}` : word;
-    if (current && next.length > 38) {
-      wrapped.push(current);
-      current = word;
-    } else current = next;
+const wrapNoteLines = (value, maxWidth = 240, fontSize = 20) => {
+  const approxChars = Math.max(10, Math.floor((Math.max(120, maxWidth) - 16) / Math.max(6, fontSize * 0.56)));
+  return String(value || '').split('\n').flatMap((line) => {
+    const words = line.split(/\s+/).filter(Boolean);
+    if (!words.length) return [''];
+    const wrapped = [];
+    let current = '';
+    words.forEach((word) => {
+      const next = current ? `${current} ${word}` : word;
+      if (current && next.length > approxChars) {
+        wrapped.push(current);
+        current = word;
+      } else current = next;
+    });
+    if (current) wrapped.push(current);
+    return wrapped;
   });
-  if (current) wrapped.push(current);
-  return wrapped;
-});
+};
 
 export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose, embedded = false }) {
   const svgRef = useRef(null);
@@ -36,6 +66,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [canvasSizeDraft, setCanvasSizeDraft] = useState({ width: '1000', height: '700' });
   const [selectedPlotId, setSelectedPlotId] = useState('');
+  const [selectedNoteId, setSelectedNoteId] = useState('');
   const [placedPlots, setPlacedPlots] = useState([]);
   const [notes, setNotes] = useState([]);
   const [isExportPreview, setIsExportPreview] = useState(false);
@@ -163,12 +194,38 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   };
 
   const addNote = () => {
+    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     setNotes((items) => [...items, {
-      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      x: 120 + items.length * 22,
-      y: 100 + items.length * 22,
-      text: 'Add note'
+      id,
+      x: Math.min(canvasWidth - 260, 120 + (items.length % 5) * 24),
+      y: Math.min(canvasHeight - 100, 100 + (items.length % 5) * 24),
+      width: 240,
+      height: 76,
+      text: 'Text box',
+      fontFamily: 'Arial, sans-serif',
+      fontSize: 20,
+      fontWeight: 'normal',
+      fontStyle: 'normal',
+      textDecoration: 'none',
+      textAlign: 'left',
+      color: '#111827',
+      backgroundColor: 'transparent'
     }]);
+    setSelectedPlotId('');
+    setSelectedNoteId(id);
+  };
+
+  const duplicateSelectedNote = () => {
+    const source = notes.find((item) => item.id === selectedNoteId);
+    if (!source) return;
+    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    setNotes((items) => [...items, {
+      ...source,
+      id,
+      x: keepPartVisible(source.x + 24, (source.width || 240) * horizontalCompensation, canvasWidth),
+      y: keepPartVisible(source.y + 24, source.height || 76, canvasHeight)
+    }]);
+    setSelectedNoteId(id);
   };
 
   const startDrag = (event, type, id) => {
@@ -181,17 +238,51 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     const item = (type === 'plot' ? placedPlots : notes).find((entry) => entry.id === id);
     if (!item) return;
     setDragging({ type, id, offsetX: point.x - item.x, offsetY: point.y - item.y });
-    if (type === 'plot') setSelectedPlotId(`placed:${id}`);
+    if (type === 'plot') {
+      setSelectedNoteId('');
+      setSelectedPlotId(`placed:${id}`);
+    } else {
+      setSelectedPlotId('');
+      setSelectedNoteId(id);
+    }
+  };
+
+  const startNoteResize = (event, id) => {
+    if (isExportPreview || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    svgRef.current?.setPointerCapture?.(event.pointerId);
+    const point = getCanvasPoint(event);
+    const item = notes.find((entry) => entry.id === id);
+    if (!item) return;
+    setSelectedPlotId('');
+    setSelectedNoteId(id);
+    setDragging({
+      type: 'note-resize',
+      id,
+      startX: point.x,
+      startY: point.y,
+      startWidth: item.width || 240,
+      startHeight: item.height || 76
+    });
   };
 
   const moveDrag = (event) => {
     if (!dragging) return;
     const point = getCanvasPoint(event);
+    if (dragging.type === 'note-resize') {
+      const nextWidth = Math.max(120, Math.min(canvasWidth - 20, Math.round(dragging.startWidth + (point.x - dragging.startX))));
+      const nextHeight = Math.max(44, Math.min(canvasHeight - 20, Math.round(dragging.startHeight + (point.y - dragging.startY))));
+      setNotes((items) => items.map((item) => item.id === dragging.id
+        ? { ...item, width: nextWidth, height: nextHeight }
+        : item));
+      return;
+    }
     const update = (items) => items.map((item) => item.id === dragging.id
       ? {
         ...item,
-        x: keepPartVisible(point.x - dragging.offsetX, (dragging.type === 'plot' ? item.width : 240) * horizontalCompensation, canvasWidth),
-        y: keepPartVisible(point.y - dragging.offsetY, dragging.type === 'plot' ? item.height : 90, canvasHeight)
+        x: keepPartVisible(point.x - dragging.offsetX, (dragging.type === 'plot' ? item.width : (item.width || 240)) * horizontalCompensation, canvasWidth),
+        y: keepPartVisible(point.y - dragging.offsetY, dragging.type === 'plot' ? item.height : (item.height || 76), canvasHeight)
       }
       : item);
     if (dragging.type === 'plot') setPlacedPlots(update);
@@ -199,6 +290,8 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   };
 
   const updateNote = (id, text) => setNotes((items) => items.map((item) => item.id === id ? { ...item, text } : item));
+  const updateNoteStyle = (id, patch) => setNotes((items) => items.map((item) => item.id === id ? { ...item, ...patch } : item));
+  const selectedNote = notes.find((item) => item.id === selectedNoteId) || null;
   const selectedPlot = placedPlots.find((item) => `placed:${item.id}` === selectedPlotId) || null;
   const selectedPlotZoom = selectedPlot ? selectedPlot.width / 420 : 1;
   const changeSelectedPlotZoom = (amount) => {
@@ -225,24 +318,43 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       setStatus('Add at least two plots to combine them.');
       return;
     }
-    const plotMarkup = placedPlots.map((plot) => (
-      `<image href="${escapeXml(plot.source)}" x="${plot.x}" y="${plot.y}" width="${plot.width}" height="${plot.height}" preserveAspectRatio="xMidYMid meet"/>`
-    )).join('');
-    const noteMarkup = notes.map((note) => {
-      const lines = wrapNoteLines(note.text);
-      const spans = lines.map((line, index) => `<tspan x="${note.x}" dy="${index === 0 ? 0 : 24}">${escapeXml(line)}</tspan>`).join('');
-      return `<text y="${note.y}" font-family="Arial,sans-serif" font-size="20" fill="#111827">${spans}</text>`;
-    }).join('');
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${canvasWidth}" height="${canvasHeight}" viewBox="0 0 ${canvasWidth} ${canvasHeight}"><rect width="100%" height="100%" fill="#ffffff"/>${plotMarkup}${noteMarkup}</svg>`;
-    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'combined-plots.svg';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setStatus('Combined figure downloaded as SVG.');
+    try {
+      const plotMarkup = placedPlots.map((plot) => {
+        const source = escapeXml(plot.source);
+        return `<image href="${source}" xlink:href="${source}" x="${plot.x}" y="${plot.y}" width="${plot.width}" height="${plot.height}" preserveAspectRatio="xMidYMid meet"/>`;
+      }).join('');
+      const noteMarkup = notes.map((note) => {
+        const boxWidth = note.width || 240;
+        const boxHeight = note.height || 76;
+        const fontSize = Number(note.fontSize) || 20;
+        const lineHeight = Math.round(fontSize * 1.25);
+        const align = note.textAlign || 'left';
+        const textAnchor = align === 'center' ? 'middle' : (align === 'right' ? 'end' : 'start');
+        const textX = align === 'center'
+          ? note.x + boxWidth / 2
+          : (align === 'right' ? note.x + boxWidth - 8 : note.x + 8);
+        const textY = note.y + fontSize + 6;
+        const lines = wrapNoteLines(note.text, boxWidth, fontSize);
+        const spans = lines.map((line, index) => `<tspan x="${textX}" dy="${index === 0 ? 0 : lineHeight}">${escapeXml(line)}</tspan>`).join('');
+        const bgMarkup = note.backgroundColor && note.backgroundColor !== 'transparent'
+          ? `<rect x="${note.x}" y="${note.y}" width="${boxWidth}" height="${boxHeight}" rx="6" fill="${escapeXml(note.backgroundColor)}"/>`
+          : '';
+        return `${bgMarkup}<text y="${textY}" font-family="${escapeXml(note.fontFamily || 'Arial, sans-serif')}" font-size="${fontSize}" font-weight="${escapeXml(note.fontWeight || 'normal')}" font-style="${escapeXml(note.fontStyle || 'normal')}" text-decoration="${escapeXml(note.textDecoration || 'none')}" text-anchor="${textAnchor}" fill="${escapeXml(note.color || '#111827')}">${spans}</text>`;
+      }).join('');
+      const svg = `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${canvasWidth}px" height="${canvasHeight}px" viewBox="0 0 ${canvasWidth} ${canvasHeight}"><rect width="100%" height="100%" fill="#ffffff"/>${plotMarkup}${noteMarkup}</svg>`;
+      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'combined-plots.svg';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus('Combined figure downloaded as SVG.');
+    } catch (error) {
+      console.error('Could not export combined SVG:', error);
+      setStatus('Could not export the SVG.');
+    }
   };
 
   const visiblePlots = placedPlots;
@@ -268,80 +380,499 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         addImageFile(event.target.files?.[0]);
         event.target.value = '';
       }} />
-      <header className="plot-editor-panel-header flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-1.5">
-        <div>
-          <h2 className="text-xs font-semibold text-slate-100">Combine plots</h2>
-          <p className="text-[10px] text-slate-400">Add a plot, then drag it freely to arrange or overlap. Add from gallery, files, or clipboard.</p>
+      <header className="plot-editor-panel-header flex flex-wrap items-center justify-between gap-2.5 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#18181b] text-zinc-300">
+            <Layers size={14} />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="text-xs font-bold tracking-wide text-slate-100">Combine Plots</h2>
+              <span className="rounded-full border border-white/[0.08] bg-[#18181b] px-2 py-0.5 text-[10px] font-medium tabular-nums text-slate-400">
+                {placedPlots.length} {placedPlots.length === 1 ? 'plot' : 'plots'}
+              </span>
+            </div>
+            <p className="truncate text-[10px] text-slate-500">Arrange from gallery, files, or clipboard, then export SVG.</p>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-          <div className="flex flex-wrap items-center gap-1">
-            <select aria-label="Choose plot to add" className="h-8 w-40 max-w-48 rounded-md border-none bg-[#141414] px-2 text-xs text-slate-200 outline-none focus:ring-1 focus:ring-white/20" value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId} onChange={(event) => setSelectedPlotId(event.target.value)}>
+
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.08] bg-[#161618] p-1">
+            <select
+              aria-label="Choose plot to add"
+              className="h-7 w-40 max-w-48 rounded-md border border-white/[0.08] bg-[#101012] px-2 text-[11px] font-medium text-slate-200 outline-none transition-colors focus:border-white/25"
+              value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId}
+              onChange={(event) => setSelectedPlotId(event.target.value)}
+            >
               <option value="" className="bg-[#111111]">Select a plot…</option>
               {availablePlots.map((plot, index) => {
                 const id = String(plot.id || getPlotSource(plot));
                 return <option key={`${id}_${index}`} value={id} className="bg-[#111111]">{plot.title || `Plot ${index + 1}`}</option>;
               })}
             </select>
-            <button type="button" onClick={addPlot} disabled={!selectedPlotId || selectedPlotId.startsWith('placed:')} className="plot-editor-apply-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /> Add plot</button>
-            <button type="button" onClick={() => uploadInputRef.current?.click()} className="plot-editor-apply-btn" title="Upload a plot image from your device"><Upload size={13} /> Upload file</button>
-            <button type="button" onClick={() => {
-              const id = selectedPlotId.replace(/^placed:/, '');
-              setPlacedPlots((items) => items.filter((item) => item.id !== id));
-              setSelectedPlotId('');
-            }} disabled={!selectedPlotId.startsWith('placed:')} className="plot-editor-apply-btn disabled:cursor-not-allowed disabled:opacity-40" title="Delete selected plot"><Trash2 size={13} /> Delete</button>
-            <button type="button" onClick={addNote} className="plot-editor-apply-btn" title="Add a note to the composition"><StickyNote size={13} /> Add note</button>
-          </div>
-          <div className="flex flex-wrap items-center gap-1 border-l border-white/[0.12] pl-2">
-            <label className="flex h-8 items-center gap-1 text-[10px] text-slate-400">
-              <span>SVG px</span>
-              <input aria-label="SVG width in pixels" type="number" min="420" max="10000" step="100" value={canvasSizeDraft.width} onChange={(event) => handleCanvasSizeChange('width', event.target.value)} onBlur={() => normalizeCanvasSizeDraft('width')} className="h-8 w-16 rounded-md border border-white/10 bg-[#141414] px-1.5 text-center text-xs text-slate-200" />
-              <span>×</span>
-              <input aria-label="SVG height in pixels" type="number" min="294" max="10000" step="100" value={canvasSizeDraft.height} onChange={(event) => handleCanvasSizeChange('height', event.target.value)} onBlur={() => normalizeCanvasSizeDraft('height')} className="h-8 w-16 rounded-md border border-white/10 bg-[#141414] px-1.5 text-center text-xs text-slate-200" />
-            </label>
-            <button type="button" onClick={() => setIsExportPreview((preview) => !preview)} aria-pressed={isExportPreview} className="plot-editor-apply-btn" title={isExportPreview ? 'Return to composition editing' : 'Preview the exported SVG'}>
-              <Eye size={13} /> {isExportPreview ? 'Edit layout' : 'Preview SVG'}
+            <button
+              type="button"
+              onClick={addPlot}
+              disabled={!selectedPlotId || selectedPlotId.startsWith('placed:')}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#1f1f24] px-2.5 text-[11px] font-semibold text-slate-100 transition-colors hover:border-white/[0.16] hover:bg-[#2a2a30] disabled:cursor-not-allowed disabled:opacity-40"
+              title="Add selected gallery plot to canvas"
+            >
+              <Plus size={12} />
+              <span>Add</span>
             </button>
-            <div className="flex h-7 items-center" title={selectedPlot ? 'Zoom selected plot' : 'Select a plot to zoom'}>
-              <button type="button" aria-label="Zoom out selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(-0.1)} className="plot-editor-reset-btn disabled:cursor-not-allowed disabled:opacity-40"><Minus size={13} /></button>
-              <span className="min-w-10 text-center text-[10px] text-slate-400">{selectedPlot ? `${Math.round(selectedPlotZoom * 100)}%` : 'Select'}</span>
-              <button type="button" aria-label="Zoom in selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(0.1)} className="plot-editor-reset-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /></button>
-            </div>
-            <button type="button" onClick={downloadSvg} className="plot-editor-apply-btn" title="Export combined figure as SVG"><Download size={13} /> Export SVG</button>
+            <div className="mx-0.5 h-4 w-px bg-white/[0.08]" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => uploadInputRef.current?.click()}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-slate-300 transition-colors hover:bg-white/[0.07] hover:text-white"
+              title="Upload a plot image or SVG from your device"
+            >
+              <Upload size={12} />
+              <span>Upload</span>
+            </button>
+            <button
+              type="button"
+              onClick={addNote}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-slate-300 transition-colors hover:bg-white/[0.07] hover:text-white"
+              title="Add a Canva-style text box to the figure"
+            >
+              <Type size={12} />
+              <span>Text box</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedPlotId.startsWith('placed:')) {
+                  const id = selectedPlotId.replace(/^placed:/, '');
+                  setPlacedPlots((items) => items.filter((item) => item.id !== id));
+                  setSelectedPlotId('');
+                } else if (selectedNoteId) {
+                  setNotes((items) => items.filter((item) => item.id !== selectedNoteId));
+                  setSelectedNoteId('');
+                }
+              }}
+              disabled={!selectedPlotId.startsWith('placed:') && !selectedNoteId}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white disabled:cursor-not-allowed disabled:text-slate-500 disabled:opacity-40 disabled:hover:bg-transparent"
+              title="Remove selected plot or text box from canvas"
+            >
+              <Trash2 size={12} />
+              <span>Delete</span>
+            </button>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close composition canvas" className="plot-editor-close-btn" title="Close combine plots"><X size={14} /></button>
+
+          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#161618] p-1">
+            <div className="flex h-7 items-center rounded-md border border-white/[0.08] bg-[#101012] px-0.5" title={selectedPlot ? 'Zoom selected plot' : 'Select a plot to zoom'}>
+              <button
+                type="button"
+                aria-label="Zoom out selected plot"
+                disabled={!selectedPlot}
+                onClick={() => changeSelectedPlotZoom(-0.1)}
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <Minus size={12} />
+              </button>
+              <span className="min-w-11 text-center text-[11px] font-medium tabular-nums text-slate-300">
+                {selectedPlot ? `${Math.round(selectedPlotZoom * 100)}%` : 'Zoom'}
+              </span>
+              <button
+                type="button"
+                aria-label="Zoom in selected plot"
+                disabled={!selectedPlot}
+                onClick={() => changeSelectedPlotZoom(0.1)}
+                className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                <Plus size={12} />
+              </button>
+            </div>
+            <label className="flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#101012] px-2 text-[10px] font-medium text-slate-400">
+              <span className="uppercase tracking-wider text-slate-500">SVG</span>
+              <input
+                aria-label="SVG width in pixels"
+                type="number"
+                min="420"
+                max="10000"
+                step="100"
+                value={canvasSizeDraft.width}
+                onChange={(event) => handleCanvasSizeChange('width', event.target.value)}
+                onBlur={() => normalizeCanvasSizeDraft('width')}
+                className="h-5 w-14 rounded bg-transparent px-1 text-center text-[11px] font-semibold tabular-nums text-slate-200 outline-none focus:bg-white/[0.06]"
+              />
+              <span className="text-slate-600">×</span>
+              <input
+                aria-label="SVG height in pixels"
+                type="number"
+                min="294"
+                max="10000"
+                step="100"
+                value={canvasSizeDraft.height}
+                onChange={(event) => handleCanvasSizeChange('height', event.target.value)}
+                onBlur={() => normalizeCanvasSizeDraft('height')}
+                className="h-5 w-14 rounded bg-transparent px-1 text-center text-[11px] font-semibold tabular-nums text-slate-200 outline-none focus:bg-white/[0.06]"
+              />
+              <span className="text-slate-500">px</span>
+            </label>
+          </div>
+
+          <div className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#161618] p-1">
+            <button
+              type="button"
+              onClick={() => setIsExportPreview((preview) => !preview)}
+              aria-pressed={isExportPreview}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11px] font-semibold transition-colors ${isExportPreview
+                ? 'border border-white/20 bg-white/[0.12] text-white hover:bg-white/[0.16]'
+                : 'text-slate-300 hover:bg-white/[0.07] hover:text-white'
+              }`}
+              title={isExportPreview ? 'Return to composition editing' : 'Preview the exported SVG'}
+            >
+              <Eye size={12} />
+              <span>{isExportPreview ? 'Edit layout' : 'Preview SVG'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={downloadSvg}
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/15 bg-white/[0.08] px-2.5 text-[11px] font-semibold text-zinc-100 transition-colors hover:border-white/25 hover:bg-white/[0.14] hover:text-white"
+              title="Export combined figure as SVG"
+            >
+              <Download size={12} />
+              <span>Export SVG</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close composition canvas"
+            className="plot-editor-close-btn"
+            title="Close combine plots"
+          >
+            <X size={14} />
+          </button>
         </div>
       </header>
-      <main ref={canvasViewportRef} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#0c0c0c] p-0">
-        <svg ref={svgRef} width="100%" height="100%" preserveAspectRatio={isExportPreview ? 'xMidYMid meet' : 'none'} className={`block h-full w-full ${isExportPreview ? '' : 'touch-none'}`} viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}>
-            <rect x="0" y="0" width={canvasWidth} height={canvasHeight} fill="#fff" />
+      {selectedNote && !isExportPreview && (
+        <div
+          role="toolbar"
+          aria-label="Text box formatting tools"
+          className="flex flex-wrap items-center gap-2 border-b border-white/[0.08] bg-[#141416] px-3 py-1.5"
+        >
+          <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+            <Type size={12} />
+            <span>Text</span>
+          </span>
+          <select
+            aria-label="Text font family"
+            value={selectedNote.fontFamily || 'Arial, sans-serif'}
+            onChange={(event) => updateNoteStyle(selectedNote.id, { fontFamily: event.target.value })}
+            className="h-7 rounded-md border border-white/[0.08] bg-[#101012] px-2 text-[11px] text-slate-200 outline-none focus:border-white/25"
+          >
+            {TEXT_FONT_OPTIONS.map((font) => (
+              <option key={font.value} value={font.value} className="bg-[#111111]">
+                {font.label}
+              </option>
+            ))}
+          </select>
+          <div className="flex h-7 items-center rounded-md border border-white/[0.08] bg-[#101012] px-0.5">
+            <button
+              type="button"
+              aria-label="Decrease font size"
+              onClick={() => updateNoteStyle(selectedNote.id, { fontSize: Math.max(10, (Number(selectedNote.fontSize) || 20) - 2) })}
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-300 hover:bg-white/[0.08] hover:text-white"
+            >
+              <Minus size={11} />
+            </button>
+            <input
+              aria-label="Text font size"
+              type="number"
+              min="10"
+              max="96"
+              value={Number(selectedNote.fontSize) || 20}
+              onChange={(event) => updateNoteStyle(selectedNote.id, { fontSize: Math.max(10, Math.min(96, Number(event.target.value) || 20)) })}
+              className="h-5 w-10 bg-transparent text-center text-[11px] font-semibold tabular-nums text-slate-200 outline-none"
+            />
+            <button
+              type="button"
+              aria-label="Increase font size"
+              onClick={() => updateNoteStyle(selectedNote.id, { fontSize: Math.min(96, (Number(selectedNote.fontSize) || 20) + 2) })}
+              className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-300 hover:bg-white/[0.08] hover:text-white"
+            >
+              <Plus size={11} />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-0.5 rounded-md border border-white/[0.08] bg-[#101012] p-0.5">
+            <button
+              type="button"
+              aria-label="Bold"
+              aria-pressed={selectedNote.fontWeight === 'bold'}
+              onClick={() => updateNoteStyle(selectedNote.id, { fontWeight: selectedNote.fontWeight === 'bold' ? 'normal' : 'bold' })}
+              className={`inline-flex h-6 w-6 items-center justify-center rounded transition-colors ${selectedNote.fontWeight === 'bold' ? 'bg-white/[0.14] text-white' : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'}`}
+              title="Bold"
+            >
+              <Bold size={12} />
+            </button>
+            <button
+              type="button"
+              aria-label="Italic"
+              aria-pressed={selectedNote.fontStyle === 'italic'}
+              onClick={() => updateNoteStyle(selectedNote.id, { fontStyle: selectedNote.fontStyle === 'italic' ? 'normal' : 'italic' })}
+              className={`inline-flex h-6 w-6 items-center justify-center rounded transition-colors ${selectedNote.fontStyle === 'italic' ? 'bg-white/[0.14] text-white' : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'}`}
+              title="Italic"
+            >
+              <Italic size={12} />
+            </button>
+            <button
+              type="button"
+              aria-label="Underline"
+              aria-pressed={selectedNote.textDecoration === 'underline'}
+              onClick={() => updateNoteStyle(selectedNote.id, { textDecoration: selectedNote.textDecoration === 'underline' ? 'none' : 'underline' })}
+              className={`inline-flex h-6 w-6 items-center justify-center rounded transition-colors ${selectedNote.textDecoration === 'underline' ? 'bg-white/[0.14] text-white' : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'}`}
+              title="Underline"
+            >
+              <Underline size={12} />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-0.5 rounded-md border border-white/[0.08] bg-[#101012] p-0.5">
+            {[
+              { value: 'left', icon: AlignLeft, label: 'Align left' },
+              { value: 'center', icon: AlignCenter, label: 'Align center' },
+              { value: 'right', icon: AlignRight, label: 'Align right' }
+            ].map(({ value, icon: AlignIcon, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-label={label}
+                aria-pressed={(selectedNote.textAlign || 'left') === value}
+                onClick={() => updateNoteStyle(selectedNote.id, { textAlign: value })}
+                className={`inline-flex h-6 w-6 items-center justify-center rounded transition-colors ${(selectedNote.textAlign || 'left') === value ? 'bg-white/[0.14] text-white' : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'}`}
+                title={label}
+              >
+                <AlignIcon size={12} />
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1 rounded-md border border-white/[0.08] bg-[#101012] px-1.5 py-1">
+            <span className="text-[10px] font-medium text-slate-400">Text</span>
+            {TEXT_COLOR_SWATCHES.map((swatch) => (
+              <button
+                key={`text_color_${swatch}`}
+                type="button"
+                aria-label={`Text color ${swatch}`}
+                onClick={() => updateNoteStyle(selectedNote.id, { color: swatch })}
+                className={`h-4 w-4 rounded-full border transition-transform hover:scale-110 ${selectedNote.color === swatch ? 'border-white ring-1 ring-white/60' : 'border-white/25'}`}
+                style={{ backgroundColor: swatch }}
+              />
+            ))}
+            <input
+              aria-label="Custom text color"
+              type="color"
+              value={/^#[0-9a-f]{6}$/i.test(String(selectedNote.color || '')) ? selectedNote.color : '#111827'}
+              onChange={(event) => updateNoteStyle(selectedNote.id, { color: event.target.value })}
+              className="h-4 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
+              title="Pick custom text color"
+            />
+          </div>
+
+          <div className="flex items-center gap-1 rounded-md border border-white/[0.08] bg-[#101012] px-1.5 py-1">
+            <span className="text-[10px] font-medium text-slate-400">Fill</span>
+            {TEXT_BG_SWATCHES.map((swatch) => (
+              <button
+                key={`text_bg_${swatch}`}
+                type="button"
+                aria-label={swatch === 'transparent' ? 'Transparent background' : `Fill color ${swatch}`}
+                onClick={() => updateNoteStyle(selectedNote.id, { backgroundColor: swatch })}
+                className={`h-4 w-4 rounded border transition-transform hover:scale-110 ${(selectedNote.backgroundColor || 'transparent') === swatch ? 'border-white ring-1 ring-white/60' : 'border-white/25'}`}
+                style={swatch === 'transparent'
+                  ? { backgroundImage: 'linear-gradient(135deg, #27272a 45%, #ef4444 45%, #ef4444 55%, #27272a 55%)' }
+                  : { backgroundColor: swatch }}
+                title={swatch === 'transparent' ? 'Transparent' : swatch}
+              />
+            ))}
+            <input
+              aria-label="Custom fill color"
+              type="color"
+              value={/^#[0-9a-f]{6}$/i.test(String(selectedNote.backgroundColor || '')) ? selectedNote.backgroundColor : '#ffffff'}
+              onChange={(event) => updateNoteStyle(selectedNote.id, { backgroundColor: event.target.value })}
+              className="h-4 w-5 cursor-pointer rounded border-0 bg-transparent p-0"
+              title="Pick custom fill color"
+            />
+          </div>
+
+          <div className="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              onClick={duplicateSelectedNote}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#101012] px-2 text-[11px] font-medium text-slate-300 hover:bg-white/[0.08] hover:text-white"
+              title="Duplicate text box"
+            >
+              <Copy size={11} />
+              <span>Duplicate</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNotes((items) => items.filter((item) => item.id !== selectedNote.id));
+                setSelectedNoteId('');
+              }}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#101012] px-2 text-[11px] font-medium text-zinc-300 hover:bg-white/[0.08] hover:text-white"
+              title="Delete text box"
+            >
+              <Trash2 size={11} />
+              <span>Delete</span>
+            </button>
+          </div>
+        </div>
+      )}
+      <main
+        ref={canvasViewportRef}
+        onPointerDown={(event) => {
+          if (event.target === event.currentTarget || event.target === svgRef.current) {
+            setSelectedPlotId('');
+            setSelectedNoteId('');
+          }
+        }}
+        className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#0c0c0c] p-0"
+      >
+        <svg
+          ref={svgRef}
+          width="100%"
+          height="100%"
+          preserveAspectRatio={isExportPreview ? 'xMidYMid meet' : 'none'}
+          onPointerDown={(event) => {
+            if (event.target === svgRef.current || event.target.getAttribute('data-canvas-bg') === 'true') {
+              setSelectedPlotId('');
+              setSelectedNoteId('');
+            }
+          }}
+          className={`block h-full w-full ${isExportPreview ? '' : 'touch-none'}`}
+          viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
+        >
+            <rect data-canvas-bg="true" x="0" y="0" width={canvasWidth} height={canvasHeight} fill="#fff" />
             {visiblePlots.map((plot) => (
               <g key={plot.id} transform={isExportPreview ? undefined : `translate(${plot.x} 0) scale(${horizontalCompensation} 1) translate(${-plot.x} 0)`} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className={isExportPreview ? '' : 'cursor-move'}>
                 <image href={plot.source} x={plot.x} y={plot.y} width={plot.width} height={plot.height} preserveAspectRatio="xMidYMid meet" />
-                {!isExportPreview && <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} fill="transparent" stroke={selectedPlotId === `placed:${plot.id}` ? '#64748b' : 'transparent'} strokeWidth="2" />}
+                {!isExportPreview && <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} fill="transparent" stroke={selectedPlotId === `placed:${plot.id}` ? '#38bdf8' : 'transparent'} strokeWidth="2" />}
                 <title>{plot.title}</title>
               </g>
             ))}
-            {notes.map((note) => (
-              <g key={note.id} transform={isExportPreview ? undefined : `translate(${note.x} 0) scale(${horizontalCompensation} 1) translate(${-note.x} 0)`} onPointerDown={(event) => startDrag(event, 'note', note.id)} className={isExportPreview ? '' : 'cursor-move'}>
+            {notes.map((note) => {
+              const boxWidth = note.width || 240;
+              const boxHeight = note.height || 76;
+              const fontSize = Number(note.fontSize) || 20;
+              const lineHeight = Math.round(fontSize * 1.25);
+              const align = note.textAlign || 'left';
+              const textAnchor = align === 'center' ? 'middle' : (align === 'right' ? 'end' : 'start');
+              const textX = align === 'center'
+                ? note.x + boxWidth / 2
+                : (align === 'right' ? note.x + boxWidth - 8 : note.x + 8);
+              const textY = note.y + fontSize + 6;
+              const isSelected = selectedNoteId === note.id;
+
+              return (
+              <g key={note.id} transform={isExportPreview ? undefined : `translate(${note.x} 0) scale(${horizontalCompensation} 1) translate(${-note.x} 0)`}>
                 {isExportPreview ? (
-                  <text x={note.x} y={note.y} fontFamily="Arial,sans-serif" fontSize="20" fill="#111827">
-                    {wrapNoteLines(note.text).map((line, index) => <tspan key={`${note.id}_line_${index}`} x={note.x} dy={index === 0 ? 0 : 24}>{line}</tspan>)}
-                  </text>
+                  <>
+                    {note.backgroundColor && note.backgroundColor !== 'transparent' && (
+                      <rect x={note.x} y={note.y} width={boxWidth} height={boxHeight} rx="6" fill={note.backgroundColor} />
+                    )}
+                    <text
+                      y={textY}
+                      fontFamily={note.fontFamily || 'Arial, sans-serif'}
+                      fontSize={fontSize}
+                      fontWeight={note.fontWeight || 'normal'}
+                      fontStyle={note.fontStyle || 'normal'}
+                      textDecoration={note.textDecoration || 'none'}
+                      textAnchor={textAnchor}
+                      fill={note.color || '#111827'}
+                    >
+                      {wrapNoteLines(note.text, boxWidth, fontSize).map((line, index) => (
+                        <tspan key={`${note.id}_line_${index}`} x={textX} dy={index === 0 ? 0 : lineHeight}>{line}</tspan>
+                      ))}
+                    </text>
+                  </>
                 ) : (
                   <>
-                    <rect x={note.x} y={note.y - 30} width="210" height="20" rx="4" fill="#fcd34d" onPointerDown={(event) => startDrag(event, 'note', note.id)} />
-                    <text x={note.x + 8} y={note.y - 16} fontFamily="Arial,sans-serif" fontSize="11" fill="#713f12" pointerEvents="none">Drag note</text>
-                    <foreignObject x={note.x} y={note.y - 6} width="240" height="90">
-                      <textarea xmlns="http://www.w3.org/1999/xhtml" value={note.text} onChange={(event) => updateNote(note.id, event.target.value)} onPointerDown={(event) => event.stopPropagation()} className="h-16 w-56 resize rounded border border-amber-300 bg-amber-100/95 p-2 text-sm text-zinc-900 shadow-md outline-none focus:border-amber-500" aria-label="Plot note" />
+                    <rect
+                      x={note.x}
+                      y={note.y}
+                      width={boxWidth}
+                      height={boxHeight}
+                      rx="6"
+                      fill={note.backgroundColor && note.backgroundColor !== 'transparent' ? note.backgroundColor : 'transparent'}
+                      stroke={isSelected ? '#38bdf8' : 'rgba(148, 163, 184, 0.45)'}
+                      strokeWidth={isSelected ? '1.75' : '1'}
+                      strokeDasharray={isSelected ? undefined : '4 3'}
+                    />
+                    <foreignObject x={note.x + 8} y={note.y + 8} width={Math.max(40, boxWidth - 16)} height={Math.max(24, boxHeight - 16)}>
+                      <textarea
+                        xmlns="http://www.w3.org/1999/xhtml"
+                        value={note.text}
+                        onFocus={() => {
+                          setSelectedPlotId('');
+                          setSelectedNoteId(note.id);
+                        }}
+                        onChange={(event) => updateNote(note.id, event.target.value)}
+                        onPointerDown={(event) => {
+                          event.stopPropagation();
+                          setSelectedPlotId('');
+                          setSelectedNoteId(note.id);
+                        }}
+                        style={{
+                          fontFamily: note.fontFamily || 'Arial, sans-serif',
+                          fontSize: `${fontSize}px`,
+                          lineHeight: 1.25,
+                          fontWeight: note.fontWeight || 'normal',
+                          fontStyle: note.fontStyle || 'normal',
+                          textDecoration: note.textDecoration || 'none',
+                          textAlign: align,
+                          color: note.color || '#111827',
+                          '--composition-note-color': note.color || '#111827',
+                          backgroundColor: 'transparent'
+                        }}
+                        className="plot-composition-note-textarea h-full w-full resize-none border-0 bg-transparent p-0 outline-none"
+                        aria-label="Canva text box"
+                      />
                     </foreignObject>
-                    <g onPointerDown={(event) => { event.stopPropagation(); setNotes((items) => items.filter((item) => item.id !== note.id)); }} className="cursor-pointer">
-                      <circle cx={note.x + 224} cy={note.y + 10} r="11" fill="#7f1d1d" />
-                      <foreignObject x={note.x + 217} y={note.y + 3} width="14" height="14"><span xmlns="http://www.w3.org/1999/xhtml" className="flex h-3.5 w-3.5 items-center justify-center text-white"><Trash2 size={10} /></span></foreignObject>
+                    <g onPointerDown={(event) => startDrag(event, 'note', note.id)} className="cursor-move">
+                      <rect
+                        x={note.x + boxWidth / 2 - 22}
+                        y={note.y - 20}
+                        width="44"
+                        height="16"
+                        rx="8"
+                        fill={isSelected ? '#0284c7' : '#334155'}
+                      />
+                      <foreignObject x={note.x + boxWidth / 2 - 8} y={note.y - 18} width="16" height="12" style={{ pointerEvents: 'none' }}>
+                        <span xmlns="http://www.w3.org/1999/xhtml" className="flex h-3 w-4 items-center justify-center text-white">
+                          <Move size={10} />
+                        </span>
+                      </foreignObject>
                     </g>
+                    {isSelected && (
+                      <>
+                        <circle cx={note.x} cy={note.y} r="4" fill="#fff" stroke="#0284c7" strokeWidth="1.5" pointerEvents="none" />
+                        <circle cx={note.x + boxWidth} cy={note.y} r="4" fill="#fff" stroke="#0284c7" strokeWidth="1.5" pointerEvents="none" />
+                        <circle cx={note.x} cy={note.y + boxHeight} r="4" fill="#fff" stroke="#0284c7" strokeWidth="1.5" pointerEvents="none" />
+                        <rect
+                          x={note.x + boxWidth - 5}
+                          y={note.y + boxHeight - 5}
+                          width="10"
+                          height="10"
+                          rx="2"
+                          fill="#0284c7"
+                          stroke="#fff"
+                          strokeWidth="1.5"
+                          onPointerDown={(event) => startNoteResize(event, note.id)}
+                          className="cursor-nwse-resize"
+                        />
+                      </>
+                    )}
                   </>
                 )}
               </g>
-            ))}
+              );
+            })}
             {placedPlots.length === 0 && <text x={canvasWidth / 2} y={canvasHeight / 2} textAnchor="middle" fill="#71717a" fontFamily="Arial,sans-serif" fontSize="22" pointerEvents="none">Choose a plot above to start your figure</text>}
         </svg>
       </main>
