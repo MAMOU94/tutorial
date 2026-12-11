@@ -4428,7 +4428,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
 
   return (
     <div
-      className={`${panelOnly ? 'plot-editor-gallery-panel-only absolute inset-0 z-[60] opacity-100 pointer-events-auto' : embedded ? 'plot-editor-gallery-embedded absolute inset-0 z-[60]' : 'plot-editor-fullscreen fixed left-14 top-12 right-0 bottom-0 z-[180]'} plot-editor-backdrop ${panelOnly ? '' : `transition-all duration-300 ease-out ${isEntering ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}`}
+      className={`${panelOnly ? 'plot-editor-gallery-panel-only absolute inset-0 z-[60] opacity-100 pointer-events-auto' : embedded ? 'plot-editor-gallery-embedded absolute inset-0 z-[60]' : 'plot-editor-fullscreen fixed left-0 top-12 right-0 bottom-0 z-[160]'} plot-editor-backdrop ${panelOnly ? '' : `transition-all duration-300 ease-out ${isEntering ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}`}
       onClick={handleClose}
     >
       <div
