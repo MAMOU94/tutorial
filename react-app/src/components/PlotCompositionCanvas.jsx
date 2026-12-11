@@ -27,11 +27,9 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const [status, setStatus] = useState('');
   const canvasWidth = Math.max(420, Math.min(10000, Math.round(Number(canvasSizeDraft.width) || DEFAULT_CANVAS_WIDTH)));
   const canvasHeight = Math.max(294, Math.min(10000, Math.round(Number(canvasSizeDraft.height) || DEFAULT_CANVAS_HEIGHT)));
-  const previewScale = viewportSize.width && viewportSize.height
-    ? Math.min(viewportSize.width / canvasWidth, viewportSize.height / canvasHeight)
+  const horizontalCompensation = viewportSize.width && viewportSize.height
+    ? (viewportSize.height / canvasHeight) / (viewportSize.width / canvasWidth)
     : 1;
-  const previewWidth = canvasWidth * previewScale;
-  const previewHeight = canvasHeight * previewScale;
   const keepPartVisible = (position, itemSize, canvasSize) => Math.max(64 - itemSize, Math.min(canvasSize - 64, position));
 
   useEffect(() => {
@@ -52,12 +50,12 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     }));
     setPlacedPlots((items) => items.map((plot) => ({
       ...plot,
-      x: keepPartVisible(plot.x, plot.width, canvasWidth),
+      x: keepPartVisible(plot.x, plot.width * horizontalCompensation, canvasWidth),
       y: keepPartVisible(plot.y, plot.height, canvasHeight)
     })));
     setNotes((items) => items.map((note) => ({
       ...note,
-      x: Math.max(0, Math.min(canvasWidth - 240, note.x)),
+      x: keepPartVisible(note.x, 240 * horizontalCompensation, canvasWidth),
       y: Math.max(30, Math.min(canvasHeight - 90, note.y))
     })));
   };
@@ -174,7 +172,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     const update = (items) => items.map((item) => item.id === dragging.id
       ? {
         ...item,
-        x: keepPartVisible(point.x - dragging.offsetX, dragging.type === 'plot' ? item.width : 240, canvasWidth),
+        x: keepPartVisible(point.x - dragging.offsetX, (dragging.type === 'plot' ? item.width : 240) * horizontalCompensation, canvasWidth),
         y: keepPartVisible(point.y - dragging.offsetY, dragging.type === 'plot' ? item.height : 90, canvasHeight)
       }
       : item);
@@ -198,7 +196,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         ...plot,
         width,
         height,
-        x: keepPartVisible(centerX - width / 2, width, canvasWidth),
+        x: keepPartVisible(centerX - width / 2, width * horizontalCompensation, canvasWidth),
         y: keepPartVisible(centerY - height / 2, height, canvasHeight)
       };
     }));
@@ -303,18 +301,17 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         </div>
       </header>
       <main ref={canvasViewportRef} className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#0c0c0c] p-0">
-        <div className="relative flex-none overflow-hidden bg-white" style={{ width: previewWidth, height: previewHeight }}>
-          <svg ref={svgRef} width={previewWidth} height={previewHeight} className="block touch-none" viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}>
+        <svg ref={svgRef} width="100%" height="100%" preserveAspectRatio="none" className="block h-full w-full touch-none" viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}>
             <rect x="0" y="0" width={canvasWidth} height={canvasHeight} fill="#fff" />
             {visiblePlots.map((plot) => (
-              <g key={plot.id} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className="cursor-move">
+              <g key={plot.id} transform={`translate(${plot.x} 0) scale(${horizontalCompensation} 1) translate(${-plot.x} 0)`} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className="cursor-move">
                 <image href={plot.source} x={plot.x} y={plot.y} width={plot.width} height={plot.height} preserveAspectRatio="xMidYMid meet" />
                 <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} fill="transparent" stroke={selectedPlotId === `placed:${plot.id}` ? '#64748b' : 'transparent'} strokeWidth="2" />
                 <title>{plot.title}</title>
               </g>
             ))}
             {notes.map((note) => (
-              <g key={note.id} onPointerDown={(event) => startDrag(event, 'note', note.id)} className="cursor-move">
+              <g key={note.id} transform={`translate(${note.x} 0) scale(${horizontalCompensation} 1) translate(${-note.x} 0)`} onPointerDown={(event) => startDrag(event, 'note', note.id)} className="cursor-move">
                 <rect x={note.x} y={note.y - 30} width="210" height="20" rx="4" fill="#fcd34d" onPointerDown={(event) => startDrag(event, 'note', note.id)} />
                 <text x={note.x + 8} y={note.y - 16} fontFamily="Arial,sans-serif" fontSize="11" fill="#713f12" pointerEvents="none">Drag note</text>
                 <foreignObject x={note.x} y={note.y - 6} width="240" height="90">
@@ -327,8 +324,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
               </g>
             ))}
             {placedPlots.length === 0 && <text x={canvasWidth / 2} y={canvasHeight / 2} textAnchor="middle" fill="#71717a" fontFamily="Arial,sans-serif" fontSize="22" pointerEvents="none">Choose a plot above to start your figure</text>}
-          </svg>
-        </div>
+        </svg>
       </main>
       <footer className="flex min-h-8 items-center border-t border-white/[0.08] bg-[#111111] px-3 text-[10px] text-slate-400">{status || `${placedPlots.length} plot${placedPlots.length === 1 ? '' : 's'} · ${notes.length} note${notes.length === 1 ? '' : 's'} · SVG ${canvasWidth} × ${canvasHeight} px`}</footer>
     </div>
