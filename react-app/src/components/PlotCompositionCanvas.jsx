@@ -322,6 +322,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
+    event.currentTarget.focus?.();
     svgRef.current?.setPointerCapture?.(event.pointerId);
     const point = getCanvasPoint(event);
     const item = (type === 'plot' ? placedPlots : notes).find((entry) => entry.id === id);
@@ -334,6 +335,33 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       setSelectedPlotId('');
       setSelectedNoteId(id);
     }
+  };
+
+  const nudgeElement = (event, type, id) => {
+    const directions = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1]
+    };
+    const direction = directions[event.key];
+    if (!direction || isExportPreview) return;
+    event.preventDefault();
+    const amount = event.shiftKey ? 10 : 1;
+    const [dx, dy] = direction;
+    const update = (items) => items.map((item) => {
+      if (item.id !== id) return item;
+      const width = (type === 'plot' ? item.width : (item.width || 240)) * horizontalCompensation;
+      const height = type === 'plot' ? item.height : (item.height || 76);
+      return {
+        ...item,
+        x: keepPartVisible(item.x + dx * amount, width, canvasWidth),
+        y: keepPartVisible(item.y + dy * amount, height, canvasHeight)
+      };
+    });
+    if (type === 'plot') setPlacedPlots(update);
+    else setNotes(update);
+    setAlignmentGuides({ vertical: [], horizontal: [] });
   };
 
   const startNoteResize = (event, id) => {
@@ -877,7 +905,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         >
             <rect data-canvas-bg="true" x="0" y="0" width={canvasWidth} height={canvasHeight} fill="#fff" />
             {visiblePlots.map((plot) => (
-              <g key={plot.id} transform={isExportPreview ? undefined : `translate(${plot.x} 0) scale(${horizontalCompensation} 1) translate(${-plot.x} 0)`} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className={isExportPreview ? '' : 'cursor-move'}>
+              <g key={plot.id} transform={isExportPreview ? undefined : `translate(${plot.x} 0) scale(${horizontalCompensation} 1) translate(${-plot.x} 0)`} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} onKeyDown={(event) => nudgeElement(event, 'plot', plot.id)} tabIndex={isExportPreview ? undefined : 0} aria-label={`Plot: ${plot.title || 'selected plot'}`} className={isExportPreview ? '' : 'cursor-move'}>
                 <image href={plot.source} x={plot.x} y={plot.y} width={plot.width} height={plot.height} preserveAspectRatio="xMidYMid meet" />
                 {!isExportPreview && <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} fill="transparent" stroke={selectedPlotId === `placed:${plot.id}` ? '#38bdf8' : 'transparent'} strokeWidth="2" />}
                 <title>{plot.title}</title>
@@ -961,7 +989,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
                         aria-label="Canva text box"
                       />
                     </foreignObject>
-                    <g onPointerDown={(event) => startDrag(event, 'note', note.id)} className="cursor-move">
+                    <g onPointerDown={(event) => startDrag(event, 'note', note.id)} onKeyDown={(event) => nudgeElement(event, 'note', note.id)} tabIndex={0} role="button" aria-label="Move text box. Use arrow keys to nudge." className="cursor-move">
                       <rect
                         x={note.x + boxWidth / 2 - 22}
                         y={note.y - 20}
