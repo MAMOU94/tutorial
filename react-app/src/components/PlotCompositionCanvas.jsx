@@ -1002,10 +1002,10 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             })}
             {placedPlots.length === 0 && <text x={canvasWidth / 2} y={canvasHeight / 2} textAnchor="middle" fill="#71717a" fontFamily="Arial,sans-serif" fontSize="22" pointerEvents="none">Choose a plot above to start your figure</text>}
             {!isExportPreview && alignmentGuides.vertical.map((x, index) => (
-              <line key={`vertical-guide-${index}`} x1={x} y1="0" x2={x} y2={canvasHeight} stroke="#9ca3af" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+              <line key={`vertical-guide-${index}`} x1={x} y1="0" x2={x} y2={canvasHeight} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" pointerEvents="none" />
             ))}
             {!isExportPreview && alignmentGuides.horizontal.map((y, index) => (
-              <line key={`horizontal-guide-${index}`} x1="0" y1={y} x2={canvasWidth} y2={y} stroke="#9ca3af" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+              <line key={`horizontal-guide-${index}`} x1="0" y1={y} x2={canvasWidth} y2={y} stroke="#9ca3af" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" pointerEvents="none" />
             ))}
         </svg>
       </main>
