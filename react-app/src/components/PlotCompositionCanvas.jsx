@@ -159,6 +159,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const [notes, setNotes] = useState([]);
   const [isExportPreview, setIsExportPreview] = useState(false);
   const [dragging, setDragging] = useState(null);
+  const [alignmentGuides, setAlignmentGuides] = useState({ vertical: [], horizontal: [] });
   const [status, setStatus] = useState('');
   const canvasWidth = Math.max(420, Math.min(10000, Math.round(Number(canvasSizeDraft.width) || DEFAULT_CANVAS_WIDTH)));
   const canvasHeight = Math.max(294, Math.min(10000, Math.round(Number(canvasSizeDraft.height) || DEFAULT_CANVAS_HEIGHT)));
@@ -364,17 +365,61 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       setNotes((items) => items.map((item) => item.id === dragging.id
         ? { ...item, width: nextWidth, height: nextHeight }
         : item));
+      setAlignmentGuides({ vertical: [], horizontal: [] });
       return;
     }
-    const update = (items) => items.map((item) => item.id === dragging.id
-      ? {
-        ...item,
-        x: keepPartVisible(point.x - dragging.offsetX, (dragging.type === 'plot' ? item.width : (item.width || 240)) * horizontalCompensation, canvasWidth),
-        y: keepPartVisible(point.y - dragging.offsetY, dragging.type === 'plot' ? item.height : (item.height || 76), canvasHeight)
-      }
-      : item);
+    const items = dragging.type === 'plot' ? placedPlots : notes;
+    const item = items.find((entry) => entry.id === dragging.id);
+    if (!item) return;
+    const itemWidth = (dragging.type === 'plot' ? item.width : (item.width || 240)) * horizontalCompensation;
+    const itemHeight = dragging.type === 'plot' ? item.height : (item.height || 76);
+    const otherBounds = [
+      ...placedPlots.filter((entry) => dragging.type !== 'plot' || entry.id !== dragging.id)
+        .map((entry) => ({ x: entry.x, y: entry.y, width: entry.width * horizontalCompensation, height: entry.height })),
+      ...notes.filter((entry) => dragging.type !== 'note' || entry.id !== dragging.id)
+        .map((entry) => ({ x: entry.x, y: entry.y, width: (entry.width || 240) * horizontalCompensation, height: entry.height || 76 }))
+    ];
+    const verticalTargets = [0, canvasWidth / 2, canvasWidth];
+    const horizontalTargets = [0, canvasHeight / 2, canvasHeight];
+    otherBounds.forEach((bounds) => {
+      verticalTargets.push(bounds.x, bounds.x + bounds.width / 2, bounds.x + bounds.width);
+      horizontalTargets.push(bounds.y, bounds.y + bounds.height / 2, bounds.y + bounds.height);
+    });
+    const toleranceX = viewportSize.width ? (8 * canvasWidth) / viewportSize.width : 8;
+    const toleranceY = viewportSize.height ? (8 * canvasHeight) / viewportSize.height : 8;
+    const snapAxis = (position, size, targets, tolerance) => {
+      const anchors = [position, position + size / 2, position + size];
+      let closest = null;
+      anchors.forEach((anchor) => targets.forEach((target) => {
+        const delta = target - anchor;
+        if (Math.abs(delta) <= tolerance && (!closest || Math.abs(delta) < Math.abs(closest.delta))) {
+          closest = { delta, target };
+        }
+      }));
+      return closest;
+    };
+    const desiredX = keepPartVisible(point.x - dragging.offsetX, itemWidth, canvasWidth);
+    const desiredY = keepPartVisible(point.y - dragging.offsetY, itemHeight, canvasHeight);
+    const snapX = snapAxis(desiredX, itemWidth, verticalTargets, toleranceX);
+    const snapY = snapAxis(desiredY, itemHeight, horizontalTargets, toleranceY);
+    const snappedX = desiredX + (snapX?.delta || 0);
+    const snappedY = desiredY + (snapY?.delta || 0);
+    const nextX = keepPartVisible(snappedX, itemWidth, canvasWidth);
+    const nextY = keepPartVisible(snappedY, itemHeight, canvasHeight);
+    setAlignmentGuides({
+      vertical: snapX && Math.abs(nextX - snappedX) < 0.01 ? [snapX.target] : [],
+      horizontal: snapY && Math.abs(nextY - snappedY) < 0.01 ? [snapY.target] : []
+    });
+    const update = (entries) => entries.map((entry) => entry.id === dragging.id
+      ? { ...entry, x: nextX, y: nextY }
+      : entry);
     if (dragging.type === 'plot') setPlacedPlots(update);
     else setNotes(update);
+  };
+
+  const stopDrag = () => {
+    setDragging(null);
+    setAlignmentGuides({ vertical: [], horizontal: [] });
   };
 
   const updateNote = (id, text) => setNotes((items) => items.map((item) => item.id === id ? { ...item, text } : item));
@@ -451,8 +496,8 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     <div
       className={`${embedded ? 'absolute inset-0 z-[80]' : 'fixed inset-0 z-[300]'} flex flex-col bg-[#0a0a0a] text-slate-100`}
       onPointerMove={moveDrag}
-      onPointerUp={() => setDragging(null)}
-      onPointerCancel={() => setDragging(null)}
+      onPointerUp={stopDrag}
+      onPointerCancel={stopDrag}
       onPaste={handlePaste}
       onDragOver={(event) => {
         if (Array.from(event.dataTransfer?.types || []).includes('Files')) event.preventDefault();
@@ -956,6 +1001,12 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
               );
             })}
             {placedPlots.length === 0 && <text x={canvasWidth / 2} y={canvasHeight / 2} textAnchor="middle" fill="#71717a" fontFamily="Arial,sans-serif" fontSize="22" pointerEvents="none">Choose a plot above to start your figure</text>}
+            {!isExportPreview && alignmentGuides.vertical.map((x, index) => (
+              <line key={`vertical-guide-${index}`} x1={x} y1="0" x2={x} y2={canvasHeight} stroke="#f43f8a" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+            ))}
+            {!isExportPreview && alignmentGuides.horizontal.map((y, index) => (
+              <line key={`horizontal-guide-${index}`} x1="0" y1={y} x2={canvasWidth} y2={y} stroke="#f43f8a" strokeWidth="1" vectorEffect="non-scaling-stroke" pointerEvents="none" />
+            ))}
         </svg>
       </main>
       <footer className="flex min-h-8 items-center border-t border-white/[0.08] bg-[#111111] px-3 text-[10px] text-slate-400">{status || `${placedPlots.length} plot${placedPlots.length === 1 ? '' : 's'} · ${notes.length} note${notes.length === 1 ? '' : 's'} · SVG ${canvasWidth} × ${canvasHeight} px`}</footer>
