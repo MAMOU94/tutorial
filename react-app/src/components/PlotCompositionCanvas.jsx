@@ -52,8 +52,13 @@ const wrapNoteLines = (value, maxWidth = 240, fontSize = 20) => {
       const next = current ? `${current} ${word}` : word;
       if (current && next.length > approxChars) {
         wrapped.push(current);
-        current = word;
-      } else current = next;
+        current = '';
+      }
+      const characters = Array.from(word);
+      while (characters.length > approxChars) {
+        wrapped.push(characters.splice(0, approxChars).join(''));
+      }
+      current = current ? `${current} ${characters.join('')}` : characters.join('');
     });
     if (current) wrapped.push(current);
     return wrapped;
