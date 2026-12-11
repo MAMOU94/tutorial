@@ -4572,10 +4572,10 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col items-center gap-5">
+              <div className="flex flex-col items-center gap-4">
                 <div className="relative">
-                  <BarChart3 size={72} className="text-[#284B63]" />
-                  <Settings size={28} className="text-[#284B63] absolute -bottom-1.5 -right-1.5 drop-shadow-lg" />
+                  <BarChart3 size={44} strokeWidth={1.8} className="text-[#284B63]" />
+                  <Settings size={17} strokeWidth={1.8} className="text-[#284B63] absolute -bottom-1 -right-1" />
                 </div>
                 <button
                   onClick={() => {
@@ -4594,10 +4594,10 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     };
                     input.click();
                   }}
-                  className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold uppercase tracking-wider transition-colors shadow-lg shadow-cyan-600/20"
+                  className="flex items-center gap-2 rounded-md border border-[#284B63]/20 bg-white/70 px-4 py-2 text-[11px] font-medium text-[#284B63] transition-colors hover:bg-white"
                 >
-                  <Upload size={14} />
-                  Upload Plot
+                  <Upload size={13} />
+                  Upload plot
                 </button>
               </div>
             )}
