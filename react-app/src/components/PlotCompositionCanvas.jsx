@@ -273,37 +273,41 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
           <h2 className="text-xs font-semibold text-slate-100">Combine plots</h2>
           <p className="text-[10px] text-slate-400">Add a plot, then drag it freely to arrange or overlap. Add from gallery, files, or clipboard.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Choose plot to add" className="h-8 max-w-56 rounded-md border border-white/10 bg-[#141414] px-2 text-xs text-slate-200" value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId} onChange={(event) => setSelectedPlotId(event.target.value)}>
-            <option value="">Select a plot…</option>
-            {availablePlots.map((plot, index) => {
-              const id = String(plot.id || getPlotSource(plot));
-              return <option key={`${id}_${index}`} value={id}>{plot.title || `Plot ${index + 1}`}</option>;
-            })}
-          </select>
-          <label className="flex h-8 items-center gap-1 text-[10px] text-slate-400">
-            <span>SVG px</span>
-            <input aria-label="SVG width in pixels" type="number" min="420" max="10000" step="100" value={canvasSizeDraft.width} onChange={(event) => handleCanvasSizeChange('width', event.target.value)} onBlur={() => normalizeCanvasSizeDraft('width')} className="h-8 w-16 rounded-md border border-white/10 bg-[#141414] px-1.5 text-center text-xs text-slate-200" />
-            <span>×</span>
-            <input aria-label="SVG height in pixels" type="number" min="294" max="10000" step="100" value={canvasSizeDraft.height} onChange={(event) => handleCanvasSizeChange('height', event.target.value)} onBlur={() => normalizeCanvasSizeDraft('height')} className="h-8 w-16 rounded-md border border-white/10 bg-[#141414] px-1.5 text-center text-xs text-slate-200" />
-          </label>
-          <button type="button" onClick={() => setIsExportPreview((preview) => !preview)} aria-pressed={isExportPreview} className="plot-editor-apply-btn" title={isExportPreview ? 'Return to composition editing' : 'Preview the exported SVG'}>
-            <Eye size={13} /> {isExportPreview ? 'Edit layout' : 'Preview SVG'}
-          </button>
-          <button type="button" onClick={addPlot} disabled={!selectedPlotId || selectedPlotId.startsWith('placed:')} className="plot-editor-apply-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /> Add plot</button>
-          <button type="button" onClick={() => uploadInputRef.current?.click()} className="plot-editor-apply-btn" title="Upload a plot image from your device"><Upload size={13} /> Upload file</button>
-          <button type="button" onClick={() => {
-            const id = selectedPlotId.replace(/^placed:/, '');
-            setPlacedPlots((items) => items.filter((item) => item.id !== id));
-            setSelectedPlotId('');
-          }} disabled={!selectedPlotId.startsWith('placed:')} className="plot-editor-reset-btn disabled:cursor-not-allowed disabled:opacity-40" title="Remove selected plot" aria-label="Remove selected plot"><Trash2 size={13} /></button>
-          <button type="button" onClick={addNote} className="plot-editor-reset-btn" title="Add note" aria-label="Add note"><StickyNote size={13} /></button>
-          <div className="flex h-7 items-center" title={selectedPlot ? 'Zoom selected plot' : 'Select a plot to zoom'}>
-            <button type="button" aria-label="Zoom out selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(-0.1)} className="plot-editor-reset-btn disabled:cursor-not-allowed disabled:opacity-40"><Minus size={13} /></button>
-            <span className="min-w-10 text-center text-[10px] text-slate-400">{selectedPlot ? `${Math.round(selectedPlotZoom * 100)}%` : 'Select'}</span>
-            <button type="button" aria-label="Zoom in selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(0.1)} className="plot-editor-reset-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /></button>
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          <div className="flex flex-wrap items-center gap-1">
+            <select aria-label="Choose plot to add" className="h-8 w-40 max-w-48 rounded-md border-none bg-[#141414] px-2 text-xs text-slate-200 outline-none focus:ring-1 focus:ring-white/20" value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId} onChange={(event) => setSelectedPlotId(event.target.value)}>
+              <option value="" className="bg-[#111111]">Select a plot…</option>
+              {availablePlots.map((plot, index) => {
+                const id = String(plot.id || getPlotSource(plot));
+                return <option key={`${id}_${index}`} value={id} className="bg-[#111111]">{plot.title || `Plot ${index + 1}`}</option>;
+              })}
+            </select>
+            <button type="button" onClick={addPlot} disabled={!selectedPlotId || selectedPlotId.startsWith('placed:')} className="plot-editor-apply-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /> Add plot</button>
+            <button type="button" onClick={() => uploadInputRef.current?.click()} className="plot-editor-apply-btn" title="Upload a plot image from your device"><Upload size={13} /> Upload file</button>
+            <button type="button" onClick={() => {
+              const id = selectedPlotId.replace(/^placed:/, '');
+              setPlacedPlots((items) => items.filter((item) => item.id !== id));
+              setSelectedPlotId('');
+            }} disabled={!selectedPlotId.startsWith('placed:')} className="plot-editor-apply-btn disabled:cursor-not-allowed disabled:opacity-40" title="Delete selected plot"><Trash2 size={13} /> Delete</button>
+            <button type="button" onClick={addNote} className="plot-editor-apply-btn" title="Add a note to the composition"><StickyNote size={13} /> Add note</button>
           </div>
-          <button type="button" onClick={downloadSvg} className="plot-editor-apply-btn" title="Export combined figure as SVG"><Download size={13} /> Export SVG</button>
+          <div className="flex flex-wrap items-center gap-1 border-l border-white/[0.12] pl-2">
+            <label className="flex h-8 items-center gap-1 text-[10px] text-slate-400">
+              <span>SVG px</span>
+              <input aria-label="SVG width in pixels" type="number" min="420" max="10000" step="100" value={canvasSizeDraft.width} onChange={(event) => handleCanvasSizeChange('width', event.target.value)} onBlur={() => normalizeCanvasSizeDraft('width')} className="h-8 w-16 rounded-md border border-white/10 bg-[#141414] px-1.5 text-center text-xs text-slate-200" />
+              <span>×</span>
+              <input aria-label="SVG height in pixels" type="number" min="294" max="10000" step="100" value={canvasSizeDraft.height} onChange={(event) => handleCanvasSizeChange('height', event.target.value)} onBlur={() => normalizeCanvasSizeDraft('height')} className="h-8 w-16 rounded-md border border-white/10 bg-[#141414] px-1.5 text-center text-xs text-slate-200" />
+            </label>
+            <button type="button" onClick={() => setIsExportPreview((preview) => !preview)} aria-pressed={isExportPreview} className="plot-editor-apply-btn" title={isExportPreview ? 'Return to composition editing' : 'Preview the exported SVG'}>
+              <Eye size={13} /> {isExportPreview ? 'Edit layout' : 'Preview SVG'}
+            </button>
+            <div className="flex h-7 items-center" title={selectedPlot ? 'Zoom selected plot' : 'Select a plot to zoom'}>
+              <button type="button" aria-label="Zoom out selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(-0.1)} className="plot-editor-reset-btn disabled:cursor-not-allowed disabled:opacity-40"><Minus size={13} /></button>
+              <span className="min-w-10 text-center text-[10px] text-slate-400">{selectedPlot ? `${Math.round(selectedPlotZoom * 100)}%` : 'Select'}</span>
+              <button type="button" aria-label="Zoom in selected plot" disabled={!selectedPlot} onClick={() => changeSelectedPlotZoom(0.1)} className="plot-editor-reset-btn disabled:cursor-not-allowed disabled:opacity-40"><Plus size={13} /></button>
+            </div>
+            <button type="button" onClick={downloadSvg} className="plot-editor-apply-btn" title="Export combined figure as SVG"><Download size={13} /> Export SVG</button>
+          </div>
           <button type="button" onClick={onClose} aria-label="Close composition canvas" className="plot-editor-close-btn" title="Close combine plots"><X size={14} /></button>
         </div>
       </header>
