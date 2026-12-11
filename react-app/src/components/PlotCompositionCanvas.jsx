@@ -8,7 +8,7 @@ const escapeXml = (value) => String(value ?? '').replace(/[&<>"']/g, (character)
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
 }[character]));
 
-const getPlotSource = (plot) => String(plot?.url || plot?.base64 || plot?.src || '').trim();
+const getPlotSource = (plot) => String(plot?.vectorUrl || plot?.url || plot?.base64 || plot?.src || '').trim();
 const isImageFile = (file) => Boolean(file) && (
   String(file.type || '').toLowerCase().startsWith('image/')
   || /\.(avif|bmp|gif|jpe?g|png|svg|tiff?|webp)$/i.test(String(file.name || ''))
@@ -81,8 +81,9 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     const seen = new Set();
     return allPlots.filter((plot) => {
       const src = getPlotSource(plot);
-      if (!src || seen.has(src) || !/^data:image\//i.test(src) && !/^blob:/i.test(src) && !/^https?:/i.test(src)) return false;
-      seen.add(src);
+      const identity = String(plot?.url || plot?.base64 || plot?.src || src).trim();
+      if (!src || seen.has(identity) || !/^data:image\//i.test(src) && !/^blob:/i.test(src) && !/^https?:/i.test(src)) return false;
+      seen.add(identity);
       return true;
     });
   }, [plots, currentPlot]);

@@ -13407,6 +13407,9 @@ function App() {
       if (text.length < 80 || !/^[A-Za-z0-9+/=]+$/.test(text)) return '';
       return `data:image/png;base64,${text}`;
     };
+    const vectorKeyForImage = (imageKey) => imageKey === 'image' || imageKey === 'imageData'
+      ? `${imageKey}_svg`
+      : imageKey.replace(/_image$/, '_svg');
     const titleForPath = (path) => {
       const humanize = (value) => String(value || '')
         .replace(/_image$|_data$/i, '')
@@ -13426,6 +13429,7 @@ function App() {
       Object.entries(value).forEach(([key, child]) => {
         if (isImageKey(key)) {
           const imageUrl = toImageUrl(child);
+          const vectorUrl = toImageUrl(value[vectorKeyForImage(key)]);
           const imageLocation = [...path, key].join('.');
           if (imageUrl && !seenImageLocations.has(imageLocation) && !seenImageUrls.has(imageUrl)) {
             seenImageLocations.add(imageLocation);
@@ -13437,6 +13441,7 @@ function App() {
               title: titleForPath([...path, key]),
               url: imageUrl,
               base64: imageUrl,
+              ...(vectorUrl ? { vectorUrl } : {}),
               timestamp: Date.now(),
               source,
               plotKey: plotKey || undefined,

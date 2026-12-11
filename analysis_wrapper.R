@@ -2908,6 +2908,17 @@ custom_ggsave <- function(filename, plot = ggplot2::last_plot(), plot_key = NULL
 
   plot <- apply_custom_labels(plot, plot_key = resolved_plot_key)
   ggplot2::ggsave(filename, plot = plot, ...)
+
+  # Keep the existing PNG for display, and write a vector companion for SVG exports.
+  if (grepl("\\.png$", filename, ignore.case = TRUE)) {
+    vector_filename <- sub("\\.png$", ".svg", filename, ignore.case = TRUE)
+    vector_args <- list(...)
+    vector_args$device <- NULL
+    tryCatch(
+      do.call(ggplot2::ggsave, c(list(filename = vector_filename, plot = plot, device = "svg"), vector_args)),
+      error = function(e) invisible(NULL)
+    )
+  }
 }
 
 # Deterministic jitter keeps raw points stable across preview refreshes.

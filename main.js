@@ -3791,6 +3791,7 @@ app.whenReady().then(async () => {
             // populate multiple image keys (e.g., plot_path and ttest_mean_ci_plot_path).
             let imageBase64 = null;
             const imagePathCache = new Map();
+            const vectorImagePathCache = new Map();
             const normalizeImagePath = (imgPath) => {
               if (!imgPath || typeof imgPath !== 'string') return '';
               const raw = imgPath.trim();
@@ -3820,6 +3821,24 @@ app.whenReady().then(async () => {
               }
             };
 
+            const readSvgAsDataUrl = (imgPath, label = 'vector image') => {
+              const normalizedPath = normalizeImagePath(imgPath);
+              if (!normalizedPath) return null;
+              const svgPath = normalizedPath.replace(/\.png$/i, '.svg');
+              if (svgPath === normalizedPath) return null;
+              if (vectorImagePathCache.has(svgPath)) return vectorImagePathCache.get(svgPath);
+              if (!fs.existsSync(svgPath)) return null;
+              try {
+                const encoded = `data:image/svg+xml;base64,${fs.readFileSync(svgPath).toString('base64')}`;
+                vectorImagePathCache.set(svgPath, encoded);
+                fs.unlinkSync(svgPath);
+                return encoded;
+              } catch (err) {
+                console.error(`Error reading ${label}:`, err);
+                return null;
+              }
+            };
+
             // Main plot can come from plot_path, biplot_path (PCA), or fallback output path.
             const primaryPlotPath = [result.plot_path, result.biplot_path, outputImage]
               .find((candidate) => {
@@ -3827,6 +3846,10 @@ app.whenReady().then(async () => {
                 return normalizedCandidate && fs.existsSync(normalizedCandidate);
               });
             imageBase64 = readImageAsBase64(primaryPlotPath, 'primary plot');
+            if (primaryPlotPath) {
+              const primarySvg = readSvgAsDataUrl(primaryPlotPath, 'primary plot SVG');
+              if (primarySvg) result.image_svg = primarySvg;
+            }
 
             // Helper to read and remove extra plots
             const readAndClean = (pathKey, imageKey) => {
@@ -3835,6 +3858,8 @@ app.whenReady().then(async () => {
                 if (encoded) {
                   result[imageKey] = encoded;
                 }
+                const svgDataUrl = readSvgAsDataUrl(result[pathKey], `${pathKey} SVG`);
+                if (svgDataUrl) result[imageKey.replace(/_image$/, '_svg')] = svgDataUrl;
               }
             };
 
