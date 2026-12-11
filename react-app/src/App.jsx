@@ -17,7 +17,7 @@ import {
   SlidersHorizontal, BarChart3, BarChart2, ScatterChart, GitCompare, Grid2x2, Target,
   LayoutGrid, GitFork, GitBranch, Crosshair, Hash, Layers, Sliders, Database, FolderOpen, Folder, FolderClosed, FolderOpenDot, File as FileIcon,
   FileArchive, FileAudio, FileImage, FileJson, FileSpreadsheet, FileType2, FileVideo,
-  Link2, Paperclip, Dna, Microscope, AlignJustify, Fingerprint, CircuitBoard, FileSearch, AlertTriangle
+  Link2, Paperclip, Dna, Microscope, AlignJustify, Fingerprint, CircuitBoard, FileSearch, AlertTriangle, Image as ImageIcon
 } from 'lucide-react';
 import TerminalComponent from './components/Terminal';
 import RIdeInCodeDiffViewer from './components/RIdeInCodeDiffViewer';
@@ -36143,11 +36143,11 @@ except Exception as _ngr_error:
     : 'bg-slate-700/50 text-slate-400 border-slate-600/60 cursor-not-allowed';
   const renderPlotEditorIcon = (size = 18) => (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
-      <BarChart3 size={size} strokeWidth={2.1} />
-      <Wrench
-        size={Math.round(size * 1.15)}
-        strokeWidth={2.7}
-        className="absolute -left-[1px] -top-[1px] rotate-90"
+      <ImageIcon size={size} strokeWidth={2.2} />
+      <Pencil
+        size={Math.round(size * 0.76)}
+        strokeWidth={2.8}
+        className="absolute -bottom-[3px] -right-[3px]"
       />
     </span>
   );
