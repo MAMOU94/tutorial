@@ -36143,7 +36143,7 @@ except Exception as _ngr_error:
     : 'bg-slate-700/50 text-slate-400 border-slate-600/60 cursor-not-allowed';
   const renderPlotEditorIcon = (size = 18) => (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
-      <Settings size={size} strokeWidth={2.1} />
+      <BarChart3 size={size} strokeWidth={2.1} />
       <Wrench
         size={Math.round(size * 1.15)}
         strokeWidth={2.7}
