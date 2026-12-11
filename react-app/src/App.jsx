@@ -13113,6 +13113,7 @@ function App() {
   const openGalleryPlotEditor = useCallback((plot) => {
     if (!plot) {
       setSelectedImage(null);
+      setIsLateralPanelOpen(false);
       return;
     }
     if (plot.editable !== true) return;
@@ -13128,6 +13129,10 @@ function App() {
       analysisResultId: plot.analysisResultId,
       galleryEmbedded: true
     });
+    setIsPlotsOverlayOpen(false);
+    setIsFilesOverlayOpen(false);
+    setActiveLateralPanel('plot_editor');
+    setIsLateralPanelOpen(true);
   }, [analysisResults]);
 
   const handleGalleryPlotDownload = useCallback((plot) => {
@@ -13334,8 +13339,10 @@ function App() {
           importedPlot
         ].slice(-MAX_GENERATED_PLOTS));
         setSelectedPlotId(plotId);
-        setIsPlotsOverlayOpen(true);
         setSelectedImage({ ...importedPlot, galleryEmbedded: true });
+        setIsPlotsOverlayOpen(false);
+        setActiveLateralPanel('plot_editor');
+        setIsLateralPanelOpen(true);
         setError(null);
       } catch (error) {
         setError(error?.message || 'Could not open editable plot file.');
@@ -36122,10 +36129,19 @@ except Exception as _ngr_error:
   const mainBarDisabledClass = isAyuDarkTheme
     ? 'bg-[#111111] text-slate-500 border-slate-800 cursor-not-allowed'
     : 'bg-slate-700/50 text-slate-400 border-slate-600/60 cursor-not-allowed';
+  const renderPlotEditorIcon = (size = 18, className = '') => (
+    <span className={`relative inline-flex shrink-0 ${className}`} style={{ width: size, height: size }}>
+      <BarChart3 size={size} />
+      <span className="absolute -bottom-1 -right-1 rounded-full bg-[#121212] p-[1px]">
+        <Settings size={Math.max(8, Math.round(size * 0.55))} />
+      </span>
+    </span>
+  );
   const lateralPanelItems = [
     { key: 'files', label: 'Files', icon: FolderOpen },
     { key: 'console', label: 'Advanced Mode', icon: Terminal },
     { key: 'plots', label: 'Plots', icon: BarChart3 },
+    { key: 'plot_editor', label: 'Plot Editor', icon: null },
     { key: 'research', label: 'Research', icon: Search },
     { key: 'model_memory', label: 'Model Memory', icon: CircuitBoard },
     { key: 'file_reader', label: 'File Reader', icon: FileSearch },
@@ -36148,6 +36164,7 @@ except Exception as _ngr_error:
   const handleLateralPanelToggle = (panelKey) => {
     if (panelKey === 'plots') {
       setIsFilesOverlayOpen(false);
+      setIsLateralPanelOpen(false);
       if (isPlotsOverlayOpen) {
         setIsPlotsOverlayOpen(false);
         return;
@@ -37075,6 +37092,55 @@ except Exception as _ngr_error:
     }
   };
   const renderLateralPanelContent = (panelKey = activeLateralPanel) => {
+    if (panelKey === 'plot_editor') {
+      if (!selectedImage?.galleryEmbedded) {
+        return (
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-zinc-400">
+            <div className="text-sm font-semibold text-zinc-200">No plot selected</div>
+            <p className="max-w-xs text-xs leading-relaxed">Open the Plot Gallery and choose Edit on an editable plot to load it here.</p>
+            <button
+              type="button"
+              onClick={() => {
+                setIsLateralPanelOpen(false);
+                setIsPlotsOverlayOpen(true);
+              }}
+              className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              Open Plot Gallery
+            </button>
+          </div>
+        );
+      }
+      const selectedPlotResult = analysisResults.find((entry) => (
+        String(entry?.id || '').trim() === String(selectedImage?.analysisResultId || '').trim()
+      ));
+      return (
+        <ImageModal
+          isOpen
+          onClose={() => {
+            setSelectedImage(null);
+            setIsLateralPanelOpen(false);
+          }}
+          imageUrl={selectedImage.url || selectedImage.base64}
+          title={selectedImage.title}
+          editor={activeImageEditor}
+          editorLanguage={editorLanguage}
+          onTapImage={cycleFullscreenPlotPalette}
+          onOpenCombine={() => {
+            setIsBiostatsModeEnabled(true);
+            setIsBioinformaticsModeEnabled(false);
+            setShowViewer(false);
+          }}
+          embedded
+          availablePlots={generatedPlots}
+          editablePlotMetadata={{
+            ...selectedImage,
+            analysisContext: editablePlotAnalysisContext,
+            analysisResult: selectedPlotResult?.data || null
+          }}
+        />
+      );
+    }
     if (panelKey === 'file_reader') {
       return (
         <div className="h-full min-h-0 flex flex-col">
@@ -44258,9 +44324,11 @@ except Exception as _ngr_error:
                 aria-label={item.label}
                 title={item.label}
               >
-                {ItemIcon
-                  ? <ItemIcon size={18} />
-                  : <span className="text-[10px] font-black uppercase tracking-[0.03em]">{item.key === 'fqc' ? 'FQC' : item.key.toUpperCase()}</span>
+                {item.key === 'plot_editor'
+                  ? renderPlotEditorIcon(18)
+                  : ItemIcon
+                    ? <ItemIcon size={18} />
+                    : <span className="text-[10px] font-black uppercase tracking-[0.03em]">{item.key === 'fqc' ? 'FQC' : item.key.toUpperCase()}</span>
                 }
                 {item.key === 'plots' && generatedPlots.length > 0 && (
                   <span className="absolute -right-1 -top-1 min-w-4 h-4 rounded-full border border-black bg-cyan-400 px-1 text-[9px] font-black leading-[14px] text-slate-950">
@@ -44283,7 +44351,9 @@ except Exception as _ngr_error:
       <div
         className={`fixed left-14 top-12 z-[150] transform-gpu will-change-transform transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${activeLateralPanel === 'console' || activeLateralPanel === 'plots' || activeLateralPanel === 'file_reader' || activeLateralPanel === 'fqc'
           ? 'right-2 md:right-3 h-[calc(100vh-3rem)]'
-          : 'h-[calc(100vh-3rem)] w-[min(92vw,400px)]'
+          : activeLateralPanel === 'plot_editor'
+            ? 'h-[calc(100vh-3rem)] w-[min(92vw,680px)]'
+            : 'h-[calc(100vh-3rem)] w-[min(92vw,400px)]'
           } ${isLateralPanelOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : '-translate-x-full opacity-0 pointer-events-none'
           }`}
       >
@@ -44296,9 +44366,11 @@ except Exception as _ngr_error:
         >
           <div className={`flex shrink-0 items-center gap-2 px-4 py-3 border-b border-[#262626] ${activeLateralPanel === 'console' ? 'justify-between' : 'justify-start'}`}>
             <div className="flex items-center gap-2 min-w-0">
-              {ActiveLateralIcon
-                ? <ActiveLateralIcon size={15} className="text-zinc-300 shrink-0" />
-                : activeLateralPanelMeta.key !== 'fqc' && <span className="text-[10px] font-black uppercase tracking-[0.03em] text-zinc-300 shrink-0">{activeLateralPanelMeta.key}</span>
+              {activeLateralPanelMeta.key === 'plot_editor'
+                ? renderPlotEditorIcon(15, 'text-zinc-300')
+                : ActiveLateralIcon
+                  ? <ActiveLateralIcon size={15} className="text-zinc-300 shrink-0" />
+                  : activeLateralPanelMeta.key !== 'fqc' && <span className="text-[10px] font-black uppercase tracking-[0.03em] text-zinc-300 shrink-0">{activeLateralPanelMeta.key}</span>
               }
               <span className="text-xs font-bold uppercase tracking-[0.14em] text-zinc-200 truncate">
                 {activeLateralPanelMeta.label} Panel
@@ -44360,8 +44432,10 @@ except Exception as _ngr_error:
               <X size={14} />
             </button>
           </div>
-          <div className={`flex-1 min-h-0 custom-scrollbar ${activeLateralPanel === 'console' || activeLateralPanel === 'plots' || activeLateralPanel === 'file_reader' || activeLateralPanel === 'fqc'
-            ? activeLateralPanel === 'file_reader' ? 'overflow-hidden p-0' : activeLateralPanel === 'fqc' ? 'overflow-hidden p-3 md:p-4' : activeLateralPanel === 'console' ? 'overflow-visible p-3 md:p-4' : 'overflow-hidden p-3 md:p-4'
+          <div className={`relative flex-1 min-h-0 custom-scrollbar ${activeLateralPanel === 'plot_editor'
+            ? 'overflow-hidden p-0'
+            : activeLateralPanel === 'console' || activeLateralPanel === 'plots' || activeLateralPanel === 'file_reader' || activeLateralPanel === 'fqc'
+              ? activeLateralPanel === 'file_reader' ? 'overflow-hidden p-0' : activeLateralPanel === 'fqc' ? 'overflow-hidden p-3 md:p-4' : activeLateralPanel === 'console' ? 'overflow-visible p-3 md:p-4' : 'overflow-hidden p-3 md:p-4'
             : 'overflow-y-auto p-4'
             }`}>
             {isLateralPanelOpen ? renderLateralPanelContent() : null}
@@ -44419,33 +44493,6 @@ except Exception as _ngr_error:
               onDeletePlot={handleDeleteGeneratedPlot}
               onEditPlot={openGalleryPlotEditor}
               onDownloadPlot={handleGalleryPlotDownload}
-              editorPlot={selectedImage?.galleryEmbedded ? selectedImage : null}
-              renderEditor={(plot, onClose, options = {}) => (
-                <ImageModal
-                  isOpen
-                  onClose={onClose}
-                  imageUrl={plot.url}
-                  title={plot.title}
-                  editor={activeImageEditor}
-                  editorLanguage={editorLanguage}
-                  onTapImage={cycleFullscreenPlotPalette}
-                  onOpenCombine={() => {
-                    setIsBiostatsModeEnabled(true);
-                    setIsBioinformaticsModeEnabled(false);
-                    setShowViewer(false);
-                  }}
-                  embedded
-                  panelOnly={options.panelOnly === true}
-                  availablePlots={generatedPlots}
-                  editablePlotMetadata={{
-                    ...plot,
-                    analysisContext: editablePlotAnalysisContext,
-                    analysisResult: analysisResults.find((entry) => (
-                      String(entry?.id || '').trim() === String(plot?.analysisResultId || '').trim()
-                    ))?.data || null
-                  }}
-                />
-              )}
             />
           </div>
         </div>

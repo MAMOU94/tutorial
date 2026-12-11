@@ -213,6 +213,8 @@ export default function PlotsGalleryPanel({
 
   const handleEditPlot = useCallback((plot) => {
     setIsExpandedClosing(false);
+    setExpandedPlot(null);
+    setIsExpandedReady(false);
     onEditPlot?.(plot);
   }, [onEditPlot]);
 
