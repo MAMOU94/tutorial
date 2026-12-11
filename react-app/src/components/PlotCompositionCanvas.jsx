@@ -20,12 +20,12 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const [canvasSizeDraft, setCanvasSizeDraft] = useState({ width: '1000', height: '700' });
   const [selectedPlotId, setSelectedPlotId] = useState('');
   const [placedPlots, setPlacedPlots] = useState([]);
-  const [pendingPlacement, setPendingPlacement] = useState(null);
   const [notes, setNotes] = useState([]);
   const [dragging, setDragging] = useState(null);
   const [status, setStatus] = useState('');
   const canvasWidth = Math.max(420, Math.min(10000, Math.round(Number(canvasSizeDraft.width) || DEFAULT_CANVAS_WIDTH)));
   const canvasHeight = Math.max(294, Math.min(10000, Math.round(Number(canvasSizeDraft.height) || DEFAULT_CANVAS_HEIGHT)));
+  const keepPartVisible = (position, itemSize, canvasSize) => Math.max(64 - itemSize, Math.min(canvasSize - 64, position));
 
   const handleCanvasSizeChange = (axis, value) => setCanvasSizeDraft((current) => ({ ...current, [axis]: value }));
   const normalizeCanvasSizeDraft = (axis) => {
@@ -35,8 +35,8 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     }));
     setPlacedPlots((items) => items.map((plot) => ({
       ...plot,
-      x: Math.max(0, Math.min(canvasWidth - plot.width, plot.x)),
-      y: Math.max(0, Math.min(canvasHeight - plot.height, plot.y))
+      x: keepPartVisible(plot.x, plot.width, canvasWidth),
+      y: keepPartVisible(plot.y, plot.height, canvasHeight)
     })));
     setNotes((items) => items.map((note) => ({
       ...note,
@@ -78,8 +78,10 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const addPlot = () => {
     const plot = availablePlots.find((item) => String(item.id || getPlotSource(item)) === selectedPlotId);
     if (!plot) return;
-    setPendingPlacement({ source: getPlotSource(plot), title: plot.title || `Plot ${placedPlots.length + 1}` });
-    setStatus('Click the plot area to place it.');
+    placePlot(getPlotSource(plot), plot.title || `Plot ${placedPlots.length + 1}`, {
+      x: canvasWidth / 2,
+      y: canvasHeight / 2
+    });
   };
 
   const placePlot = (source, title, point = null) => {
@@ -100,14 +102,6 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     setStatus('');
   };
 
-  const placePendingPlot = (event) => {
-    if (!pendingPlacement) return;
-    event.preventDefault();
-    event.stopPropagation();
-    placePlot(pendingPlacement.source, pendingPlacement.title, getCanvasPoint(event));
-    setPendingPlacement(null);
-  };
-
   const addImageFile = (file, point = null) => {
     if (!isImageFile(file)) {
       setStatus('Choose an image file to add a plot.');
@@ -119,8 +113,10 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         setStatus('Could not load that image. Try PNG, JPG, SVG, or WebP.');
         return;
       }
-      const placementPoint = point || { x: canvasWidth / 2, y: canvasHeight / 2 };
-      placePlot(reader.result, file.name || 'Uploaded plot', placementPoint);
+      placePlot(reader.result, file.name || 'Uploaded plot', point || {
+        x: canvasWidth / 2,
+        y: canvasHeight / 2
+      });
     };
     reader.onerror = () => setStatus('Could not read that image file.');
     reader.readAsDataURL(file);
@@ -161,8 +157,8 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     const update = (items) => items.map((item) => item.id === dragging.id
       ? {
         ...item,
-        x: Math.max(0, Math.min(canvasWidth - (dragging.type === 'plot' ? item.width : 240), point.x - dragging.offsetX)),
-        y: Math.max(dragging.type === 'plot' ? 0 : 30, Math.min(canvasHeight - (dragging.type === 'plot' ? item.height : 90), point.y - dragging.offsetY))
+        x: keepPartVisible(point.x - dragging.offsetX, dragging.type === 'plot' ? item.width : 240, canvasWidth),
+        y: keepPartVisible(point.y - dragging.offsetY, dragging.type === 'plot' ? item.height : 90, canvasHeight)
       }
       : item);
     if (dragging.type === 'plot') setPlacedPlots(update);
@@ -185,8 +181,8 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         ...plot,
         width,
         height,
-        x: Math.max(0, Math.min(canvasWidth - width, centerX - width / 2)),
-        y: Math.max(0, Math.min(canvasHeight - height, centerY - height / 2))
+        x: keepPartVisible(centerX - width / 2, width, canvasWidth),
+        y: keepPartVisible(centerY - height / 2, height, canvasHeight)
       };
     }));
   };
@@ -256,7 +252,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       <header className="plot-editor-panel-header flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-1.5">
         <div>
           <h2 className="text-xs font-semibold text-slate-100">Combine plots</h2>
-          <p className="text-[10px] text-slate-400">Click to place, then drag to arrange. Add from gallery, files, or clipboard.</p>
+          <p className="text-[10px] text-slate-400">Add a plot, then drag it freely to arrange or overlap. Add from gallery, files, or clipboard.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Choose plot to add" className="h-8 max-w-56 rounded-md border border-white/10 bg-[#141414] px-2 text-xs text-slate-200" value={selectedPlotId.startsWith('placed:') ? '' : selectedPlotId} onChange={(event) => setSelectedPlotId(event.target.value)}>
@@ -291,7 +287,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       </header>
       <main className="flex min-h-0 flex-1 items-start justify-start overflow-auto bg-[#0c0c0c] p-0">
         <div className="relative min-h-full min-w-full bg-white">
-          <svg ref={svgRef} width={canvasWidth} height={canvasHeight} className={`block touch-none ${pendingPlacement ? 'cursor-crosshair' : ''}`} viewBox={`0 0 ${canvasWidth} ${canvasHeight}`} onPointerDownCapture={placePendingPlot}>
+          <svg ref={svgRef} width={canvasWidth} height={canvasHeight} className="block touch-none" viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}>
             <rect x="0" y="0" width={canvasWidth} height={canvasHeight} fill="#fff" />
             {visiblePlots.map((plot) => (
               <g key={plot.id} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className="cursor-move">
