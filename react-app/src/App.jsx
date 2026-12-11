@@ -36124,10 +36124,12 @@ except Exception as _ngr_error:
     : 'bg-slate-700/50 text-slate-400 border-slate-600/60 cursor-not-allowed';
   const renderPlotEditorIcon = (size = 18) => (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
-      <BarChart3 size={size} />
-      <span className="absolute -bottom-1 -right-1 rounded-full bg-black p-[1px]">
-        <Settings size={Math.max(8, Math.round(size * 0.55))} />
-      </span>
+      <Settings size={size} strokeWidth={2.1} />
+      <Wrench
+        size={Math.round(size * 1.15)}
+        strokeWidth={2.7}
+        className="absolute -left-[1px] -top-[1px] rotate-90"
+      />
     </span>
   );
   const lateralPanelItems = [
