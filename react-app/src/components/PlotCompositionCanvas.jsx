@@ -226,7 +226,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       return;
     }
     const plotMarkup = placedPlots.map((plot) => (
-      `<g><image href="${escapeXml(plot.source)}" x="${plot.x}" y="${plot.y}" width="${plot.width}" height="${plot.height}" preserveAspectRatio="xMidYMid meet"/><text x="${plot.x + 8}" y="${plot.y + 20}" font-family="Arial,sans-serif" font-size="16" fill="#1f2937">${escapeXml(plot.title)}</text></g>`
+      `<image href="${escapeXml(plot.source)}" x="${plot.x}" y="${plot.y}" width="${plot.width}" height="${plot.height}" preserveAspectRatio="xMidYMid meet"/>`
     )).join('');
     const noteMarkup = notes.map((note) => {
       const lines = wrapNoteLines(note.text);
@@ -314,7 +314,6 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
               <g key={plot.id} transform={isExportPreview ? undefined : `translate(${plot.x} 0) scale(${horizontalCompensation} 1) translate(${-plot.x} 0)`} onPointerDown={(event) => startDrag(event, 'plot', plot.id)} className={isExportPreview ? '' : 'cursor-move'}>
                 <image href={plot.source} x={plot.x} y={plot.y} width={plot.width} height={plot.height} preserveAspectRatio="xMidYMid meet" />
                 {!isExportPreview && <rect x={plot.x} y={plot.y} width={plot.width} height={plot.height} fill="transparent" stroke={selectedPlotId === `placed:${plot.id}` ? '#64748b' : 'transparent'} strokeWidth="2" />}
-                {isExportPreview && <text x={plot.x + 8} y={plot.y + 20} fontFamily="Arial,sans-serif" fontSize="16" fill="#1f2937">{plot.title}</text>}
                 <title>{plot.title}</title>
               </g>
             ))}
