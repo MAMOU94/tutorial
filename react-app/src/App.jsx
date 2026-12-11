@@ -3095,7 +3095,7 @@ const LegendDropdown = ({ value, options, onChange, label }) => {
   );
 };
 
-const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage = 'r', onTapImage, embedded = false, panelOnly = false, editablePlotMetadata = null, availablePlots = [] }) => {
+const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage = 'r', onTapImage, onOpenCombine, embedded = false, panelOnly = false, editablePlotMetadata = null, availablePlots = [] }) => {
   const hasEditor = Boolean(editor && typeof editor === 'object');
   const detectedLegendItems = typeof editor?.detectedLegendItems === 'function'
     ? editor.detectedLegendItems()
@@ -4618,6 +4618,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 const isActive = item.key === 'legend' ? legendDrawerOpen : item.key === 'combinePlots' ? isCompositionOpen : activeEditorSection === item.key;
                 const handleSelect = () => {
                   if (item.key === 'combinePlots') {
+                    onOpenCombine?.();
                     setIsCompositionOpen(true);
                     return;
                   }
@@ -44428,6 +44429,11 @@ except Exception as _ngr_error:
                   editor={activeImageEditor}
                   editorLanguage={editorLanguage}
                   onTapImage={cycleFullscreenPlotPalette}
+                  onOpenCombine={() => {
+                    setIsBiostatsModeEnabled(true);
+                    setIsBioinformaticsModeEnabled(false);
+                    setShowViewer(false);
+                  }}
                   embedded
                   panelOnly={options.panelOnly === true}
                   availablePlots={generatedPlots}
