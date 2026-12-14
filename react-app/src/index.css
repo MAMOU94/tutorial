@@ -2497,6 +2497,73 @@
     box-shadow: none !important;
   }
 
+  /* Standalone dark select for Advanced Mode header & orchestration controls */
+  .app-shell select.advanced-dark-select,
+  select.advanced-dark-select {
+    background: #1c1c1c !important;
+    background-color: #1c1c1c !important;
+    background-image: none !important;
+    border: 1px solid #2e2e2e !important;
+    box-shadow: none !important;
+    -webkit-box-shadow: none !important;
+    color: #e4e4e7 !important;
+    color-scheme: dark;
+  }
+  .app-shell select.advanced-dark-select:hover,
+  select.advanced-dark-select:hover {
+    background: #222222 !important;
+    background-color: #222222 !important;
+    border-color: #3f3f46 !important;
+    box-shadow: none !important;
+  }
+  .app-shell select.advanced-dark-select:focus,
+  select.advanced-dark-select:focus {
+    background: #1c1c1c !important;
+    background-color: #1c1c1c !important;
+    border: 1px solid #52525b !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
+  .app-shell select.advanced-dark-select option,
+  select.advanced-dark-select option {
+    background-color: #181818;
+    color: #e4e4e7;
+  }
+
+  @keyframes advanced-provider-slide-down {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .advanced-provider-panel {
+    animation: advanced-provider-slide-down 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .advanced-connection-drawer {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    margin-bottom: 0;
+    transition: grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease, margin-bottom 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .advanced-connection-drawer[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin-bottom: 0.75rem;
+  }
+
+  .advanced-connection-drawer-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+
   @keyframes data-memory-panel-enter {
     from {
       opacity: 0;

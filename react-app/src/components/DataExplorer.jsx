@@ -1145,6 +1145,8 @@ const MemoizedDataGridRow = React.memo(({
   onCellContextMenu,
   onRowHeaderContextMenu,
   onRowHeaderSelect,
+  onRowResizeStart,
+  rowHeight = 38,
   onColumnResizeStart,
   onInsertRow,
   commitCellEdit,
@@ -1156,10 +1158,11 @@ const MemoizedDataGridRow = React.memo(({
     <tr
       key={`row_${originalIndex}`}
       data-row-selected={isSelected ? 'true' : 'false'}
-      className={`data-grid-row group transition-colors h-[38px] ${isSelected
+      className={`data-grid-row group transition-colors ${isSelected
         ? (isRTheme ? 'bg-cyan-900/20' : 'bg-blue-50 dark:bg-blue-900/20')
         : (isRTheme ? 'hover:bg-cyan-950/30' : 'hover:bg-slate-50 dark:hover:bg-slate-900/40')
         }`}
+      style={{ height: `${rowHeight}px`, '--data-grid-row-height': `${rowHeight}px` }}
     >
       <td className="data-grid-selection-cell sticky left-0 z-[2] bg-inherit px-3 py-2 text-center">
         <input
@@ -1185,6 +1188,12 @@ const MemoizedDataGridRow = React.memo(({
         title="Click to select row"
       >
         {originalIndex + 1}
+        <div
+          className="row-resize-handle"
+          onPointerDown={(event) => onRowResizeStart?.(originalIndex, 'single', event)}
+          title="Drag to resize this row"
+          aria-label={`Resize row ${originalIndex + 1}`}
+        />
         {onInsertRow && (
           <button
             type="button"
@@ -1357,7 +1366,7 @@ const MemoizedDataGridRow = React.memo(({
                     }
                   }
                 }}
-                className="w-full min-w-[120px] text-[13px] font-sans px-2.5 py-1.5 rounded-md border-2 border-blue-500 bg-white text-black placeholder:text-slate-400 outline-none shadow-[0_0_0_3px_rgba(59,130,246,0.18)] transition-shadow"
+                className="data-grid-cell-editor w-full min-w-0 text-[13px] font-sans bg-transparent text-black placeholder:text-slate-400 outline-none"
                 style={{
                   fontFamily: resolvedFontMeta.fontFamily || formattingDefaults?.fontFamily || undefined,
                   fontSize: resolvedFontMeta.fontSize || formattingDefaults?.fontSize || undefined,
@@ -1380,6 +1389,14 @@ const MemoizedDataGridRow = React.memo(({
                   onColumnResizeStart?.(c, event);
                 }}
                 title="Drag to resize column"
+              />
+            )}
+            {!isEditing && (
+              <div
+                className="cell-row-resize-handle"
+                onPointerDown={(event) => onRowResizeStart?.(originalIndex, 'single', event)}
+                title="Drag to resize this row"
+                aria-label={`Resize row ${originalIndex + 1}`}
               />
             )}
           </td>
@@ -1414,6 +1431,8 @@ const MemoizedDataGridRow = React.memo(({
     prev.onCellContextMenu === next.onCellContextMenu &&
     prev.onRowHeaderContextMenu === next.onRowHeaderContextMenu &&
     prev.onRowHeaderSelect === next.onRowHeaderSelect &&
+    prev.onRowResizeStart === next.onRowResizeStart &&
+    prev.rowHeight === next.rowHeight &&
     prev.onInsertRow === next.onInsertRow &&
     prev.onColumnResizeStart === next.onColumnResizeStart &&
     prev.columnTypeOverrides === next.columnTypeOverrides &&
@@ -1479,7 +1498,8 @@ const MemoizedVirtualTable = React.memo(({
   onColumnTypeOverride,
   numericColumns = [],
   ordinalColumns = [],
-  columnDataTypes = {}
+  columnDataTypes = {},
+  sheetSourceKey = ''
 }) => {
   const tableViewportRef = React.useRef(null);
   const horizontalScrollbarRef = React.useRef(null);
@@ -1489,8 +1509,30 @@ const MemoizedVirtualTable = React.memo(({
   const [tableViewportHeight, setTableViewportHeight] = React.useState(520);
   const [hasHorizontalOverflow, setHasHorizontalOverflow] = React.useState(false);
   const ROW_HEIGHT_PX = 38;
+  const MIN_ROW_HEIGHT_PX = 24;
+  const MAX_ROW_HEIGHT_PX = 320;
   const ROW_OVERSCAN = 16;
-  const ROW_WINDOW_STEP = 16;
+  const [rowHeightLayouts, setRowHeightLayouts] = React.useState({});
+  const rowHeightLayout = React.useMemo(
+    () => rowHeightLayouts[sheetSourceKey] || { defaultHeight: ROW_HEIGHT_PX, overrides: {} },
+    [rowHeightLayouts, sheetSourceKey]
+  );
+  const [isResizingRow, setIsResizingRow] = React.useState(false);
+  const rowResizeStateRef = React.useRef(null);
+  const handleRowResizeStart = React.useCallback((rowIndex, mode, event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const currentHeight = mode === 'all'
+      ? rowHeightLayout.defaultHeight
+      : (rowHeightLayout.overrides?.[rowIndex] || rowHeightLayout.defaultHeight);
+    rowResizeStateRef.current = {
+      mode,
+      rowIndex,
+      startY: event.clientY,
+      startHeight: currentHeight
+    };
+    setIsResizingRow(true);
+  }, [rowHeightLayout]);
   const scrollRafRef = React.useRef(null);
   // Tracks the last value we actually committed to React state.
   // Prevents the boundary feedback loop: when scrollTop hits 0 or maxScroll
@@ -1498,10 +1540,6 @@ const MemoizedVirtualTable = React.memo(({
   // this guard) causes setTableScrollTop → re-render → scrollHeight changes →
   // another scroll event → infinite lag at top/bottom extremities.
   const committedScrollTopRef = React.useRef(0);
-  const getVisibleWindowStart = (scrollTop) => {
-    const firstBufferedRow = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT_PX) - ROW_OVERSCAN);
-    return Math.floor(firstBufferedRow / ROW_WINDOW_STEP) * ROW_WINDOW_STEP;
-  };
 
   const handleColumnResizeStart = React.useCallback((columnName, event) => {
     event.preventDefault();
@@ -1514,6 +1552,63 @@ const MemoizedVirtualTable = React.memo(({
     setIsResizingColumn(true);
   }, [getColumnWidth, resizeStateRef, setIsResizingColumn]);
   const latestScrollTopRef = React.useRef(0);
+  const visibleRowHeightOffsets = React.useMemo(() => {
+    const offsets = new Array(totalVisibleRows + 1);
+    offsets[0] = 0;
+    for (let position = 0; position < totalVisibleRows; position += 1) {
+      const rowIndex = resolveVisibleRowIndex(position);
+      offsets[position + 1] = offsets[position]
+        + (rowHeightLayout.overrides?.[rowIndex] || rowHeightLayout.defaultHeight);
+    }
+    return offsets;
+  }, [totalVisibleRows, resolveVisibleRowIndex, rowHeightLayout]);
+  const getVisibleWindowStart = (scrollTop) => {
+    let low = 0;
+    let high = totalVisibleRows;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (visibleRowHeightOffsets[middle + 1] <= scrollTop) low = middle + 1;
+      else high = middle;
+    }
+    return Math.max(0, low - ROW_OVERSCAN);
+  };
+
+  React.useEffect(() => {
+    if (!isResizingRow) return undefined;
+    const previousCursor = document.body.style.cursor;
+    const previousSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+    const handleMove = (event) => {
+      const state = rowResizeStateRef.current;
+      if (!state) return;
+      const nextHeight = Math.max(
+        MIN_ROW_HEIGHT_PX,
+        Math.min(MAX_ROW_HEIGHT_PX, state.startHeight + (event.clientY - state.startY))
+      );
+      setRowHeightLayouts((previous) => {
+        const current = previous[sheetSourceKey] || { defaultHeight: ROW_HEIGHT_PX, overrides: {} };
+        const nextLayout = state.mode === 'all'
+          ? { defaultHeight: nextHeight, overrides: {} }
+          : { ...current, overrides: { ...current.overrides, [state.rowIndex]: nextHeight } };
+        return { ...previous, [sheetSourceKey]: nextLayout };
+      });
+    };
+    const handleUp = () => {
+      rowResizeStateRef.current = null;
+      setIsResizingRow(false);
+    };
+    document.addEventListener('pointermove', handleMove);
+    document.addEventListener('pointerup', handleUp);
+    document.addEventListener('pointercancel', handleUp);
+    return () => {
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousSelect;
+      document.removeEventListener('pointermove', handleMove);
+      document.removeEventListener('pointerup', handleUp);
+      document.removeEventListener('pointercancel', handleUp);
+    };
+  }, [isResizingRow, sheetSourceKey]);
 
   React.useEffect(() => {
     latestFullDataRef.current = fullData;
@@ -1548,7 +1643,7 @@ const MemoizedVirtualTable = React.memo(({
   React.useEffect(() => {
     const viewport = tableViewportRef.current;
     if (!viewport) return;
-    const maxScroll = Math.max(0, totalVisibleRows * ROW_HEIGHT_PX - tableViewportHeight);
+    const maxScroll = Math.max(0, visibleRowHeightOffsets[totalVisibleRows] - tableViewportHeight);
     if (viewport.scrollTop > maxScroll) {
       viewport.scrollTop = maxScroll;
       // Only commit if the value actually changed to avoid a feedback loop
@@ -1558,7 +1653,7 @@ const MemoizedVirtualTable = React.memo(({
         setTableScrollTop(maxScroll);
       }
     }
-  }, [totalVisibleRows, tableViewportHeight]);
+  }, [totalVisibleRows, tableViewportHeight, visibleRowHeightOffsets]);
 
   const pendingJumpScrollTop = React.useMemo(() => {
     if (!jumpToCellTarget) return null;
@@ -1571,9 +1666,9 @@ const MemoizedVirtualTable = React.memo(({
     }
     return Math.max(
       0,
-      visiblePosition * ROW_HEIGHT_PX - Math.max(0, Math.floor(tableViewportHeight / 2) - ROW_HEIGHT_PX)
+      visibleRowHeightOffsets[visiblePosition] - Math.max(0, Math.floor(tableViewportHeight / 2) - ROW_HEIGHT_PX)
     );
-  }, [findVisiblePositionForRow, jumpToCellTarget, tableViewportHeight]);
+  }, [findVisiblePositionForRow, jumpToCellTarget, tableViewportHeight, visibleRowHeightOffsets]);
 
   React.useLayoutEffect(() => {
     const viewport = tableViewportRef.current;
@@ -1631,8 +1726,12 @@ const MemoizedVirtualTable = React.memo(({
 
   const effectiveScrollTop = tableScrollTop;
   const visibleWindowStart = getVisibleWindowStart(effectiveScrollTop);
-  const visibleWindowCount = Math.max(32, Math.ceil(tableViewportHeight / ROW_HEIGHT_PX) + ROW_OVERSCAN * 2);
-  const visibleWindowEnd = Math.min(totalVisibleRows, visibleWindowStart + visibleWindowCount);
+  let visibleWindowEnd = visibleWindowStart;
+  const visibleBottom = effectiveScrollTop + tableViewportHeight;
+  while (visibleWindowEnd < totalVisibleRows && visibleRowHeightOffsets[visibleWindowEnd] < visibleBottom) {
+    visibleWindowEnd += 1;
+  }
+  visibleWindowEnd = Math.min(totalVisibleRows, visibleWindowEnd + ROW_OVERSCAN);
   const virtualRows = React.useMemo(() => {
     const out = [];
     for (let pos = visibleWindowStart; pos < visibleWindowEnd; pos += 1) {
@@ -1643,8 +1742,8 @@ const MemoizedVirtualTable = React.memo(({
     }
     return out;
   }, [visibleWindowStart, visibleWindowEnd, resolveVisibleRowIndex]);
-  const virtualTopSpacer = visibleWindowStart * ROW_HEIGHT_PX;
-  const virtualBottomSpacer = Math.max(0, (totalVisibleRows - visibleWindowEnd) * ROW_HEIGHT_PX);
+  const virtualTopSpacer = visibleRowHeightOffsets[visibleWindowStart] || 0;
+  const virtualBottomSpacer = Math.max(0, visibleRowHeightOffsets[totalVisibleRows] - (visibleRowHeightOffsets[visibleWindowEnd] || 0));
   const largestRowLabel = Math.max(1, fullData.length, totalVisibleRows);
   const rowIndexWidth = Math.max(48, String(largestRowLabel).length * 8 + 24);
   const tableMinWidth = 40 + rowIndexWidth + selectedColumns.reduce(
@@ -1712,7 +1811,7 @@ const MemoizedVirtualTable = React.memo(({
         style={{ width: '100%' }}
       >
         <table
-          className={`data-grid-table text-left text-sm whitespace-nowrap border-collapse data-grid-white table-fixed ${isResizingColumn ? 'is-column-resizing' : ''}`}
+          className={`data-grid-table text-left text-sm whitespace-nowrap border-collapse data-grid-white table-fixed ${isResizingColumn ? 'is-column-resizing' : ''} ${isResizingRow ? 'is-row-resizing' : ''}`}
           style={{ width: `${tableMinWidth}px`, minWidth: `${tableMinWidth}px` }}
         >
           <colgroup>
@@ -1921,6 +2020,12 @@ const MemoizedVirtualTable = React.memo(({
                         </button>
                       )}
                     </div>
+                    <div
+                      className="all-rows-resize-handle"
+                      onPointerDown={(event) => handleRowResizeStart(null, 'all', event)}
+                      title="Drag the column header line to resize all rows"
+                      aria-label="Resize all rows"
+                    />
                   </th>
                 );
               })}
@@ -1972,6 +2077,8 @@ const MemoizedVirtualTable = React.memo(({
                       onCellContextMenu={onCellContextMenu}
                       onRowHeaderContextMenu={onRowHeaderContextMenu}
                       onRowHeaderSelect={onRowHeaderSelect}
+                      onRowResizeStart={handleRowResizeStart}
+                      rowHeight={rowHeightLayout.overrides?.[originalIndex] || rowHeightLayout.defaultHeight}
                       onInsertRow={onInsertRow}
                       onColumnResizeStart={handleColumnResizeStart}
                       commitCellEdit={commitCellEdit}
@@ -6285,6 +6392,7 @@ export default function DataExplorer({
         numericColumns={numericColumns}
         ordinalColumns={ordinalColumns}
         columnDataTypes={columnDataTypes}
+        sheetSourceKey={initialSheetSourceKey}
       />
       {isDatasetSwitching && (
         <div
@@ -13243,6 +13351,39 @@ export default function DataExplorer({
           z-index: 5;
           touch-action: none;
         }
+        .row-resize-handle,
+        .cell-row-resize-handle,
+        .all-rows-resize-handle {
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: -4px;
+          height: 8px;
+          cursor: row-resize;
+          z-index: 10;
+          touch-action: none;
+        }
+        .row-resize-handle::after,
+        .cell-row-resize-handle::after,
+        .all-rows-resize-handle::after {
+          content: "";
+          position: absolute;
+          left: 0;
+          right: 0;
+          top: 3px;
+          height: 2px;
+          background: rgba(59, 130, 246, 0.75);
+          opacity: 0;
+          transition: opacity 0.12s ease;
+        }
+        .row-resize-handle:hover::after,
+        .cell-row-resize-handle:hover::after,
+        .all-rows-resize-handle:hover::after,
+        .is-row-resizing .row-resize-handle::after,
+        .is-row-resizing .cell-row-resize-handle::after,
+        .is-row-resizing .all-rows-resize-handle::after {
+          opacity: 1;
+        }
         .data-grid-table.is-column-resizing {
           will-change: width;
         }
@@ -13263,6 +13404,34 @@ export default function DataExplorer({
         }
         .data-grid-data-cell {
           position: relative;
+        }
+        .data-grid-row > td {
+          height: var(--data-grid-row-height, 38px);
+          padding-top: max(2px, calc((var(--data-grid-row-height, 38px) - 18px) / 2));
+          padding-bottom: max(2px, calc((var(--data-grid-row-height, 38px) - 18px) / 2));
+        }
+        .data-grid-cell-editor {
+          position: absolute;
+          inset: 0;
+          box-sizing: border-box;
+          width: 100%;
+          height: 100%;
+          min-width: 0;
+          min-height: 0;
+          margin: 0;
+          padding: 8px 16px;
+          border: 0;
+          border-radius: 0;
+          background: transparent;
+          box-shadow: none;
+          resize: none;
+        }
+        .data-grid-cell-editor:focus {
+          outline: 2px solid #3b82f6;
+          outline-offset: -2px;
+        }
+        .cell-row-resize-handle {
+          position: absolute;
         }
         .cell-resize-handle {
           position: absolute;

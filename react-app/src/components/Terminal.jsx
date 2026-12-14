@@ -3,7 +3,7 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 
-const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, terminalCommand = '' }, ref) => {
+const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, terminalCommand = '', keepSessionOnUnmount = false, sessionId = 'default' }, ref) => {
   const terminalRef = useRef(null);
   const xtermRef = useRef(null);
   const fitAddonRef = useRef(null);
@@ -30,12 +30,14 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
 
   const fitAndRefresh = () => {
     try {
+      const container = terminalRef.current;
+      if (!container || container.clientWidth <= 0 || container.clientHeight <= 0) return;
       if (fitAddonRef.current) {
         fitAddonRef.current.fit();
       }
       if (xtermRef.current) {
-        xtermRef.current.refresh(0, Math.max(0, xtermRef.current.rows - 1));
         if (!isAlternateScreenRef.current) {
+          xtermRef.current.refresh(0, Math.max(0, xtermRef.current.rows - 1));
           xtermRef.current.scrollToBottom();
         }
         xtermRef.current.focus();
@@ -126,32 +128,13 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
       if (event.type === 'keydown' && event.ctrlKey && (event.key === 'v' || event.key === 'V')) {
         navigator.clipboard.readText().then((text) => {
           if (text && window.electronAPI) {
-            window.electronAPI.sendTerminalData(text);
+            window.electronAPI.sendTerminalData(text, sessionId);
           }
         }).catch(() => {});
         return false;
       }
       return true;
     });
-
-    // Right-click paste/copy handler
-    const termElement = terminalRef.current;
-    const handleContextMenu = (e) => {
-      e.preventDefault();
-      if (term.hasSelection()) {
-        navigator.clipboard.writeText(term.getSelection()).catch(() => {});
-        term.clearSelection();
-      } else {
-        navigator.clipboard.readText().then((text) => {
-          if (text && window.electronAPI) {
-            window.electronAPI.sendTerminalData(text);
-          }
-        }).catch(() => {});
-      }
-    };
-    if (termElement) {
-      termElement.addEventListener('contextmenu', handleContextMenu);
-    }
 
     // Initial fit and signal readiness
     setTimeout(() => {
@@ -167,12 +150,28 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
     xtermRef.current = term;
     fitAddonRef.current = fitAddon;
 
-    return () => {
-      if (termElement) {
-        termElement.removeEventListener('contextmenu', handleContextMenu);
+  }, [isVisible]);
+
+  useEffect(() => {
+    const term = xtermRef.current;
+    const termElement = terminalRef.current;
+    if (!isVisible || !term || !termElement) return undefined;
+    const handleContextMenu = (event) => {
+      event.preventDefault();
+      if (term.hasSelection()) {
+        navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+        term.clearSelection();
+      } else {
+        navigator.clipboard.readText().then((text) => {
+          if (text && window.electronAPI) {
+            window.electronAPI.sendTerminalData(text, sessionId);
+          }
+        }).catch(() => {});
       }
     };
-  }, [isVisible]);
+    termElement.addEventListener('contextmenu', handleContextMenu);
+    return () => termElement.removeEventListener('contextmenu', handleContextMenu);
+  }, [isVisible, sessionId]);
 
   useEffect(() => {
     return () => {
@@ -188,8 +187,8 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
       hasStartedSessionRef.current = false;
       setIsReady(false);
       launchedCommandRef.current = '';
-      if (window.electronAPI?.stopTerminalSession) {
-        window.electronAPI.stopTerminalSession();
+      if (!keepSessionOnUnmount && window.electronAPI?.stopTerminalSession) {
+        window.electronAPI.stopTerminalSession(sessionId);
       }
     };
   }, []);
@@ -284,7 +283,7 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
           }, 180);
         }
       });
-    });
+    }, sessionId);
 
     // Listen for input from user
     const onDataListener = term.onData((data) => {
@@ -295,17 +294,17 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
       const terminalInput = !isAlternateScreenRef.current && /\r?\n/.test(data)
         ? String(data).replace(/\r\n/g, '\n').replace(/\n/g, '\r')
         : data;
-      window.electronAPI.sendTerminalData(terminalInput);
+      window.electronAPI.sendTerminalData(terminalInput, sessionId);
     });
     // xterm sends terminal device-query replies (DA/DSR/kitty protocol) via
     // onBinary. Full-screen TUIs such as OpenCode wait for these responses.
     const onBinaryListener = term.onBinary((data) => {
-      window.electronAPI.sendTerminalData(data);
+      window.electronAPI.sendTerminalData(data, sessionId);
     });
 
     // Handle resizing
     const onResizeListener = term.onResize(({ cols, rows }) => {
-      window.electronAPI.resizeTerminalSession(cols, rows);
+      window.electronAPI.resizeTerminalSession(cols, rows, sessionId);
     });
 
     // Register every listener before spawning the shell. Fast full-screen TUIs
@@ -321,7 +320,7 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
 
       const cols = Math.max(40, term.cols || 80);
       const rows = Math.max(10, term.rows || 24);
-      window.electronAPI.startTerminalSession(cols, rows, initialDirectory);
+      window.electronAPI.startTerminalSession(cols, rows, initialDirectory, { reuseExisting: keepSessionOnUnmount }, sessionId);
     }
 
     return () => {
@@ -334,7 +333,7 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
         patchFlushTimerRef.current = null;
       }
     };
-  }, [isReady]);
+  }, [isReady, sessionId]);
 
   useEffect(() => {
     if (!isVisible || !isReady || !xtermRef.current || !window.electronAPI) {
@@ -347,7 +346,7 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
     if (!command) {
       if (launchedCommandRef.current) {
         launchedCommandRef.current = '';
-        window.electronAPI.sendTerminalData('\u0003');
+        window.electronAPI.sendTerminalData('\u0003', sessionId);
       }
       return undefined;
     }
@@ -355,7 +354,7 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
 
     const stopPreviousCommand = Boolean(launchedCommandRef.current);
     launchedCommandRef.current = command;
-    if (stopPreviousCommand) window.electronAPI.sendTerminalData('\u0003');
+    if (stopPreviousCommand) window.electronAPI.sendTerminalData('\u0003', sessionId);
 
     const timer = setTimeout(() => {
       try {
@@ -363,35 +362,40 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
           if (fitAddonRef.current) fitAddonRef.current.fit();
           if (xtermRef.current) {
             const { cols, rows } = xtermRef.current;
-            window.electronAPI.resizeTerminalSession(cols, rows);
+            window.electronAPI.resizeTerminalSession(cols, rows, sessionId);
           }
         }
       } catch (_) {}
-      window.electronAPI.sendTerminalData(`${command}\r`);
+      window.electronAPI.sendTerminalData(`${command}\r`, sessionId);
       term.focus();
     }, 350);
     return () => clearTimeout(timer);
-  }, [isReady, isVisible, terminalCommand]);
+  }, [isReady, isVisible, sessionId, terminalCommand]);
 
   // Handle Visibility/Resize with ResizeObserver
   useEffect(() => {
     if (!terminalRef.current) return;
 
+    let resizeTimer = null;
     const resizeObserver = new ResizeObserver(() => {
-      if (isVisible && fitAddonRef.current) {
-        fitAndRefresh();
-      }
+      if (!isVisible || !fitAddonRef.current) return;
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(fitAndRefresh, 50);
     });
 
     resizeObserver.observe(terminalRef.current);
 
+    let openTimer = null;
     if (isVisible && fitAddonRef.current) {
       fitAndRefresh();
-      setTimeout(fitAndRefresh, 50);
-      setTimeout(fitAndRefresh, 200);
+      openTimer = setTimeout(fitAndRefresh, 320);
     }
 
-    return () => resizeObserver.disconnect();
+    return () => {
+      resizeObserver.disconnect();
+      if (resizeTimer) clearTimeout(resizeTimer);
+      if (openTimer) clearTimeout(openTimer);
+    };
   }, [isVisible]);
 
   // Auto-focus terminal when it becomes visible
@@ -405,12 +409,13 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
 
   // Expose imperative methods to parent via ref
   useImperativeHandle(ref, () => ({
-    clearTerminal: ({ restartCommand = true } = {}) => {
+    clearTerminal: ({ restartCommand = true, restartSession = true } = {}) => {
       if (xtermRef.current) {
         xtermRef.current.clear();
-        xtermRef.current.reset();
+        if (restartSession) xtermRef.current.reset();
         xtermRef.current.focus();
       }
+      if (!restartSession) return;
       launchedCommandRef.current = '';
       // Restart the PTY session
       if (window.electronAPI) {
@@ -418,11 +423,11 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
         const cols = term ? Math.max(40, term.cols) : 80;
         const rows = term ? Math.max(10, term.rows) : 24;
         hasStartedSessionRef.current = true;
-        window.electronAPI.startTerminalSession(cols, rows, initialDirectory);
+        window.electronAPI.startTerminalSession(cols, rows, initialDirectory, { reuseExisting: keepSessionOnUnmount }, sessionId);
         if (restartCommand && terminalCommand) {
           setTimeout(() => {
             launchedCommandRef.current = terminalCommand;
-            window.electronAPI.sendTerminalData(`${terminalCommand}\r`);
+            window.electronAPI.sendTerminalData(`${terminalCommand}\r`, sessionId);
             if (xtermRef.current) xtermRef.current.focus();
           }, 350);
         }
@@ -431,7 +436,7 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
     focusTerminal: () => {
       if (xtermRef.current) xtermRef.current.focus();
     }
-  }), [initialDirectory, terminalCommand]);
+  }), [initialDirectory, keepSessionOnUnmount, sessionId, terminalCommand]);
 
   return (
     <div className={`flex flex-col w-full h-full bg-[#0a0a0a] overflow-hidden transition-opacity duration-200 ${isVisible ? 'opacity-100' : 'opacity-0'}`}>

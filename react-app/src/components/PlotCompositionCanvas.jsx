@@ -1081,24 +1081,12 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
               const right = Math.min(canvasWidth, plot.x + plot.width);
               const top = Math.max(0, plot.y);
               const bottom = Math.min(canvasHeight, plot.y + plot.height);
-              const clippedAreas = [];
-              const leftCut = Math.min(Math.max(0, -plot.x), plot.width, canvasWidth);
-              const rightCut = Math.min(Math.max(0, plot.x + plot.width - canvasWidth), plot.width, canvasWidth);
-              const topCut = Math.min(Math.max(0, -plot.y), plot.height, canvasHeight);
-              const bottomCut = Math.min(Math.max(0, plot.y + plot.height - canvasHeight), plot.height, canvasHeight);
-              const commonStyle = {
-                fill: 'rgba(239,68,68,0.28)',
-                stroke: '#ef4444',
-                strokeWidth: 2,
-                strokeDasharray: '5 3',
-                vectorEffect: 'non-scaling-stroke',
-                pointerEvents: 'none'
-              };
-              if (leftCut > 0 && bottom > top) clippedAreas.push(<rect key={`${plot.id}-clip-left`} x="0" y={top} width={leftCut} height={bottom - top} {...commonStyle} />);
-              if (rightCut > 0 && bottom > top) clippedAreas.push(<rect key={`${plot.id}-clip-right`} x={canvasWidth - rightCut} y={top} width={rightCut} height={bottom - top} {...commonStyle} />);
-              if (topCut > 0 && right > left) clippedAreas.push(<rect key={`${plot.id}-clip-top`} x={left} y="0" width={right - left} height={topCut} {...commonStyle} />);
-              if (bottomCut > 0 && right > left) clippedAreas.push(<rect key={`${plot.id}-clip-bottom`} x={left} y={canvasHeight - bottomCut} width={right - left} height={bottomCut} {...commonStyle} />);
-              return clippedAreas;
+              const markers = [];
+              if (plot.x < 0 && bottom > top) markers.push(<line key={`${plot.id}-clip-left`} x1="1.5" y1={top} x2="1.5" y2={bottom} stroke="#ef4444" strokeWidth="3" vectorEffect="non-scaling-stroke" pointerEvents="none" />);
+              if (plot.x + plot.width > canvasWidth && bottom > top) markers.push(<line key={`${plot.id}-clip-right`} x1={canvasWidth - 1.5} y1={top} x2={canvasWidth - 1.5} y2={bottom} stroke="#ef4444" strokeWidth="3" vectorEffect="non-scaling-stroke" pointerEvents="none" />);
+              if (plot.y < 0 && right > left) markers.push(<line key={`${plot.id}-clip-top`} x1={left} y1="1.5" x2={right} y2="1.5" stroke="#ef4444" strokeWidth="3" vectorEffect="non-scaling-stroke" pointerEvents="none" />);
+              if (plot.y + plot.height > canvasHeight && right > left) markers.push(<line key={`${plot.id}-clip-bottom`} x1={left} y1={canvasHeight - 1.5} x2={right} y2={canvasHeight - 1.5} stroke="#ef4444" strokeWidth="3" vectorEffect="non-scaling-stroke" pointerEvents="none" />);
+              return markers;
             })}
             {!isExportPreview && plotOverlaps.map((overlap) => (
               <rect
@@ -1119,6 +1107,14 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
       </main>
       <footer className="flex min-h-8 items-center justify-between gap-3 border-t border-white/[0.08] bg-[#111111] px-3 text-[10px] text-slate-400">
         <span>{status || `${placedPlots.length} plot${placedPlots.length === 1 ? '' : 's'} · ${notes.length} note${notes.length === 1 ? '' : 's'} · SVG ${canvasWidth} × ${canvasHeight} px`}</span>
+        {!isExportPreview && (clippedPlots.length > 0 || plotOverlaps.length > 0) && (
+          <span className="text-red-400">
+            {clippedPlots.length > 0 && `${clippedPlots.length} plot${clippedPlots.length === 1 ? '' : 's'} clipped by SVG bounds`}
+            {clippedPlots.length > 0 && plotOverlaps.length > 0 && ' · '}
+            {plotOverlaps.length > 0 && `${plotOverlaps.length} plot overlap${plotOverlaps.length === 1 ? '' : 's'}`}
+            {clippedPlots.length > 0 && ' — move them or increase the canvas size.'}
+          </span>
+        )}
       </footer>
     </div>
   );
