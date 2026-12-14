@@ -165,6 +165,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getOpenCodeAuthStatus: () => ipcRenderer.invoke('get-opencode-auth-status'),
   openCodeChatRequest: (payload) => ipcRenderer.invoke('opencode-chat-request', payload),
   openCodeCancelRequest: (requestKey) => ipcRenderer.invoke('opencode-cancel-request', requestKey),
+  clineChatRequest: (payload) => ipcRenderer.invoke('cline-chat-request', payload),
+  clineCancelRequest: (requestKey) => ipcRenderer.invoke('cline-cancel-request', requestKey),
+  clineAuthStatus: () => ipcRenderer.invoke('cline-auth-status'),
+  clineModels: () => ipcRenderer.invoke('cline-models'),
   onOpenCodeResponseChunk: (callback) => {
     const listener = (event, data) => callback(data);
     ipcRenderer.on('opencode-response-chunk', listener);
@@ -392,12 +396,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // Real Terminal PTY
-  startTerminalSession: (cols, rows, cwd) => ipcRenderer.invoke('start-terminal-session', cols, rows, cwd),
-  sendTerminalData: (data) => ipcRenderer.invoke('send-terminal-data', data),
-  resizeTerminalSession: (cols, rows) => ipcRenderer.invoke('resize-terminal-session', cols, rows),
-  stopTerminalSession: () => ipcRenderer.invoke('stop-terminal-session'),
-  onTerminalData: (callback) => {
-    const listener = (event, data) => callback(data);
+  startTerminalSession: (cols, rows, cwd, options, sessionId) => ipcRenderer.invoke('start-terminal-session', cols, rows, cwd, options, sessionId),
+  sendTerminalData: (data, sessionId) => ipcRenderer.invoke('send-terminal-data', data, sessionId),
+  resizeTerminalSession: (cols, rows, sessionId) => ipcRenderer.invoke('resize-terminal-session', cols, rows, sessionId),
+  stopTerminalSession: (sessionId) => ipcRenderer.invoke('stop-terminal-session', sessionId),
+  onTerminalData: (callback, sessionId) => {
+    const listener = (event, payload) => {
+      if (sessionId && payload?.sessionId !== sessionId) return;
+      callback(payload?.data ?? payload);
+    };
     ipcRenderer.on('terminal-incoming-data', listener);
     return () => ipcRenderer.removeListener('terminal-incoming-data', listener);
   },

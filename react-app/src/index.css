@@ -2497,6 +2497,73 @@
     box-shadow: none !important;
   }
 
+  /* Standalone dark select for Advanced Mode header & orchestration controls */
+  .app-shell select.advanced-dark-select,
+  select.advanced-dark-select {
+    background: #1c1c1c !important;
+    background-color: #1c1c1c !important;
+    background-image: none !important;
+    border: 1px solid #2e2e2e !important;
+    box-shadow: none !important;
+    -webkit-box-shadow: none !important;
+    color: #e4e4e7 !important;
+    color-scheme: dark;
+  }
+  .app-shell select.advanced-dark-select:hover,
+  select.advanced-dark-select:hover {
+    background: #222222 !important;
+    background-color: #222222 !important;
+    border-color: #3f3f46 !important;
+    box-shadow: none !important;
+  }
+  .app-shell select.advanced-dark-select:focus,
+  select.advanced-dark-select:focus {
+    background: #1c1c1c !important;
+    background-color: #1c1c1c !important;
+    border: 1px solid #52525b !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
+  .app-shell select.advanced-dark-select option,
+  select.advanced-dark-select option {
+    background-color: #181818;
+    color: #e4e4e7;
+  }
+
+  @keyframes advanced-provider-slide-down {
+    from {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .advanced-provider-panel {
+    animation: advanced-provider-slide-down 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .advanced-connection-drawer {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    margin-bottom: 0;
+    transition: grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease, margin-bottom 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .advanced-connection-drawer[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin-bottom: 0.75rem;
+  }
+
+  .advanced-connection-drawer-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+
   @keyframes data-memory-panel-enter {
     from {
       opacity: 0;
@@ -2557,6 +2624,24 @@
   .plot-editor-fullscreen select:not(.border-none):focus {
     border-color: rgba(255, 255, 255, 0.4) !important;
     box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1), inset 0 1px 2px rgba(0, 0, 0, 0.6) !important;
+    outline: none !important;
+  }
+
+  .plot-editor-fullscreen .plot-composition-note-textarea,
+  .plot-editor-fullscreen .plot-composition-note-textarea:hover,
+  .plot-editor-fullscreen .plot-composition-note-textarea:focus,
+  .plot-editor-gallery-embedded .plot-composition-note-textarea,
+  .plot-editor-gallery-embedded .plot-composition-note-textarea:hover,
+  .plot-editor-gallery-embedded .plot-composition-note-textarea:focus,
+  .plot-editor-gallery-panel-only .plot-composition-note-textarea,
+  .plot-editor-gallery-panel-only .plot-composition-note-textarea:hover,
+  .plot-editor-gallery-panel-only .plot-composition-note-textarea:focus {
+    background: transparent !important;
+    color: var(--composition-note-color, #111827) !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
     outline: none !important;
   }
 
@@ -2973,12 +3058,13 @@
   }
 
   .plot-editor-gallery-panel-only {
-    overflow: hidden;
+    overflow: visible;
     background: #0a0a0a;
   }
 
   .plot-editor-panel-only-container {
     transform: none !important;
+    overflow: visible !important;
   }
 
   .plot-editor-gallery-embedded .plot-editor-container {
@@ -3207,25 +3293,62 @@
   }
 
   .plot-editor-close-btn {
-    padding: 0.38rem;
+    display: inline-flex;
+    width: 28px;
+    height: 28px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
     border-radius: 6px;
-    background: rgba(239, 68, 68, 0.12);
-    border: 1px solid rgba(239, 68, 68, 0.3);
-    color: #fca5a5;
-    transition: all 180ms ease;
+    background: transparent;
+    border: 1px solid transparent;
+    color: #a1a1aa;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
   }
 
-  .plot-editor-close-btn:hover {
-    background: rgba(239, 68, 68, 0.25);
-    border-color: rgba(239, 68, 68, 0.5);
-    color: #fee2e2;
-    transform: scale(1.05);
+  .plot-editor-close-btn:hover,
+  .plot-editor-close-btn:focus-visible {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #f4f4f5;
+    outline: none;
   }
 
   .plot-editor-panel {
     background: #121212;
     border-left: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: -8px 0 24px -10px rgba(0, 0, 0, 0.9);
+  }
+
+  .plot-editor-legend-drawer {
+    background: #121212;
+    border-right: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: -12px 0 32px -12px rgba(0, 0, 0, 0.8);
+  }
+
+  .plot-editor-legend-scroll {
+    overflow-y: scroll !important;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #64748b #171717;
+  }
+
+  .plot-editor-legend-scroll::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  .plot-editor-legend-scroll::-webkit-scrollbar-track {
+    background: #171717;
+  }
+
+  .plot-editor-legend-scroll::-webkit-scrollbar-thumb {
+    background: #64748b;
+    border: 2px solid #171717;
+    border-radius: 999px;
+  }
+
+  .plot-editor-legend-scroll::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
   }
 
   .plot-editor-panel-header {
@@ -3246,74 +3369,41 @@
     z-index: 1;
   }
 
-  .plot-editor-apply-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.32rem 0.75rem;
-    border-radius: 6px;
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    background: #222222;
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.5);
-    transition: all 180ms ease;
-  }
-
-  .plot-editor-apply-btn:hover:not(:disabled) {
-    background: #2e2e2e;
-    border-color: rgba(255, 255, 255, 0.28);
-    box-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.7);
-    transform: translateY(-1px);
-  }
-
-  .plot-editor-download-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.32rem 0.7rem;
-    border-radius: 6px;
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    background: rgba(16, 185, 129, 0.12);
-    color: #34d399;
-    border: 1px solid rgba(52, 211, 153, 0.3);
-    box-shadow: 0 2px 8px -2px rgba(16, 185, 129, 0.2);
-    transition: all 180ms ease;
-  }
-
-  .plot-editor-download-btn:hover {
-    background: rgba(16, 185, 129, 0.22);
-    border-color: rgba(52, 211, 153, 0.5);
-    color: #a7f3d0;
-    transform: translateY(-1px);
-  }
-
+  .plot-editor-apply-btn,
+  .plot-editor-download-btn,
   .plot-editor-reset-btn {
     display: inline-flex;
+    width: 28px;
+    height: 28px;
     align-items: center;
-    gap: 0.35rem;
-    padding: 0.32rem 0.65rem;
+    justify-content: center;
+    padding: 0;
     border-radius: 6px;
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    background: rgba(255, 255, 255, 0.04);
-    color: #94a3b8;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    transition: all 180ms ease;
+    background: transparent;
+    color: #a1a1aa;
+    border: 1px solid transparent;
+    box-shadow: none;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
   }
 
-  .plot-editor-reset-btn:hover {
+  .plot-editor-apply-btn {
+    width: auto;
+    min-width: 56px;
+    gap: 0.35rem;
+    padding: 0 0.55rem;
+    font-size: 0.7rem;
+  }
+
+  .plot-editor-apply-btn:hover:not(:disabled),
+  .plot-editor-download-btn:hover,
+  .plot-editor-reset-btn:hover,
+  .plot-editor-apply-btn:focus-visible,
+  .plot-editor-download-btn:focus-visible,
+  .plot-editor-reset-btn:focus-visible {
     background: rgba(255, 255, 255, 0.08);
-    color: #f1f5f9;
-    border-color: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #f4f4f5;
+    outline: none;
   }
 
   /* ── Accordion, Modern Select, and Editor Row Overrides inside Plot Editor ── */

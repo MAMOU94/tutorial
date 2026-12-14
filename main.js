@@ -3791,6 +3791,7 @@ app.whenReady().then(async () => {
             // populate multiple image keys (e.g., plot_path and ttest_mean_ci_plot_path).
             let imageBase64 = null;
             const imagePathCache = new Map();
+            const vectorImagePathCache = new Map();
             const normalizeImagePath = (imgPath) => {
               if (!imgPath || typeof imgPath !== 'string') return '';
               const raw = imgPath.trim();
@@ -3820,6 +3821,24 @@ app.whenReady().then(async () => {
               }
             };
 
+            const readSvgAsDataUrl = (imgPath, label = 'vector image') => {
+              const normalizedPath = normalizeImagePath(imgPath);
+              if (!normalizedPath) return null;
+              const svgPath = normalizedPath.replace(/\.png$/i, '.svg');
+              if (svgPath === normalizedPath) return null;
+              if (vectorImagePathCache.has(svgPath)) return vectorImagePathCache.get(svgPath);
+              if (!fs.existsSync(svgPath)) return null;
+              try {
+                const encoded = `data:image/svg+xml;base64,${fs.readFileSync(svgPath).toString('base64')}`;
+                vectorImagePathCache.set(svgPath, encoded);
+                fs.unlinkSync(svgPath);
+                return encoded;
+              } catch (err) {
+                console.error(`Error reading ${label}:`, err);
+                return null;
+              }
+            };
+
             // Main plot can come from plot_path, biplot_path (PCA), or fallback output path.
             const primaryPlotPath = [result.plot_path, result.biplot_path, outputImage]
               .find((candidate) => {
@@ -3827,6 +3846,10 @@ app.whenReady().then(async () => {
                 return normalizedCandidate && fs.existsSync(normalizedCandidate);
               });
             imageBase64 = readImageAsBase64(primaryPlotPath, 'primary plot');
+            if (primaryPlotPath) {
+              const primarySvg = readSvgAsDataUrl(primaryPlotPath, 'primary plot SVG');
+              if (primarySvg) result.image_svg = primarySvg;
+            }
 
             // Helper to read and remove extra plots
             const readAndClean = (pathKey, imageKey) => {
@@ -3835,6 +3858,8 @@ app.whenReady().then(async () => {
                 if (encoded) {
                   result[imageKey] = encoded;
                 }
+                const svgDataUrl = readSvgAsDataUrl(result[pathKey], `${pathKey} SVG`);
+                if (svgDataUrl) result[imageKey.replace(/_image$/, '_svg')] = svgDataUrl;
               }
             };
 
@@ -5163,7 +5188,8 @@ app.whenReady().then(async () => {
       let cmd = command;
       if (rConsoleLanguage === 'r') {
         const hasPlotCall = /\b(plot|hist|boxplot|barplot|curve|pairs|qqnorm|ggplot|ggsave)\b/i.test(command);
-        if (hasPlotCall) {
+        const hasAnimationCall = /\b(animate|anim_save|transition_[A-Za-z0-9_]+|gifski_renderer|file_renderer|magick_renderer|av_renderer|ffmpeg_renderer)\b/i.test(command);
+        if (hasPlotCall && !hasAnimationCall) {
           cmd = `${command}\nif (dev.cur() > 1) invisible(dev.off());\n`;
         } else {
           cmd = `${command}\n`;
@@ -5431,16 +5457,32 @@ app.whenReady().then(async () => {
   });
 
   // ── Real Terminal PTY Logic ─────────────────────────────────────
-  let ptyProcess = null;
+  const terminalSessions = new Map();
+  const MAX_PTY_OUTPUT_BUFFER = 250000;
 
-  ipcMain.handle('start-terminal-session', (event, cols = 80, rows = 24, cwd) => {
-    if (ptyProcess) {
+  ipcMain.handle('start-terminal-session', (event, cols = 80, rows = 24, cwd, options = {}, sessionId = 'default') => {
+    const safeSessionId = String(sessionId || 'default');
+    let terminalSession = terminalSessions.get(safeSessionId);
+    if (terminalSession?.ptyProcess && options?.reuseExisting) {
       try {
-        ptyProcess.removeAllListeners('exit');
-        ptyProcess.kill();
-      } catch (e) { }
-      ptyProcess = null;
+        terminalSession.senderWebContents = event.sender;
+        terminalSession.ptyProcess.resize(Math.max(40, Number(cols) || 80), Math.max(10, Number(rows) || 24));
+        if (terminalSession.outputBuffer && !event.sender.isDestroyed()) {
+          event.sender.send('terminal-incoming-data', { sessionId: safeSessionId, data: terminalSession.outputBuffer });
+        }
+        return { success: true, resumed: true };
+      } catch (error) {
+        console.warn('[Terminal] Could not resume PTY session; starting a new one:', error);
+      }
     }
+    if (terminalSession?.ptyProcess) {
+      try {
+        terminalSession.ptyProcess.removeAllListeners('exit');
+        terminalSession.ptyProcess.kill();
+      } catch (e) { }
+    }
+    terminalSession = { ptyProcess: null, outputBuffer: '', senderWebContents: event.sender };
+    terminalSessions.set(safeSessionId, terminalSession);
     try {
       // Use the user's actual login shell for full env (conda, nvm, etc.)
       const defaultShell = os.platform() === 'win32'
@@ -5476,13 +5518,32 @@ app.whenReady().then(async () => {
       const safeRows = Math.max(10, Number(rows) || 24);
       const shellArgs = os.platform() === 'win32' ? [] : ['-l'];
 
-      // Resolve standard binary paths including ~/.local/bin where global user tools (e.g. cline) live
+      // Resolve standard binary paths including ~/.local/bin, ~/.opencode/bin, ~/.bun/bin,
+      // ~/.npm-global/bin, and nvm Node versions where user CLIs (cline, codex, opencode) live.
       const extraPaths = [];
       if (os.platform() !== 'win32') {
         const homeDir = os.homedir();
+        const nvmNodeDirs = [];
+        try {
+          const nvmVersionsDir = path.join(homeDir, '.nvm', 'versions', 'node');
+          if (fs.existsSync(nvmVersionsDir)) {
+            const versions = fs.readdirSync(nvmVersionsDir).sort().reverse();
+            for (const version of versions) {
+              const binDir = path.join(nvmVersionsDir, version, 'bin');
+              if (fs.existsSync(binDir)) {
+                nvmNodeDirs.push(binDir);
+                break;
+              }
+            }
+          }
+        } catch (_) {}
         const candidatePaths = [
           path.join(homeDir, '.local', 'bin'),
+          path.join(homeDir, '.opencode', 'bin'),
+          path.join(homeDir, '.bun', 'bin'),
+          path.join(homeDir, '.npm-global', 'bin'),
           path.join(homeDir, '.cargo', 'bin'),
+          ...nvmNodeDirs,
           '/usr/local/bin',
           '/usr/bin',
           '/bin',
@@ -5505,6 +5566,11 @@ app.whenReady().then(async () => {
         TERM_PROGRAM: 'NgR-Terminal',
         TERM_PROGRAM_VERSION: '1.0.0',
       };
+      // Strip Electron parent-process flags so Node-based CLIs (cline, codex, opencode)
+      // do not inherit ELECTRON_RUN_AS_NODE or console suppression flags.
+      delete terminalEnv.ELECTRON_RUN_AS_NODE;
+      delete terminalEnv.ELECTRON_NO_ATTACH_CONSOLE;
+      delete terminalEnv.ELECTRON_OZONE_PLATFORM_HINT;
 
       // OpenCode writes its log below XDG_DATA_HOME. If the user's default
       // data directory is unavailable (common in packaged/read-only runs),
@@ -5529,7 +5595,7 @@ app.whenReady().then(async () => {
       }
 
       console.log(`[Terminal] Spawning ${defaultShell} in: ${startDir} (${safeCols}x${safeRows})`);
-      ptyProcess = pty.spawn(defaultShell, shellArgs, {
+      const ptyProcess = pty.spawn(defaultShell, shellArgs, {
         name: 'xterm-256color',
         cols: safeCols,
         rows: safeRows,
@@ -5537,41 +5603,56 @@ app.whenReady().then(async () => {
         env: terminalEnv
       });
 
-      const senderWebContents = event.sender;
       ptyProcess.on('data', (data) => {
+        terminalSession.outputBuffer += String(data || '');
+        if (terminalSession.outputBuffer.length > MAX_PTY_OUTPUT_BUFFER) {
+          terminalSession.outputBuffer = terminalSession.outputBuffer.slice(-MAX_PTY_OUTPUT_BUFFER);
+        }
+        const senderWebContents = terminalSession.senderWebContents;
+        const payload = { sessionId: safeSessionId, data };
         if (senderWebContents && !senderWebContents.isDestroyed()) {
-          senderWebContents.send('terminal-incoming-data', data);
+          senderWebContents.send('terminal-incoming-data', payload);
         } else if (mainAppWindow && !mainAppWindow.isDestroyed()) {
-          mainAppWindow.webContents.send('terminal-incoming-data', data);
+          mainAppWindow.webContents.send('terminal-incoming-data', payload);
         }
       });
 
       ptyProcess.on('exit', (code) => {
         console.log(`[Terminal] PTY exited with code: ${code}`);
+        const senderWebContents = terminalSession.senderWebContents;
         const target = (senderWebContents && !senderWebContents.isDestroyed())
           ? senderWebContents
           : (mainAppWindow && !mainAppWindow.isDestroyed() ? mainAppWindow.webContents : null);
         if (target) {
-          target.send('terminal-incoming-data', `\r\n\x1b[31m[Process exited with code ${code}]\x1b[0m\r\n`);
+          target.send('terminal-incoming-data', {
+            sessionId: safeSessionId,
+            data: `\r\n\x1b[31m[Process exited with code ${code}]\x1b[0m\r\n`
+          });
         }
-        ptyProcess = null;
+        if (terminalSessions.get(safeSessionId) === terminalSession) {
+          terminalSessions.delete(safeSessionId);
+        }
       });
+      terminalSession.ptyProcess = ptyProcess;
 
       return { success: true };
     } catch (error) {
+      terminalSessions.delete(safeSessionId);
       console.error('[Terminal] Failed to start PTY:', error);
       return { success: false, error: error.message };
     }
   });
 
-  ipcMain.handle('send-terminal-data', (event, data) => {
+  ipcMain.handle('send-terminal-data', (event, data, sessionId = 'default') => {
+    const ptyProcess = terminalSessions.get(String(sessionId || 'default'))?.ptyProcess;
     if (ptyProcess) {
       ptyProcess.write(data);
     }
     return { success: true };
   });
 
-  ipcMain.handle('resize-terminal-session', (event, cols, rows) => {
+  ipcMain.handle('resize-terminal-session', (event, cols, rows, sessionId = 'default') => {
+    const ptyProcess = terminalSessions.get(String(sessionId || 'default'))?.ptyProcess;
     if (ptyProcess) {
       const safeCols = Math.max(10, Math.floor(Number(cols) || 80));
       const safeRows = Math.max(5, Math.floor(Number(rows) || 24));
@@ -5584,15 +5665,17 @@ app.whenReady().then(async () => {
     return { success: true };
   });
 
-  ipcMain.handle('stop-terminal-session', () => {
-    if (ptyProcess) {
+  ipcMain.handle('stop-terminal-session', (event, sessionId = 'default') => {
+    const safeSessionId = String(sessionId || 'default');
+    const terminalSession = terminalSessions.get(safeSessionId);
+    if (terminalSession?.ptyProcess) {
       try {
-        ptyProcess.removeAllListeners('exit');
-        ptyProcess.removeAllListeners('data');
-        ptyProcess.kill();
+        terminalSession.ptyProcess.removeAllListeners('exit');
+        terminalSession.ptyProcess.removeAllListeners('data');
+        terminalSession.ptyProcess.kill();
       } catch (e) { }
-      ptyProcess = null;
     }
+    terminalSessions.delete(safeSessionId);
     return { success: true };
   });
 
@@ -6599,6 +6682,160 @@ app.whenReady().then(async () => {
   }));
 
   const openCodeActiveProcesses = new Map();
+  const clineActiveProcesses = new Map();
+  const getClineProviderSettingsPath = () => {
+    const explicitPath = String(process.env.CLINE_PROVIDER_SETTINGS_PATH || '').trim();
+    if (explicitPath) return path.resolve(explicitPath);
+    const dataDirectory = String(process.env.CLINE_DATA_DIR || '').trim();
+    return path.join(dataDirectory ? path.resolve(dataDirectory) : path.join(os.homedir(), '.cline', 'data'), 'settings', 'providers.json');
+  };
+  const getClineAccessToken = () => {
+    try {
+      const settings = JSON.parse(fs.readFileSync(getClineProviderSettingsPath(), 'utf8'));
+      const provider = settings?.providers?.cline || settings?.cline;
+      const token = String(provider?.auth?.accessToken || '').trim();
+      if (!token) return '';
+      return token.toLowerCase().startsWith('workos:') ? token : `workos:${token}`;
+    } catch (_) {
+      return '';
+    }
+  };
+  ipcMain.handle('cline-auth-status', async () => {
+    let connected = false;
+    try {
+      const settings = JSON.parse(fs.readFileSync(getClineProviderSettingsPath(), 'utf8'));
+      const provider = settings?.providers?.cline || settings?.cline;
+      connected = Boolean(provider?.auth?.accessToken || provider?.auth?.refreshToken);
+    } catch (_) { /* No saved Cline account yet. */ }
+    return { available: await hasCommand('cline'), connected };
+  });
+  ipcMain.handle('cline-models', async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const accessToken = getClineAccessToken();
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+      const [allModelsResult, tiersResult] = await Promise.allSettled([
+        net.fetch('https://api.cline.bot/api/v1/ai/cline/models', { headers, signal: controller.signal }),
+        net.fetch('https://api.cline.bot/api/v1/ai/cline/recommended-models', { headers, signal: controller.signal })
+      ]);
+      const allModelsResponse = allModelsResult.status === 'fulfilled' ? allModelsResult.value : null;
+      const tiersResponse = tiersResult.status === 'fulfilled' ? tiersResult.value : null;
+      const allModelsCatalog = allModelsResponse?.ok ? await allModelsResponse.json() : {};
+      const tiersCatalog = tiersResponse?.ok ? await tiersResponse.json() : {};
+      const entries = [
+        ...(Array.isArray(tiersCatalog.recommended) ? tiersCatalog.recommended.map((entry) => ({ ...entry, group: 'Recommended' })) : []),
+        ...(Array.isArray(tiersCatalog.free) ? tiersCatalog.free.map((entry) => ({ ...entry, group: 'Free' })) : []),
+        ...(Array.isArray(allModelsCatalog.data) ? allModelsCatalog.data.map((entry) => ({ ...entry, group: 'All models' })) : [])
+      ];
+      if (!entries.length) {
+        const status = allModelsResponse?.status || tiersResponse?.status;
+        return { success: false, models: [], error: status ? `Cline model catalog returned HTTP ${status}.` : 'Could not reach Cline model catalogs.' };
+      }
+      const getDisplayName = (entry, id) => {
+        const rawName = String(entry?.name || id).trim();
+        if (!/^[a-z0-9./_-]+$/.test(rawName)) return rawName;
+        const slug = rawName.split('/').pop();
+        const gptMatch = slug.match(/^gpt-(\d+(?:\.\d+)?)-(.+)$/i);
+        const formatWords = (value) => value.split(/[-_]/).map((part) => {
+          if (part.toLowerCase() === 'gpt') return 'GPT';
+          if (part.toLowerCase() === 'vl') return 'VL';
+          return `${part.charAt(0).toUpperCase()}${part.slice(1)}`;
+        }).join(' ');
+        return gptMatch ? `GPT-${gptMatch[1]} ${formatWords(gptMatch[2])}` : formatWords(slug);
+      };
+      const unique = new Map();
+      entries.forEach((entry) => {
+        const id = String(entry?.id || '').trim();
+        if (id && !unique.has(id)) {
+          unique.set(id, {
+            id,
+            name: getDisplayName(entry, id),
+            group: entry.group,
+            isNew: Array.isArray(entry.tags) && entry.tags.includes('NEW')
+          });
+        } else if (id && unique.has(id) && entry.group !== 'All models') {
+          const existing = unique.get(id);
+          const currentPriority = { 'All models': 0, Free: 1, Recommended: 2 }[existing.group] || 0;
+          const entryPriority = { 'All models': 0, Free: 1, Recommended: 2 }[entry.group] || 0;
+          unique.set(id, {
+            ...existing,
+            name: entryPriority >= currentPriority ? getDisplayName(entry, id) : existing.name,
+            group: entryPriority >= currentPriority ? entry.group : existing.group,
+            isNew: existing.isNew || (Array.isArray(entry.tags) && entry.tags.includes('NEW'))
+          });
+        }
+      });
+      const models = Array.from(unique.values());
+      return models.length
+        ? { success: true, models }
+        : { success: false, models: [], error: 'Cline did not return any available models.' };
+    } catch (error) {
+      return { success: false, models: [], error: error?.name === 'AbortError' ? 'Cline model discovery timed out.' : (error?.message || 'Cline model discovery failed.') };
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
+  ipcMain.handle('cline-chat-request', async (event, payload = {}) => {
+    const requestKey = String(payload?.requestKey || crypto.randomUUID());
+    if (clineActiveProcesses.has(requestKey)) return { success: false, error: 'This Cline request is already running.' };
+    const prompt = String(payload?.prompt || '').trim();
+    if (!prompt) return { success: false, error: 'Cline received an empty prompt.' };
+    const requestedDirectory = String(payload?.cwd || '').trim();
+    const cwd = path.isAbsolute(requestedDirectory) && fs.existsSync(requestedDirectory)
+      && fs.statSync(requestedDirectory).isDirectory() ? requestedDirectory : process.cwd();
+    const model = String(payload?.model || '').trim();
+    const args = ['--json', '--provider', 'cline'];
+    if (model) args.push('--model', model);
+    args.push(prompt);
+
+    return new Promise((resolve) => {
+      const child = spawn('cline', args, {
+        cwd,
+        env: process.env,
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      clineActiveProcesses.set(requestKey, child);
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+      child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+      child.on('error', (error) => {
+        if (clineActiveProcesses.get(requestKey) === child) clineActiveProcesses.delete(requestKey);
+        resolve({ success: false, error: error.code === 'ENOENT' ? 'Cline CLI is not available on PATH.' : error.message });
+      });
+      child.on('close', (code) => {
+        if (clineActiveProcesses.get(requestKey) === child) clineActiveProcesses.delete(requestKey);
+        const textParts = [];
+        const visit = (value) => {
+          if (!value || typeof value !== 'object') return;
+          if (typeof value.text === 'string' && value.text.trim()) textParts.push(value.text);
+          if (typeof value.content === 'string' && value.content.trim()) textParts.push(value.content);
+          if (Array.isArray(value)) value.forEach(visit);
+          else Object.values(value).forEach((entry) => {
+            if (entry && typeof entry === 'object') visit(entry);
+          });
+        };
+        stdout.split(/\r?\n/).forEach((line) => {
+          try { visit(JSON.parse(line)); } catch (_) { /* Ignore non-JSON CLI output. */ }
+        });
+        const text = [...new Set(textParts)].join('').trim();
+        if (code === 0 && text) return resolve({ success: true, text, requestKey });
+        resolve({
+          success: false,
+          error: (stderr || text || `Cline exited with code ${code ?? 1}`).trim()
+        });
+      });
+    });
+  });
+  ipcMain.handle('cline-cancel-request', async (_event, requestKey) => {
+    const child = clineActiveProcesses.get(String(requestKey || ''));
+    if (!child) return { success: false, error: 'No matching Cline request is running.' };
+    child.kill('SIGTERM');
+    clineActiveProcesses.delete(String(requestKey));
+    return { success: true };
+  });
+
   ipcMain.handle('opencode-chat-request', async (event, payload = {}) => {
     const requestKey = String(payload?.requestKey || crypto.randomUUID());
     if (openCodeActiveProcesses.has(requestKey)) return { success: false, error: 'This OpenCode request is already running.' };
@@ -7552,8 +7789,14 @@ if (isTRUE(res$ok)) {
       const isFreeMode = mode === 'free';
       const chatMessages = Array.isArray(payload?.chatMessages) ? payload.chatMessages : [];
       const compactChatHistory = chatMessages
-        .slice(-10)
-        .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.content || '').trim()}`)
+        .slice(isFreeMode ? 0 : -10)
+        .map((m) => {
+          const content = String(m.content || '').trim();
+          const boundedContent = isFreeMode || content.length <= 6000
+            ? content
+            : `${content.slice(0, 6000)}\n[Earlier message content shortened]`;
+          return `${m.role === 'user' ? 'User' : 'Assistant'}: ${boundedContent}`;
+        })
         .filter(Boolean)
         .join('\n\n');
 
@@ -7588,6 +7831,9 @@ if (isTRUE(res$ok)) {
           .join(', ')
         : '';
       const datasetContextMeta = String(contextPayload?.datasetContextMeta || '').trim().slice(0, 3200);
+      const datasetFileCodegenInstruction = mode === 'editor' && !isFreeMode && !isDiscussionMode
+        ? String(contextPayload?.datasetFileCodegenInstruction || '').trim()
+        : '';
       const datasetSchema = String(contextPayload?.datasetSchema || '').trim().slice(0, 14000);
       const datasetPreview = String(contextPayload?.datasetPreview || '').trim().slice(0, 10000);
       const datasetSelectedColumns = String(contextPayload?.datasetSelectedColumns || '').trim().slice(0, 2200);
@@ -7606,12 +7852,12 @@ if (isTRUE(res$ok)) {
       const isAppendMode = mode === 'editor' && applyMode === 'append';
       const groundedExecutionClause = language === 'sql'
         ? (mode === 'editor'
-          ? `Follow the SQL Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${databaseTableInstruction}`
+          ? `Follow the SQL Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${databaseTableInstruction}\n${datasetFileCodegenInstruction}`
           : `Write expert SQL for the active database connection, including schema design, DDL, queries, or data changes as requested. The Data Explorer grid access mode does not restrict Advanced mode SQL; the connected database account enforces its own permissions. Use supplied schema context when available and do not claim a statement ran. ${databaseTableInstruction}`)
         : (language === 'r' && mode === 'editor'
-          ? `Follow the R Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}`
+          ? `Follow the R Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
           : (language === 'python' && mode === 'editor'
-            ? `Follow the Python Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}`
+            ? `Follow the Python Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
             : `Execute the user request directly with minimal necessary ${languageName} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Use CURRENT_EDITOR_CODE, TARGET_BLOCK, RELATED_BLOCKS, RECENT_HISTORY, DATASET_CONTEXT_META, DATASET_SCHEMA, and DATASET_PREVIEW_ROWS as grounding truth. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${databaseTableInstruction} Support bulk and single-cell RNA-seq, ATAC-seq, multiome, ChIP-seq, methylation, spatial, proteomics, metagenomics, and related omics workflows. Follow the workflow in strict order: clarify the goal and scope, inspect inputs and metadata, state prerequisites and the ordered plan, execute one step, validate its output, then continue. Never skip or silently reorder steps. Stop at the first missing input, failed validation, unavailable package, incompatible matrix, or ambiguous design and explain the blocker. Separate QC, normalization, integration, dimensionality reduction, clustering, annotation, differential testing, enrichment, and visualization. Preserve sparse matrices, check package availability and versions, track parameters and random seeds when relevant, and never claim biological results without evidence.`));
       const claudeCodeAgentClause = isClaudeCodeAgent
         ? `Agent profile is Claude Code ${languageName} Expert: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
@@ -7632,7 +7878,7 @@ if (isTRUE(res$ok)) {
 
       const strictCodeBlockContract = `Mandatory output format: return exactly one markdown ${languageName} code block using \`\`\`${codeFence} ... \`\`\`, and nothing else before or after the block.`;
       const outputContract = isFreeMode
-        ? `You are a general-purpose AI assistant in a direct conversation. Do not assume the user wants R, Python, data science, dataset analysis, or editor changes. Respond naturally to the user's actual request. If code is requested, provide it conversationally; do not force a code-only response or modify the editor.`
+        ? `You are a general-purpose AI assistant in a direct conversation. Do not assume the user wants R, Python, data science, dataset analysis, or editor changes for unrelated questions. If recent turns or the current editor/DEM context show an ongoing code task, treat follow-ups about its code, dataframe, columns, or variables as part of that task even if the user does not repeat the language. Respond naturally to the user's actual request. The current editor code, connected DEM dataset, and recent conversation are included in the request context, just as in Code Gen mode; use them when relevant and do not replace them with invented or stale context. Preserve follow-up context: resolve references such as “it”, “here”, and data-frame names from prior turns and generated code. Do not ask what to do with an object when the user has already stated the operation; ask only for a genuinely missing detail. If code is requested, provide it conversationally; do not force a code-only response or modify the editor. The user can append a matching-language code block with its Apply button.`
         : isDiscussionMode
         ? `You are an expert ${languageName} and data science colleague engaged in an interactive discussion. Respond naturally and conversationally. For greetings, casual questions, or conceptual advice, reply in friendly, informative prose without generating unsolicited code. Only provide code when the user explicitly asks for code or scripts. Keep your deep expertise in ${languageName}, statistics, and scientific analysis evident.`
         : (language === 'sql'
@@ -7688,7 +7934,7 @@ ${groundedExecutionClause}`
       });
 
       const systemPrompt = isFreeMode
-        ? 'You are a general-purpose AI assistant. Speak naturally and helpfully about whatever the user asks. Do not force R/Python, data science, dataset, or editor behavior. If the user asks for code, answer conversationally and do not assume it should be applied to the editor.'
+        ? 'You are a general-purpose AI assistant. Speak naturally and helpfully about whatever the user asks. Do not force R/Python, data science, dataset, or editor behavior for unrelated questions. If recent turns or the current editor/DEM context show an ongoing code task, treat follow-ups about its code, dataframe, columns, or variables as part of that task even if the user does not repeat the language. The current editor code, connected DEM dataset, and recent conversation are included as context; use them when relevant, as Code Gen mode does. Preserve follow-up context: resolve “it”, “here”, and data-frame names from prior turns and generated code. Do not ask what to do with an object when the user already gave the operation; ask only for genuinely missing details. If the user asks for code, answer conversationally and do not modify the editor automatically; the user can append a matching-language code block with its Apply button.'
         : isDiscussionMode
         ? `You are a senior ${languageName} and data science expert colleague. You are having an interactive conversation with a colleague. Speak naturally, warmly, and helpfully. Keep full context of the user's dataset and code, but communicate like a real colleague. Only provide code if explicitly requested.`
         : (mode === 'console'
