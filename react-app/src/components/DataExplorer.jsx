@@ -3165,11 +3165,17 @@ export default function DataExplorer({
       return;
     }
     const rowKey = (row) => JSON.stringify(primaryKeys.map((key) => row?.[key]));
+    const selectedWriteRowIndices = fullData.reduce((indices, _row, rowIndex) => {
+      if (isRowChecked(rowIndex)) indices.push(rowIndex);
+      return indices;
+    }, []);
+    const selectedWriteRowIndexSet = new Set(selectedWriteRowIndices);
     const originalByKey = new Map((databaseSource.originalRows || []).map((row) => [rowKey(row), row]));
-    const currentByKey = new Map((fullData || []).map((row) => [rowKey(row), row]));
+    const selectedWriteRowKeys = new Set(selectedWriteRowIndices.map((rowIndex) => rowKey(fullData[rowIndex])));
     const changedRows = [];
     const insertedRows = [];
-    for (const row of fullData || []) {
+    for (const [rowIndex, row] of (fullData || []).entries()) {
+      if (!selectedWriteRowIndexSet.has(rowIndex)) continue;
       const key = rowKey(row);
       const original = originalByKey.get(key);
       if (!original) {
@@ -3184,12 +3190,12 @@ export default function DataExplorer({
       }
     }
     const deletedKeys = (databaseSource.originalRows || [])
-      .filter((row) => !currentByKey.has(rowKey(row)))
+      .filter((row) => !selectedWriteRowKeys.has(rowKey(row)))
       .map((row) => Object.fromEntries(primaryKeys.map((column) => [column, row[column]])));
     if (!changedRows.length && !insertedRows.length && !deletedKeys.length) {
       const scanPrompt = [
-        'The user pressed DEM Manual database Play with a row/cell selection, but no database value, row, or schema changes are pending.',
-        'Scan the active Data Explorer grid, its structure, and the current selection. Return a brief summary of the row count, relevant columns and observed data, and the selected scope. Do not produce SQL, DATA_ACTION blocks, or propose a database edit. Explain that selection alone does not change database data.',
+        'The user pressed DEM Manual database Play, and the selected DEM rows and pending values already match the database.',
+        'Scan the active Data Explorer grid, its structure, and the current selection. Return a brief summary of the row count, relevant columns and observed data, and the selected scope. Do not produce SQL, DATA_ACTION blocks, or propose a database edit. Explain that no database change is needed because the checked-row selection is already synchronized.',
         `Active table: ${[databaseSource.target.catalog, databaseSource.target.schema, databaseSource.target.table].filter(Boolean).join('.')}. Dialect: ${databaseSource.dialect || 'database default'}. Rows loaded: ${fullData.length}. Columns: ${JSON.stringify(currentDatabaseColumns)}. Primary keys: ${JSON.stringify(primaryKeys)}.`,
         `Current selection: ${JSON.stringify({ checked_rows_mode: selectedRowsMode, checked_row_count: selectedRowCountLive, selected_row_indices: selectedDataRowIndices.slice(0, 50), selected_cell_range: cellSelectionBounds ? { row_start: cellSelectionBounds.rowStart, row_end: cellSelectionBounds.rowEnd, column_start: cellSelectionBounds.colStart, column_end: cellSelectionBounds.colEnd } : null })}`
       ].join('\n');
@@ -3199,7 +3205,7 @@ export default function DataExplorer({
           throw new Error('The DEM Data Agent is not ready. Open Data Agent once, choose a model/provider, then try Play again.');
         }
         const scan = await manualDatabaseWriteScanRef.current(scanPrompt, 'Scan selected DEM rows and report whether there are database edits to save.');
-        await onDatabaseManualAiWriteStateChange?.(false, `no-change:${scan} Scan completed; no database write was attempted because no cell edits, row changes, or schema changes are pending.`);
+        await onDatabaseManualAiWriteStateChange?.(false, `no-change:${scan} No database write was needed because the checked rows and data already match the table.`);
       } catch (error) {
         await onDatabaseManualAiWriteStateChange?.(false, error?.message || 'The DEM Data Agent could not scan the current selection.');
       }
@@ -3230,9 +3236,7 @@ export default function DataExplorer({
               .map((column) => [column, row?.[column] ?? null])
           ))
         });
-    const selectedRows = selectedRowsMode === 'subset'
-      ? selectedDataRowIndices
-      : [];
+    const selectedRows = selectedWriteRowIndices;
     const selectedRowPreview = selectedRows.slice(0, 50).map((rowIndex) => ({
       row_index: rowIndex,
       primary_key: Object.fromEntries(primaryKeys.map((column) => [column, fullData[rowIndex]?.[column] ?? null])),
@@ -6507,6 +6511,7 @@ export default function DataExplorer({
                     source={databaseSource}
                     accessMode={databaseAccessMode}
                     disabledReason={databaseWriteDisabledReason}
+                    writeTiming={databaseWriteTiming}
                     onToggleAccessMode={onDatabaseAccessModeChange}
                   />
                   {databaseSource && databaseAccessMode === 'read-write' && (

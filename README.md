@@ -137,7 +137,7 @@ It works on the current working dataset and provides:
 
 The Database panel connects through ODBC using an installed driver or configured DSN. It can browse database tables and views, load a selected table into Data Explorer, and save a dataset as a new database table. Saved login details use the operating system credential store.
 
-Loaded database tables are read-only from the DEM by default. The user can enable read/write and choose automatic or manual write-back for supported table edits and visible-column changes. Write-back to an existing table requires a primary key and is unavailable for truncated previews or unsupported table types. Row selection and search remain local and do not update the database. Database previews have row and memory limits.
+Loaded database tables are read-only from the DEM by default. The user can enable read/write and choose automatic or manual write-back for supported table edits, visible-column changes, and checked-row selection. Unchecking a row removes it from the database while retaining it locally in the DEM; checking it again restores it. Search remains local and does not change database rows. Write-back to an existing table requires a primary key and is unavailable for truncated previews or unsupported table types. Database previews have row and memory limits.
 
 ### Results and Analysis Reports
 
