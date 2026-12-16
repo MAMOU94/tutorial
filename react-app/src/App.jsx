@@ -30547,11 +30547,19 @@ except Exception as _ngr_error:
           ...(sourceSnapshot.primaryKeys || []),
           ...(sourceSnapshot.hiddenColumns || []).filter((column) => fullData.some((row) => Object.prototype.hasOwnProperty.call(row || {}, column)))
         ]));
-        // The database mirrors the columns shown in DEM; the local dataset keeps
-        // every column so the user can reselect one and restore it to the table.
-        const currentRows = (Array.isArray(fullData) ? fullData : []).map((row) => Object.fromEntries(
-          currentDatabaseColumns.map((column) => [column, row?.[column] ?? null])
-        ));
+        // The database mirrors checked DEM rows and selected columns. The local
+        // dataset keeps unchecked rows so the user can reselect them and restore
+        // them to the table.
+        const rowSelection = new Set((Array.isArray(selectedRows) ? selectedRows : [])
+          .map(Number)
+          .filter((rowIndex) => Number.isInteger(rowIndex) && rowIndex >= 0 && rowIndex < fullData.length));
+        const currentRows = (Array.isArray(fullData) ? fullData : []).flatMap((row, rowIndex) => {
+          const rowIsSelected = selectedRowsMode === 'subset'
+            ? rowSelection.has(rowIndex)
+            : !rowSelection.has(rowIndex);
+          if (!rowIsSelected) return [];
+          return [Object.fromEntries(currentDatabaseColumns.map((column) => [column, row?.[column] ?? null]))];
+        });
         const nextHiddenColumns = Array.from(new Set(sourceSnapshot.hiddenColumns || []))
           .filter((column) => currentRows.length === 0 || currentRows.some((row) => Object.prototype.hasOwnProperty.call(row, column)));
         const response = await window.electronAPI.applyDatabaseChanges({
@@ -30621,7 +30629,7 @@ except Exception as _ngr_error:
     return () => {
       if (databaseWriteTimerRef.current) clearTimeout(databaseWriteTimerRef.current);
     };
-  }, [activeSheetName, columns, databaseAccessMode, databaseSource, databaseWriteRunToken, databaseWriteTiming, fullData, isDatasetSwitching, persistSheetDatasetCache, selectedColumns]);
+  }, [activeSheetName, columns, databaseAccessMode, databaseSource, databaseWriteRunToken, databaseWriteTiming, fullData, isDatasetSwitching, persistSheetDatasetCache, selectedColumns, selectedRows, selectedRowsMode]);
 
   const saveActiveDatasetFile = () => {
     const fileId = activeDatasetFileIdRef.current;

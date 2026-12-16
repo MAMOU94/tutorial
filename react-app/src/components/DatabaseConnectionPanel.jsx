@@ -221,15 +221,18 @@ function SavedConnectionSelect({ profiles, value, onChange, disabled }) {
   );
 }
 
-export function ApplyDatabaseEditsButton({ source, accessMode = source?.accessMode || 'read-only', disabledReason = '', onToggleAccessMode }) {
+export function ApplyDatabaseEditsButton({ source, accessMode = source?.accessMode || 'read-only', disabledReason = '', writeTiming = 'realtime', onToggleAccessMode }) {
   if (!source) return null;
+  const writeModeTitle = accessMode === 'read-write'
+    ? `Database write-back is on (${writeTiming}). Unchecked DEM rows are removed from the database; checking them again restores them from the local dataset. Click to switch to read only.`
+    : 'Database is read only. Click to enable database write-back.';
   return (
     <button
       type="button"
       onClick={() => onToggleAccessMode?.(accessMode === 'read-write' ? 'read-only' : 'read-write')}
       disabled={Boolean(disabledReason)}
       aria-pressed={accessMode === 'read-write'}
-      title={disabledReason || (accessMode === 'read-write' ? 'Live database writing is on. Click to switch to read only.' : 'Database is read only. Click to enable live writing.')}
+      title={disabledReason || writeModeTitle}
       className="inline-flex items-center px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition-colors hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-50"
     >
       {accessMode === 'read-write' ? 'Live DB write' : 'DB read only'}
