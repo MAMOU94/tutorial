@@ -5177,13 +5177,9 @@ app.whenReady().then(async () => {
       const escapedPlotsDir = sessionPlotsDir.replace(/\\/g, '/');
       if (language === 'r') {
         const setupScript = `local({\n  if (!exists(".ngr_plot_counter", envir = .GlobalEnv, inherits = FALSE)) assign(".ngr_plot_counter", 0L, envir = .GlobalEnv)\n  assign(".ngr_plots_dir", "${escapedPlotsDir}", envir = .GlobalEnv)\n  Sys.setenv(NGR_PLOTS_DIR = "${escapedPlotsDir}")\n  assign("ngr_animation_path", function(filename = NULL) {\n    if (is.null(filename) || !nzchar(as.character(filename)[1])) {\n      counter <- get(".ngr_plot_counter", envir = .GlobalEnv) + 1L\n      assign(".ngr_plot_counter", counter, envir = .GlobalEnv)\n      filename <- sprintf("plot_r_animation_%03d.gif", counter)\n    }\n    file.path(get(".ngr_plots_dir", envir = .GlobalEnv), basename(as.character(filename)[1]))\n  }, envir = .GlobalEnv)\n  options(device = function(...) {\n    sid <- format(Sys.time(), "%Y%m%d_%H%M%OS3")\n    counter <- get(".ngr_plot_counter", envir = .GlobalEnv) + 1L\n    assign(".ngr_plot_counter", counter, envir = .GlobalEnv)\n    png(file.path("${escapedPlotsDir}", sprintf("plot_%s_%03d_%%03d.png", sid, counter)), width = 1200, height = 900, res = 150)\n  })\n})\n`;
-        setTimeout(() => {
-          try {
-            if (rConsoleProcesses.r) {
-              rConsoleProcesses.r.stdin.write(setupScript);
-            }
-          } catch (_) { }
-        }, 400);
+        // Write setup before returning from start-r-console so an immediate
+        // first plot cannot fall back to R's default device (for example Rplots.pdf).
+        consoleProcess.stdin.write(setupScript);
       } else if (language === 'python') {
         const setupPyScript = `import os, sys\ntry:\n    import matplotlib\n    matplotlib.use('Agg')\n    import matplotlib.pyplot as plt\n    from matplotlib.animation import Animation\n    _ngr_plot_counter = 0\n    def _ngr_custom_show(*args, **kwargs):\n        global _ngr_plot_counter\n        import time\n        _ngr_plot_counter += 1\n        ts = int(time.time() * 1000)\n        animations = [value for value in globals().values() if isinstance(value, Animation)]\n        if animations:\n            p = os.path.join("${escapedPlotsDir}", f"plot_py_{ts}_{_ngr_plot_counter:03d}.gif")\n            try:\n                animations[-1].save(p, writer='pillow', fps=10)\n                plt.close('all')\n                return\n            except Exception:\n                pass\n        p = os.path.join("${escapedPlotsDir}", f"plot_py_{ts}_{_ngr_plot_counter:03d}.png")\n        plt.savefig(p, dpi=150)\n        plt.close()\n    plt.show = _ngr_custom_show\nexcept Exception:\n    pass\n\n`;
         setTimeout(() => {
