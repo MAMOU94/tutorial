@@ -554,6 +554,7 @@ const EMPTY_VECTOR_CONSTRUCTOR_REGEX = /=\s*(?:character|numeric|integer|logical
 const POPULATED_COLUMN_PATTERN_REGEX = /=\s*(?:c\s*\(\s*[^)\s][\s\S]*?\)|seq(?:_along|_len)?\s*\(|sample\s*\(|rep\s*\()/i;
 const AGENT_INSTRUCTION_FILES = {
   'r-editor-agent': 'R Editor Agent.md',
+  'deseq2-agent': 'DESeq2 Agent.md',
   'python-editor-agent': 'Python Editor Agent.md',
   'sql-editor-agent': 'SQL Editor Agent.md',
   'data-agent': 'Data Agent.md'
@@ -4333,13 +4334,41 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('save-dataset-xlsx', async (event, payload) => {
     try {
-      const rows = Array.isArray(payload?.rows) ? payload.rows : [];
-      const columns = normalizeDatasetColumns(rows, payload?.columns);
-      if (columns.length === 0) {
+      const requestedSheets = Array.isArray(payload?.sheets) ? payload.sheets : [];
+      const sheetsToExport = requestedSheets.length
+        ? requestedSheets.map((sheet) => {
+          const rows = Array.isArray(sheet?.rows) ? sheet.rows : [];
+          const columns = normalizeDatasetColumns(rows, sheet?.columns);
+          return {
+            name: sheet?.name,
+            headers: columns,
+            rows: rows.map((row) => columns.map((column) => row?.[column] ?? '')),
+            columnColors: sheet?.columnColors,
+            columnWidths: sheet?.columnWidths,
+            fontSize: payload?.fontSize,
+            headerFontSize: payload?.headerFontSize,
+            rowHeight: payload?.rowHeight,
+            headerRowHeight: payload?.headerRowHeight
+          };
+        })
+        : (() => {
+          const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+          const columns = normalizeDatasetColumns(rows, payload?.columns);
+          return columns.length ? [{
+            name: 'Dataset',
+            headers: columns,
+            rows: rows.map((row) => columns.map((column) => row?.[column] ?? '')),
+            columnColors: payload?.columnColors,
+            columnWidths: payload?.columnWidths,
+            fontSize: payload?.fontSize,
+            headerFontSize: payload?.headerFontSize,
+            rowHeight: payload?.rowHeight,
+            headerRowHeight: payload?.headerRowHeight
+          }] : [];
+        })();
+      if (sheetsToExport.length === 0 || !sheetsToExport.some((sheet) => sheet.headers.length > 0)) {
         return { success: false, error: 'No columns available to export.' };
       }
-      const columnColors = normalizeColumnColorMap(columns, payload?.columnColors);
-      const columnWidths = normalizeColumnWidthMap(columns, payload?.columnWidths);
 
       const rawName = String(payload?.suggestedName || '').trim();
       const parsedName = rawName ? path.parse(rawName).name : '';
@@ -4370,23 +4399,14 @@ app.whenReady().then(async () => {
         };
       }
 
-      await writeXlsxFile(finalPath, [{
-        name: 'Dataset',
-        headers: columns,
-        rows: rows.map((row) => columns.map((column) => row?.[column] ?? '')),
-        columnColors,
-        columnWidths,
-        fontSize: payload?.fontSize,
-        headerFontSize: payload?.headerFontSize,
-        rowHeight: payload?.rowHeight,
-        headerRowHeight: payload?.headerRowHeight
-      }], new Date().toISOString());
+      const normalizedSheets = normalizeExportSheets(sheetsToExport);
+      await writeXlsxFile(finalPath, normalizedSheets, new Date().toISOString());
 
       return {
         success: true,
         filePath: finalPath,
-        rowCount: rows.length,
-        columnCount: columns.length
+        sheetCount: normalizedSheets.length,
+        rowCount: normalizedSheets.reduce((total, sheet) => total + sheet.rows.length, 0)
       };
     } catch (e) {
       return { success: false, error: e?.message || 'Failed to save dataset XLSX.' };
@@ -7766,8 +7786,13 @@ if (isTRUE(res$ok)) {
       const language = ['r', 'python', 'sql'].includes(requestedLanguage) ? requestedLanguage : 'r';
       const languageName = language === 'sql' ? 'SQL' : (language === 'python' ? 'Python' : 'R');
       const codeFence = language === 'sql' ? 'sql' : (language === 'python' ? 'python' : 'r');
-      const editorAgentId = language === 'sql' ? 'sql-editor-agent' : (language === 'python' ? 'python-editor-agent' : 'r-editor-agent');
-      const editorAgentInstructions = mode === 'editor' ? getAgentInstructions(editorAgentId) : '';
+      const requestedAgentId = String(payload?.agentId || '').trim().toLowerCase();
+      const editorAgentId = language === 'sql'
+        ? 'sql-editor-agent'
+        : (language === 'python' ? 'python-editor-agent' : (requestedAgentId === 'deseq2-agent' ? 'deseq2-agent' : 'r-editor-agent'));
+      const editorAgentInstructions = mode === 'editor'
+        ? getAgentInstructions(editorAgentId)
+        : '';
       const instruction = String(payload?.instruction || '').trim();
       if (!instruction) {
         return { success: false, error: 'No instruction provided' };
@@ -7836,6 +7861,7 @@ if (isTRUE(res$ok)) {
         : '';
       const datasetSchema = String(contextPayload?.datasetSchema || '').trim().slice(0, 14000);
       const datasetPreview = String(contextPayload?.datasetPreview || '').trim().slice(0, 10000);
+      const workbookSheetContext = String(contextPayload?.workbookSheetContext || '').trim().slice(0, 12000);
       const datasetSelectedColumns = String(contextPayload?.datasetSelectedColumns || '').trim().slice(0, 2200);
       const sourceDatabaseTable = String(contextPayload?.sourceDatabaseTable || '').trim();
       const preferredDataFrameName = String(contextPayload?.preferredDataFrameName || '').trim();
@@ -7855,7 +7881,7 @@ if (isTRUE(res$ok)) {
           ? `Follow the SQL Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${databaseTableInstruction}\n${datasetFileCodegenInstruction}`
           : `Write expert SQL for the active database connection, including schema design, DDL, queries, or data changes as requested. The Data Explorer grid access mode does not restrict Advanced mode SQL; the connected database account enforces its own permissions. Use supplied schema context when available and do not claim a statement ran. ${databaseTableInstruction}`)
         : (language === 'r' && mode === 'editor'
-          ? `Follow the R Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
+          ? `Follow the ${editorAgentId === 'deseq2-agent' ? 'DESeq2 Specialist' : 'R Editor Agent'} instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
           : (language === 'python' && mode === 'editor'
             ? `Follow the Python Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
             : `Execute the user request directly with minimal necessary ${languageName} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Use CURRENT_EDITOR_CODE, TARGET_BLOCK, RELATED_BLOCKS, RECENT_HISTORY, DATASET_CONTEXT_META, DATASET_SCHEMA, and DATASET_PREVIEW_ROWS as grounding truth. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${databaseTableInstruction} Support bulk and single-cell RNA-seq, ATAC-seq, multiome, ChIP-seq, methylation, spatial, proteomics, metagenomics, and related omics workflows. Follow the workflow in strict order: clarify the goal and scope, inspect inputs and metadata, state prerequisites and the ordered plan, execute one step, validate its output, then continue. Never skip or silently reorder steps. Stop at the first missing input, failed validation, unavailable package, incompatible matrix, or ambiguous design and explain the blocker. Separate QC, normalization, integration, dimensionality reduction, clustering, annotation, differential testing, enrichment, and visualization. Preserve sparse matrices, check package availability and versions, track parameters and random seeds when relevant, and never claim biological results without evidence.`));
@@ -7925,6 +7951,7 @@ ${groundedExecutionClause}`
         dataset_context_meta: datasetContextMeta || '(none)',
         dataset_schema: datasetSchema || '(none)',
         dataset_preview_rows: datasetPreview || '(none)',
+        workbook_sheet_inspection: workbookSheetContext || '(none)',
         selected_dataset_columns: datasetSelectedColumns || '(none)',
         agent_profile: agentProfile || 'default',
         editor_agent_instructions_loaded: mode === 'editor' ? (editorAgentInstructions ? 'true' : 'false') : 'n/a',

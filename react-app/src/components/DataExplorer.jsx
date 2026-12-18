@@ -1478,6 +1478,9 @@ const MemoizedVirtualTable = React.memo(({
   onCellPointerUp,
   onCellContextMenu,
   onColumnHeaderContextMenu,
+  onColumnHeaderPointerDown,
+  onColumnHeaderPointerEnter,
+  onColumnHeaderPointerUp,
   onColumnHeaderSelect,
   onRowHeaderContextMenu,
   onRowHeaderSelect,
@@ -1898,6 +1901,9 @@ const MemoizedVirtualTable = React.memo(({
                     data-column-selected={isColumnSelected ? 'true' : 'false'}
                     className={`data-grid-column-header-cell relative px-4 py-2 border-b text-sm font-bold ${isRTheme ? 'border-cyan-900/40 text-cyan-100' : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'} ${isColumnSelected ? 'data-grid-column-header-selected' : ''}`}
                     style={headerStyle}
+                    onMouseDown={(event) => onColumnHeaderPointerDown?.(c, event)}
+                    onMouseEnter={() => onColumnHeaderPointerEnter?.(c)}
+                    onMouseUp={() => onColumnHeaderPointerUp?.()}
                     onContextMenu={(event) => onColumnHeaderContextMenu?.(c, event)}
                     onDoubleClick={() => beginHeaderEdit(c)}
                   >
@@ -2331,6 +2337,7 @@ export default function DataExplorer({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [editingCell, setEditingCell] = useState(null);
   const editingCellRef = useRef(null);
+  const cancelCellEditRef = useRef(null);
   const editingValueRef = useRef('');
   const editingOriginalValueRef = useRef('');
   const [editingHeader, setEditingHeader] = useState(null);
@@ -3911,6 +3918,36 @@ export default function DataExplorer({
       };
     });
   }, [effectiveSelectedColumns.length, selectedColumnIndexLookup, totalVisibleRows]);
+  const beginColumnHeaderRangeSelection = useCallback((columnName, event) => {
+    if (event?.button !== 0 || totalVisibleRows <= 0) return;
+    const columnIndex = selectedColumnIndexLookup.get(String(columnName));
+    if (!Number.isInteger(columnIndex) || columnIndex < 0) return;
+    event.stopPropagation();
+    isCellRangeSelectingRef.current = true;
+    const maxRow = totalVisibleRows - 1;
+    setCellRangeSelection({
+      anchorRowPos: 0,
+      anchorColIdx: columnIndex,
+      focusRowPos: maxRow,
+      focusColIdx: columnIndex
+    });
+  }, [selectedColumnIndexLookup, totalVisibleRows]);
+  const updateColumnHeaderRangeSelection = useCallback((columnName) => {
+    if (!isCellRangeSelectingRef.current) return;
+    const columnIndex = selectedColumnIndexLookup.get(String(columnName));
+    if (!Number.isInteger(columnIndex) || columnIndex < 0) return;
+    setCellRangeSelection((prev) => {
+      if (!prev) return prev;
+      const maxRow = Math.max(0, totalVisibleRows - 1);
+      if (prev.focusColIdx === columnIndex && prev.anchorRowPos === 0 && prev.focusRowPos === maxRow) return prev;
+      return {
+        anchorRowPos: 0,
+        anchorColIdx: prev.anchorColIdx,
+        focusRowPos: maxRow,
+        focusColIdx: columnIndex
+      };
+    });
+  }, [selectedColumnIndexLookup, totalVisibleRows]);
   const selectRowHeader = useCallback((rowIndex, event) => {
     const visiblePosition = findVisiblePositionForRow(rowIndex);
     if (!Number.isInteger(visiblePosition) || visiblePosition < 0 || effectiveSelectedColumns.length <= 0) return;
@@ -3952,7 +3989,27 @@ export default function DataExplorer({
     if (!normalized.trim()) return [];
     const lines = normalized.split('\n');
     if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-    return lines.map((line) => line.split('\t'));
+    const nonEmptyLines = lines.filter((line) => line.trim());
+    const markdownPipeLines = nonEmptyLines.filter((line) => (line.match(/(?<!\\)\|/g) || []).length >= 2);
+    const isMarkdownPipeTable = !normalized.includes('\t')
+      && markdownPipeLines.length > 0
+      && markdownPipeLines.length >= Math.ceil(nonEmptyLines.length * 0.7);
+
+    if (isMarkdownPipeTable) {
+      const tableRows = lines
+        .filter((line) => line.trim())
+        .map((line) => {
+          const trimmedLine = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+          return trimmedLine
+            .replace(/\\\|/g, '\u0000')
+            .split('|')
+            .map((value) => value.replace(/\u0000/g, '|').trim());
+        })
+        .filter((row) => !row.length || !row.every((value) => /^:?-{3,}:?$/.test(value)));
+      return { headers: tableRows[0] || [], rows: tableRows.slice(1) };
+    }
+
+    return { headers: null, rows: lines.map((line) => line.split('\t')) };
   }, []);
   const copySelectedCellRange = useCallback(async () => {
     if (!cellSelectionBounds) return false;
@@ -3999,33 +4056,99 @@ export default function DataExplorer({
     }
     return copied;
   }, [cellSelectionBounds, effectiveSelectedColumns, fullData, resolveVisibleRowIndex]);
-  const pasteIntoSelectedCellRange = useCallback(async () => {
-    if (!cellSelectionBounds || typeof handleInlineCellEdit !== 'function') return false;
-    let clipboardText = '';
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
-        clipboardText = await navigator.clipboard.readText();
+  const pasteIntoSelectedCellRange = useCallback(async (clipboardTextOverride = null, selectionBoundsOverride = null, { expandGrid = false, promoteHeaders = false } = {}) => {
+    const pasteBounds = selectionBoundsOverride || cellSelectionBounds;
+    if (!pasteBounds || typeof handleInlineCellEdit !== 'function') return false;
+    let clipboardText = typeof clipboardTextOverride === 'string' ? clipboardTextOverride : '';
+    if (typeof clipboardTextOverride !== 'string') {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+          clipboardText = await navigator.clipboard.readText();
+        }
+      } catch (_) {
+        clipboardText = '';
       }
-    } catch (_) {
-      clipboardText = '';
     }
-    const matrix = parseClipboardMatrix(clipboardText);
-    if (!matrix.length) return false;
+    const clipboardData = parseClipboardMatrix(clipboardText);
+    let matrix = Array.isArray(clipboardData?.rows) ? clipboardData.rows : [];
+    const columnHeaders = promoteHeaders
+      ? (Array.isArray(clipboardData?.headers) ? clipboardData.headers : (matrix[0] || []))
+      : [];
+    if (promoteHeaders && !Array.isArray(clipboardData?.headers) && matrix.length > 0) {
+      matrix = matrix.slice(1);
+    } else if (!promoteHeaders && Array.isArray(clipboardData?.headers)) {
+      matrix = [clipboardData.headers, ...matrix];
+    }
+    if (!matrix.length && !columnHeaders.length) return false;
 
-    const startRowPos = cellSelectionBounds.rowStart;
-    const startColIdx = cellSelectionBounds.colStart;
-    const isSingleValue = matrix.length === 1 && matrix[0].length === 1;
+    const startRowPos = pasteBounds.rowStart;
+    const startColIdx = pasteBounds.colStart;
+    const isSingleValue = matrix.length === 1 && matrix[0].length === 1 && columnHeaders.length === 0;
+    const clipboardWidth = Math.max(columnHeaders.length, 0, ...matrix.map((row) => (Array.isArray(row) ? row.length : 0)));
+    const newColumnNames = [];
+    const columnRenames = [];
+    const pasteColumnNames = [];
+    if (expandGrid) {
+      const targetExistingNames = new Set(effectiveSelectedColumns.slice(startColIdx, startColIdx + clipboardWidth));
+      const occupiedNames = new Set((Array.isArray(columns) ? columns : []).map(String).filter((name) => !targetExistingNames.has(name)));
+      const reservedHeaderNames = new Set(
+        columnHeaders.map((name) => String(name || '').trim()).filter((name) => columns.includes(name))
+      );
+      const usedDestinationNames = new Set();
+      const makeUniqueName = (requestedName, fallbackIndex) => {
+        const baseName = String(requestedName || '').trim() || `Column_${fallbackIndex + 1}`;
+        let candidateName = baseName;
+        let suffix = 2;
+        while (occupiedNames.has(candidateName)) {
+          candidateName = `${baseName}_${suffix}`;
+          suffix += 1;
+        }
+        occupiedNames.add(candidateName);
+        return candidateName;
+      };
+
+      for (let offset = 0; offset < clipboardWidth; offset += 1) {
+        const targetColumnIndex = startColIdx + offset;
+        const oldColumnName = effectiveSelectedColumns[targetColumnIndex];
+        const requestedHeader = promoteHeaders ? String(columnHeaders[offset] || '').trim() : '';
+        let destinationColumnName = '';
+
+        if (requestedHeader && columns.includes(requestedHeader) && !usedDestinationNames.has(requestedHeader)) {
+          destinationColumnName = requestedHeader;
+        } else if (oldColumnName && !usedDestinationNames.has(oldColumnName) && !reservedHeaderNames.has(oldColumnName)) {
+          destinationColumnName = makeUniqueName(
+            requestedHeader || oldColumnName,
+            columns.length + offset
+          );
+          if (oldColumnName !== destinationColumnName && requestedHeader) {
+            columnRenames.push({ from: oldColumnName, to: destinationColumnName });
+          }
+        } else {
+          destinationColumnName = makeUniqueName(
+            requestedHeader || `Column_${columns.length + offset + 1}`,
+            columns.length + offset
+          );
+          newColumnNames.push(destinationColumnName);
+        }
+        usedDestinationNames.add(destinationColumnName);
+        pasteColumnNames[offset] = destinationColumnName;
+      }
+    } else {
+      for (let offset = 0; offset < clipboardWidth; offset += 1) {
+        pasteColumnNames[offset] = effectiveSelectedColumns[startColIdx + offset];
+      }
+    }
     let appliedCount = 0;
     let lastRowPos = startRowPos;
     let lastColIdx = startColIdx;
     const changes = [];
 
-    if (isSingleValue && (cellSelectionBounds.rowEnd > cellSelectionBounds.rowStart || cellSelectionBounds.colEnd > cellSelectionBounds.colStart)) {
+    if (isSingleValue && (pasteBounds.rowEnd > pasteBounds.rowStart || pasteBounds.colEnd > pasteBounds.colStart)) {
       const singleValue = String(matrix[0][0] ?? '');
-      for (let rowPos = cellSelectionBounds.rowStart; rowPos <= cellSelectionBounds.rowEnd; rowPos += 1) {
+      for (let rowPos = pasteBounds.rowStart; rowPos <= pasteBounds.rowEnd; rowPos += 1) {
         const rowIndex = resolveVisibleRowIndex(rowPos);
         if (rowIndex < 0) continue;
-        for (let colIdx = cellSelectionBounds.colStart; colIdx <= cellSelectionBounds.colEnd; colIdx += 1) {
+        for (let colIdx = pasteBounds.colStart; colIdx <= pasteBounds.colEnd; colIdx += 1) {
           const columnName = effectiveSelectedColumns[colIdx];
           if (columnName === null || columnName === undefined) continue;
           changes.push({ rowIndex, columnName, nextValue: singleValue });
@@ -4036,14 +4159,16 @@ export default function DataExplorer({
     } else {
       for (let rowOffset = 0; rowOffset < matrix.length; rowOffset += 1) {
         const rowPos = startRowPos + rowOffset;
-        if (rowPos >= totalVisibleRows) break;
-        const rowIndex = resolveVisibleRowIndex(rowPos);
+        if (rowPos >= totalVisibleRows && !expandGrid) break;
+        const rowIndex = rowPos < totalVisibleRows
+          ? resolveVisibleRowIndex(rowPos)
+          : fullData.length + (rowPos - totalVisibleRows);
         if (rowIndex < 0) continue;
         const values = Array.isArray(matrix[rowOffset]) ? matrix[rowOffset] : [];
         for (let colOffset = 0; colOffset < values.length; colOffset += 1) {
           const colIdx = startColIdx + colOffset;
-          if (colIdx >= effectiveSelectedColumns.length) break;
-          const columnName = effectiveSelectedColumns[colIdx];
+          if (colIdx >= effectiveSelectedColumns.length && !expandGrid) break;
+          const columnName = pasteColumnNames[colOffset];
           if (columnName === null || columnName === undefined) continue;
           changes.push({ rowIndex, columnName, nextValue: String(values[colOffset] ?? '') });
           lastRowPos = rowPos;
@@ -4054,7 +4179,15 @@ export default function DataExplorer({
 
     if (changes.length > 0) {
       if (typeof handleInlineCellRangeEdit === 'function') {
-        appliedCount = await handleInlineCellRangeEdit(changes);
+        const requiredRowCount = expandGrid
+          ? Math.max(fullData.length, fullData.length + Math.max(0, startRowPos + matrix.length - totalVisibleRows))
+          : fullData.length;
+        appliedCount = await handleInlineCellRangeEdit(changes, {
+          columnRenames,
+          newColumnNames,
+          includeColumnNames: pasteColumnNames.slice(0, clipboardWidth),
+          ensureRowCount: requiredRowCount
+        });
       } else {
         for (const change of changes) {
           const applied = await handleInlineCellEdit(change.rowIndex, change.columnName, change.nextValue);
@@ -4072,10 +4205,22 @@ export default function DataExplorer({
       });
       return true;
     }
+    if (expandGrid && (columnRenames.length > 0 || newColumnNames.length > 0 || startRowPos + matrix.length > totalVisibleRows)) {
+      const requiredRowCount = Math.max(fullData.length, fullData.length + Math.max(0, startRowPos + matrix.length - totalVisibleRows));
+      await handleInlineCellRangeEdit([], {
+        columnRenames,
+        newColumnNames,
+        includeColumnNames: pasteColumnNames.slice(0, clipboardWidth),
+        ensureRowCount: requiredRowCount
+      });
+      return true;
+    }
     return false;
   }, [
     cellSelectionBounds,
+    columns,
     effectiveSelectedColumns,
+    fullData,
     handleInlineCellEdit,
     handleInlineCellRangeEdit,
     parseClipboardMatrix,
@@ -4250,7 +4395,10 @@ export default function DataExplorer({
       return;
     }
     if (action === 'paste') {
-      await pasteIntoSelectedCellRange();
+      await pasteIntoSelectedCellRange(null, target?.selectionBounds || cellSelectionBounds, {
+        expandGrid: true,
+        promoteHeaders: true
+      });
       return;
     }
     if (action === 'cut') {
@@ -4411,23 +4559,53 @@ export default function DataExplorer({
         void copySelectedCellRange();
         return;
       }
-      if (key === 'v') {
-        if (!cellSelectionBounds || editingCellRef.current) return;
-        event.preventDefault();
-        void pasteIntoSelectedCellRange();
+    };
+
+    const handleGridPaste = (event) => {
+      const target = event.target;
+      const isGridCellEditor = target instanceof Element && target.matches('.data-grid-data-cell input');
+      if (!cellSelectionBounds || (isEditableTarget(target) && !isGridCellEditor)) return;
+      if (editingCellRef.current && !isGridCellEditor) return;
+      const targetInsideShell = Boolean(shellRef.current && target instanceof Node && shellRef.current.contains(target));
+      const focusStayedOnDocument = target === document.body || target === document.documentElement;
+      if (!targetInsideShell && !focusStayedOnDocument) return;
+      const clipboardText = event.clipboardData?.getData('text/plain');
+      if (typeof clipboardText !== 'string' || clipboardText.length === 0) return;
+      event.preventDefault();
+      let pasteBounds = null;
+      if (isGridCellEditor && editingCellRef.current) {
+        const { rowIndex, columnName } = editingCellRef.current;
+        const rowPosition = findVisiblePositionForRow(rowIndex);
+        const columnIndex = selectedColumnIndexLookup.get(String(columnName));
+        if (!Number.isInteger(rowPosition) || rowPosition < 0 || !Number.isInteger(columnIndex) || columnIndex < 0) return;
+        pasteBounds = {
+          rowStart: rowPosition,
+          rowEnd: rowPosition,
+          colStart: columnIndex,
+          colEnd: columnIndex
+        };
+        cancelCellEditRef.current?.();
       }
+      void pasteIntoSelectedCellRange(clipboardText, pasteBounds);
     };
 
     window.addEventListener('keydown', handleShortcutKey);
+    window.addEventListener('paste', handleGridPaste);
+    window.addEventListener('mouseup', endCellRangeSelection);
     return () => {
       window.removeEventListener('keydown', handleShortcutKey);
+      window.removeEventListener('paste', handleGridPaste);
+      window.removeEventListener('mouseup', endCellRangeSelection);
     };
   }, [
     cellSelectionBounds,
     clearSelectedCellRange,
     copySelectedCellRange,
     effectiveSelectedColumns.length,
+    endCellRangeSelection,
+    findVisiblePositionForRow,
     pasteIntoSelectedCellRange,
+    selectedColumnIndexLookup,
     totalVisibleRows
   ]);
 
@@ -6014,6 +6192,7 @@ export default function DataExplorer({
     editingValueRef.current = '';
     editingOriginalValueRef.current = '';
   }, []);
+  cancelCellEditRef.current = cancelCellEdit;
 
   const applyFormattingDefaultsToCell = useCallback((rowIndex, columnName) => {
     const key = `${rowIndex}::${columnName}`;
@@ -6377,6 +6556,9 @@ export default function DataExplorer({
         onCellPointerUp={endCellRangeSelection}
         onCellContextMenu={openCellContextMenu}
         onColumnHeaderContextMenu={openColumnHeaderContextMenu}
+        onColumnHeaderPointerDown={beginColumnHeaderRangeSelection}
+        onColumnHeaderPointerEnter={updateColumnHeaderRangeSelection}
+        onColumnHeaderPointerUp={endCellRangeSelection}
         onColumnHeaderSelect={selectColumnHeader}
         onRowHeaderContextMenu={openRowHeaderContextMenu}
         columnColorStyles={columnColorStyles}
@@ -9037,7 +9219,7 @@ export default function DataExplorer({
                 className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-xs font-semibold text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
                 onClick={() => void runCellContextAction('paste')}
               >
-                <ClipboardPaste size={14} /> Paste
+                <ClipboardPaste size={14} /> Paste data
               </button>
               <button
                 type="button"
