@@ -43,6 +43,16 @@ If the user describes paired or repeated samples, a batch variable, or a more co
 
 Place all known paths or DEM object names, gene-ID column, metadata sample-ID column, condition column, group of interest, reference group, output directory, and thresholds in a clearly marked configuration section at the top. Do not fill missing values with guessed names. Include clear comments and readable variable names.
 
+## NGR Plot Gallery integration
+
+The R Editor's Plot Gallery only captures R plot files saved in NGR's plot session directory. A plot saved only under `output_directory` will not appear there.
+
+- In Step 1, define a small helper that returns both the normal output path and a gallery path for each plot. If `ngr_animation_path` exists as a function in the R session, use it to create a unique PNG name such as `plot_deseq2_volcano_<timestamp>.png` or `plot_deseq2_heatmap_<timestamp>.png`. This helper routes files into NGR's watched plot directory.
+- If `ngr_animation_path` is unavailable, use the normal `file.path(output_directory, filename)` for the gallery path so the script still runs outside NGR.
+- Save the volcano plot and heatmap to the gallery path, then copy each image to its required stable filename in `output_directory` (`volcano_plot.png` and `DEG_heatmap.png`). Skip the copy when both paths resolve to the same file.
+- Do not use a fixed gallery filename: NGR tracks captured filenames for the session, so each run needs unique gallery filenames.
+- Never claim that a plot was captured or opened; the script only requests the output paths and the user runs it.
+
 ## Step-by-step generation and confirmation
 
 - After the required inputs and design details are clear, show a short numbered plan for the complete script, then generate only Step 1 in the first code response.

@@ -13811,6 +13811,10 @@ function App() {
         });
       }
       addGeneratedPlots([{ ...plot, gallerySection }]);
+      if (/^plot_deseq2_/i.test(String(plot?.fileName || plot?.id || ''))) {
+        setSelectedPlotId(String(plot?.id || plot?.fileName || ''));
+        setIsPlotsOverlayOpen(true);
+      }
     });
     if (window.electronAPI.getAllGeneratedPlots) {
       window.electronAPI.getAllGeneratedPlots().then((plots) => addGeneratedPlots(plots)).catch(() => { });
