@@ -5013,6 +5013,7 @@ app.whenReady().then(async () => {
   // IPC Handler for Custom R Script Execution
   // Persistent R Console Logic & Multi-Plot Capture Engine
   const sessionPlotsDir = path.join(os.tmpdir(), `ngr_plots_${Date.now()}`);
+  let rConsoleWorkingDirectory = getWorkspaceRoot();
   if (!fs.existsSync(sessionPlotsDir)) {
     try { fs.mkdirSync(sessionPlotsDir, { recursive: true }); } catch (_) { }
   }
@@ -5022,6 +5023,85 @@ app.whenReady().then(async () => {
   const plotFileSizes = new Map();
   // Keep media-heavy session state bounded to prevent long-session memory growth.
   const MAX_GENERATED_PLOTS = 40;
+  let pendingAdvancedPngScan = null;
+  let advancedPngOutputTail = '';
+  let advancedPngSequence = 0;
+  const ADVANCED_PNG_IGNORED_DIRS = new Set([
+    '.git', 'node_modules', 'dist', 'build', 'coverage', '.cache', '.next', '.venv', 'venv'
+  ]);
+
+  function snapshotWorkspacePngFiles() {
+    const snapshot = new Map();
+    let visitedEntries = 0;
+    let workspaceRoots = [];
+    try {
+      workspaceRoots = Array.from(new Set([
+        path.resolve(getWorkspaceRoot()),
+        path.resolve(rConsoleWorkingDirectory || getWorkspaceRoot())
+      ]));
+    } catch (_) {
+      return snapshot;
+    }
+
+    const visitDirectory = (directory, root, depth = 0) => {
+      if (depth > 14 || visitedEntries > 12000) return;
+      let entries = [];
+      try {
+        entries = fs.readdirSync(directory, { withFileTypes: true });
+      } catch (_) {
+        return;
+      }
+      entries.forEach((entry) => {
+        visitedEntries += 1;
+        const entryPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          if (!ADVANCED_PNG_IGNORED_DIRS.has(entry.name)) visitDirectory(entryPath, root, depth + 1);
+          return;
+        }
+        if (!entry.isFile() || !/\.png$/i.test(entry.name)) return;
+        const relativePath = path.relative(root, entryPath);
+        if (!relativePath || relativePath.startsWith('..') || path.isAbsolute(relativePath)) return;
+        try {
+          const stat = fs.statSync(entryPath);
+          snapshot.set(entryPath, { size: stat.size, mtimeMs: stat.mtimeMs });
+        } catch (_) { }
+      });
+    };
+
+    workspaceRoots.forEach((root) => visitDirectory(root, root));
+    return snapshot;
+  }
+
+  function captureAdvancedPngChanges(scan) {
+    if (!scan || !fs.existsSync(sessionPlotsDir)) return;
+    const currentFiles = snapshotWorkspacePngFiles();
+    currentFiles.forEach((signature, sourcePath) => {
+      const previous = scan.baseline.get(sourcePath);
+      if (previous && previous.size === signature.size && previous.mtimeMs === signature.mtimeMs) return;
+      if (signature.size <= 0) return;
+      const sourceStem = path.basename(sourcePath, path.extname(sourcePath))
+        .replace(/[^a-zA-Z0-9._-]+/g, '_')
+        .slice(0, 60) || 'image';
+      const galleryFileName = `plot_advanced_${Date.now()}_${advancedPngSequence += 1}_${sourceStem}.png`;
+      try {
+        fs.copyFileSync(sourcePath, path.join(sessionPlotsDir, galleryFileName));
+        scan.baseline.set(sourcePath, signature);
+      } catch (_) { }
+    });
+  }
+
+  function checkAdvancedPngOutput(promptText) {
+    if (!pendingAdvancedPngScan) return;
+    advancedPngOutputTail = `${advancedPngOutputTail}${String(promptText || '').replace(/\r/g, '')}`.slice(-8192);
+    if (!/(?:^|\n)>[\t ]*$/.test(advancedPngOutputTail)) return;
+    const scan = pendingAdvancedPngScan;
+    clearTimeout(scan.timer);
+    scan.timer = setTimeout(() => {
+      if (pendingAdvancedPngScan !== scan) return;
+      captureAdvancedPngChanges(scan);
+    }, 350);
+    advancedPngOutputTail = '';
+  }
 
   function scanAndBroadcastNewPlots() {
     try {
@@ -5155,6 +5235,7 @@ app.whenReady().then(async () => {
 
       consoleProcess.stdout.on('data', (data) => {
         const str = data.toString();
+        if (language === 'r') checkAdvancedPngOutput(str);
         event.sender.send('r-console-output', { language, type: 'stdout', data: str });
       });
 
@@ -5203,6 +5284,30 @@ app.whenReady().then(async () => {
     try {
       let cmd = command;
       if (rConsoleLanguage === 'r') {
+        const rCommandText = String(command || '');
+        const literalWorkingDirectory = rCommandText.match(/\bsetwd\s*\(\s*['"]([^'"]+)['"]\s*\)/i)?.[1];
+        if (literalWorkingDirectory) {
+          const requestedDirectory = literalWorkingDirectory.startsWith('~/')
+            ? path.join(os.homedir(), literalWorkingDirectory.slice(2))
+            : path.resolve(rConsoleWorkingDirectory || getWorkspaceRoot(), literalWorkingDirectory);
+          try {
+            if (fs.existsSync(requestedDirectory) && fs.statSync(requestedDirectory).isDirectory()) {
+              rConsoleWorkingDirectory = requestedDirectory;
+            }
+          } catch (_) { }
+        }
+        const mayWritePng = /(?:\.png\b|png|ggsave|pheatmap|heatmap|ggplot|plot\s*\()/i.test(rCommandText);
+        if (mayWritePng) {
+          pendingAdvancedPngScan = {
+            baseline: snapshotWorkspacePngFiles(),
+            timer: null
+          };
+          advancedPngOutputTail = '';
+        } else if (pendingAdvancedPngScan) {
+          clearTimeout(pendingAdvancedPngScan.timer);
+          captureAdvancedPngChanges(pendingAdvancedPngScan);
+          pendingAdvancedPngScan = null;
+        }
         const hasPlotCall = /\b(plot|hist|boxplot|barplot|curve|pairs|qqnorm|ggplot|ggsave)\b/i.test(command);
         const hasAnimationCall = /\b(animate|anim_save|transition_[A-Za-z0-9_]+|gifski_renderer|file_renderer|magick_renderer|av_renderer|ffmpeg_renderer)\b/i.test(command);
         if (hasPlotCall && !hasAnimationCall) {
@@ -5241,6 +5346,7 @@ app.whenReady().then(async () => {
       if (!fs.existsSync(directory) || !fs.statSync(directory).isDirectory()) {
         return { success: false, error: 'Working directory does not exist.' };
       }
+      if (language === 'r') rConsoleWorkingDirectory = directory;
       const safeDirectory = language === 'r'
         ? directory.replace(/\\/g, '/')
         : directory;
