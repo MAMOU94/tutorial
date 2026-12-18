@@ -81,10 +81,10 @@ const RIdeInCodeDiffViewer = ({
           {onRunChunk && !hasVisibleChunkStart && firstAddedIndex >= 0 && (
             <button
               type="button"
-              onClick={onRunChunk}
+              onClick={() => onRunChunk(unifiedDiff[firstAddedIndex], firstAddedIndex)}
               disabled={isLoading}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold text-emerald-100 bg-emerald-700/90 hover:bg-emerald-600 border border-emerald-400/50 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-              title="Run the active R Markdown chunk"
+              title="Run this added code block"
             >
               ▶ Run
             </button>
@@ -187,10 +187,10 @@ const RIdeInCodeDiffViewer = ({
                       ) && (
                         <button
                           type="button"
-                          onClick={onRunChunk}
+                          onClick={() => onRunChunk(line, idx)}
                           disabled={isLoading}
                           className="float-right ml-3 inline-flex items-center rounded-md px-1.5 py-0 text-[10px] font-semibold leading-4 text-emerald-100 bg-emerald-700/90 hover:bg-emerald-600 border border-emerald-400/50 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                          title="Run the active R Markdown chunk"
+                          title="Run this code block"
                         >
                           ▶ Run
                         </button>

@@ -278,6 +278,178 @@ const parseRPrintedTable = (outputLines) => {
   return null;
 };
 
+const splitRScriptIntoTopLevelExpressions = (source) => {
+  const text = String(source || '');
+  const expressions = [];
+  let start = 0;
+  let lineCode = '';
+  let hasCode = false;
+  let quote = '';
+  let escaped = false;
+  let inComment = false;
+  let roundDepth = 0;
+  let squareDepth = 0;
+  let curlyDepth = 0;
+
+  const nextCodeLine = (fromIndex) => {
+    let index = fromIndex;
+    while (index < text.length) {
+      while (index < text.length && /[\t \r]/.test(text[index])) index += 1;
+      if (text[index] === '#') {
+        while (index < text.length && text[index] !== '\n') index += 1;
+        continue;
+      }
+      if (text[index] === '\n') {
+        index += 1;
+        continue;
+      }
+      const lineEnd = text.indexOf('\n', index);
+      return text.slice(index, lineEnd < 0 ? text.length : lineEnd).trim();
+    }
+    return '';
+  };
+  const previousLineContinues = (line, nextLine) => {
+    const previous = String(line || '').trim();
+    if (!previous) return false;
+    if (/(?:<-|<<-|->>?|=|\+|-|\*|\/|\^|~|&&?|\|\|?|\|>|%[^%\s]*%|,|:|\$|@|\?|::?)$/.test(previous)) return true;
+    if (/^(?:if|for|while)\s*\(.*\)$/.test(previous)) return true;
+    return /^(?:else\b|\{|(?:%[^%\s]*%|\|>|[+*/^~$@&|<>=-]))/.test(String(nextLine || '').trim());
+  };
+  const pushExpression = (endIndex) => {
+    const expression = text.slice(start, endIndex)
+      .split('\n')
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n')
+      .trim();
+    if (hasCode && expression) expressions.push(expression);
+    start = endIndex + 1;
+    lineCode = '';
+    hasCode = false;
+  };
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (inComment) {
+      if (char === '\n') inComment = false;
+      else continue;
+    } else if (quote) {
+      lineCode += char;
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === quote) quote = '';
+      if (char !== '\n') hasCode = true;
+      continue;
+    }
+
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
+      escaped = false;
+      lineCode += char;
+      hasCode = true;
+      continue;
+    }
+    if (char === '#') {
+      inComment = true;
+      continue;
+    }
+    if (char === '(') roundDepth += 1;
+    else if (char === ')') roundDepth = Math.max(0, roundDepth - 1);
+    else if (char === '[') squareDepth += 1;
+    else if (char === ']') squareDepth = Math.max(0, squareDepth - 1);
+    else if (char === '{') curlyDepth += 1;
+    else if (char === '}') curlyDepth = Math.max(0, curlyDepth - 1);
+
+    if (char === ';' && roundDepth === 0 && squareDepth === 0 && curlyDepth === 0) {
+      pushExpression(index);
+      continue;
+    }
+    if (char === '\n') {
+      if (roundDepth === 0 && squareDepth === 0 && curlyDepth === 0
+        && hasCode && lineCode.trim()
+        && !previousLineContinues(lineCode, nextCodeLine(index + 1))) {
+        pushExpression(index);
+      } else {
+        lineCode = '';
+      }
+      continue;
+    }
+    if (!/\s/.test(char)) hasCode = true;
+    lineCode += char;
+  }
+
+  const remainder = text.slice(start)
+    .split('\n')
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n')
+    .trim();
+  if (hasCode && remainder) expressions.push(remainder);
+  return expressions;
+};
+
+const cleanRConsoleCaptureBlock = (capture, block) => {
+  const commandLines = capture.commandLines || new Set();
+  const lines = String(block || '')
+    .replace(/\r/g, '')
+    .split('\n')
+    .filter((line) => {
+      if (commandLines.has(line.trim())) return false;
+      const echoedLine = line.match(/^\s*[>+]\s?(.*)$/);
+      return !echoedLine || !commandLines.has(echoedLine[1].trim());
+    });
+  while (lines.length && !lines[0].trim()) lines.shift();
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  return lines.join('\n');
+};
+
+const consumeRConsoleCaptureChunk = (capture, incomingText) => {
+  if (!capture) return { outputs: [], text: String(incomingText || ''), completed: false };
+  const visibleText = String(incomingText || '').replace(/\r/g, '');
+  capture.outputBuffer = `${capture.outputBuffer || ''}${visibleText}`;
+  const outputs = [];
+  let primaryPromptCount = 0;
+  const promptPattern = /(^|\n)>[\t ]+|([^\n])>[\t ]+$/g;
+  let promptMatch;
+  while ((promptMatch = promptPattern.exec(capture.outputBuffer)) !== null) {
+    primaryPromptCount += 1;
+    const promptStart = promptMatch.index + (promptMatch[1] ? promptMatch[1].length : 1);
+    const output = cleanRConsoleCaptureBlock(capture, capture.outputBuffer.slice(0, promptStart));
+    if (output) outputs.push(output);
+    capture.outputBuffer = capture.outputBuffer.slice(promptMatch.index + promptMatch[0].length);
+    promptPattern.lastIndex = 0;
+  }
+  capture.primaryPromptsSeen = (capture.primaryPromptsSeen || 0) + primaryPromptCount;
+  capture.completed = capture.primaryPromptsSeen >= capture.expectedPrompts;
+  return { outputs, text: visibleText, primaryPromptSeen: primaryPromptCount > 0 };
+};
+
+const getExpectedRConsolePromptCount = (command) => {
+  const source = String(command || '');
+  const hasPlotCall = /\b(plot|hist|boxplot|barplot|curve|pairs|qqnorm|ggplot|ggsave)\b/i.test(source);
+  const hasAnimationCall = /\b(animate|anim_save|transition_[A-Za-z0-9_]+|gifski_renderer|file_renderer|magick_renderer|av_renderer|ffmpeg_renderer)\b/i.test(source);
+  return hasPlotCall && !hasAnimationCall ? 2 : 1;
+};
+
+const prepareRCommandOutputCapture = (code, enabled) => {
+  const source = String(code || '');
+  if (!enabled) return { command: source, capture: null };
+
+  const expectedPrompts = getExpectedRConsolePromptCount(source);
+  const commandLines = new Set(source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
+  if (expectedPrompts > 1) commandLines.add('if (dev.cur() > 1) invisible(dev.off());');
+
+  return {
+    command: source,
+    capture: {
+      command: source,
+      commandLines,
+      outputBuffer: '',
+      expectedPrompts,
+      primaryPromptsSeen: 0,
+      completed: false
+    }
+  };
+};
+
 const inferRDocumentMode = (filePath = '') => /.(?:rmd|qmd)$/i.test(String(filePath || '')) ? 'rmd' : 'script';
 const R_MARKDOWN_CHUNK_POLICY = 'R Markdown chunk detected: edit only the currently active chunk body; preserve both fences; return executable R code only; never change content outside it. If multiple chunks exist, do not edit any other chunk.';
 
@@ -13026,6 +13198,7 @@ function App() {
   const createLanguageWorkspace = (language) => ({
     aiSource: 'codex',
     isAgentMode: true,
+    ideAgentId: 'r-editor-agent',
     localModel: '',
     ideChatInput: '',
     ideChatMessages: [{
@@ -13058,8 +13231,10 @@ function App() {
   }));
   const [rEditorCliMode, setREditorCliMode] = useState(false);
   const [isOrchestrationMenuOpen, setIsOrchestrationMenuOpen] = useState(false);
+  const [isRIdeAgentMenuOpen, setIsRIdeAgentMenuOpen] = useState(false);
   const [orchestrationModelFilter, setOrchestrationModelFilter] = useState('');
   const orchestrationMenuRef = useRef(null);
+  const rIdeAgentMenuRef = useRef(null);
   const activeLanguageWorkspace = languageWorkspaces[editorLanguage];
   const updateLanguageWorkspace = (field, updater) => {
     setLanguageWorkspaces((previous) => {
@@ -13103,6 +13278,21 @@ function App() {
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOrchestrationMenuOpen]);
+  useEffect(() => {
+    if (!isRIdeAgentMenuOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (!rIdeAgentMenuRef.current?.contains(event.target)) setIsRIdeAgentMenuOpen(false);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsRIdeAgentMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isRIdeAgentMenuOpen]);
   const isREditorAgentMode = activeLanguageWorkspace.isAgentMode ?? (activeLanguageWorkspace.aiSource === 'agent' || true);
   const setIsREditorAgentMode = (value) => updateLanguageWorkspace('isAgentMode', value);
   const rEditorLocalModel = activeLanguageWorkspace.localModel;
@@ -13633,6 +13823,7 @@ function App() {
   const consoleOutputsRef = useRef({ r: '', python: '', sql: '' });
   const consoleOutputFlushTimersRef = useRef({ r: null, python: null, sql: null });
   const pendingRPrintCaptureRef = useRef(null);
+  const rScriptExecutionRef = useRef(null);
   const [consoleOutputs, setConsoleOutputs] = useState({ r: '', python: '', sql: '' });
   const [sqlResultSets, setSqlResultSets] = useState([]);
   const [activeSqlResultTab, setActiveSqlResultTab] = useState('output');
@@ -13715,6 +13906,8 @@ function App() {
     setRIdeChatMode(nextMode);
   };
   const rIdeChatModeLabel = rIdeChatFreeMode ? 'Free' : (rIdeChatDiscussionMode ? 'Discussion' : 'Code Gen');
+  const rIdeAgentId = activeLanguageWorkspace.ideAgentId === 'deseq2-agent' ? 'deseq2-agent' : 'r-editor-agent';
+  const setRIdeAgentId = (value) => updateLanguageWorkspace('ideAgentId', value === 'deseq2-agent' ? 'deseq2-agent' : 'r-editor-agent');
   const rIdePendingChange = activeLanguageWorkspace.idePendingChange;
   const setRIdePendingChange = (value) => updateLanguageWorkspace('idePendingChange', value);
   const geminiEditorHistory = activeLanguageWorkspace.geminiEditorHistory;
@@ -13736,6 +13929,7 @@ function App() {
     rExplorerSyncModeRef.current = rExplorerSyncMode;
   }, [rExplorerSyncMode]);
   const [isManualSyncActive, setIsManualSyncActive] = useState(false);
+  const manualSyncAllowedRef = useRef(false);
   const [rExplorerOverwriteActiveSheet, setRExplorerOverwriteActiveSheet] = useState(() => (
     window.localStorage.getItem(R_EXPLORER_OVERWRITE_ACTIVE_SHEET_STORAGE_KEY) === 'true'
   ));
@@ -18133,6 +18327,83 @@ ${historyContext || '(none)'}`;
     );
   };
 
+  const renderRIdeAgentControl = () => {
+    const agents = [
+      { id: 'r-editor-agent', label: 'General R', description: 'Agent' },
+      { id: 'deseq2-agent', label: 'DESeq2 specialist', description: 'Differential expression' }
+    ];
+    const openAgentInstructions = async (agent) => {
+      setIsRIdeAgentMenuOpen(false);
+      setIsPlotsOverlayOpen(false);
+      setIsFilesOverlayOpen(false);
+      setActiveLateralPanel('file_reader');
+      setIsLateralPanelOpen(true);
+      const instructionFileResult = await window.electronAPI?.getAgentInstructions?.(agent.id);
+      if (!instructionFileResult?.success || !instructionFileResult.path) {
+        setFileReaderError(instructionFileResult?.error || `Could not locate the ${agent.label} instruction file.`);
+        return;
+      }
+      await handleOpenFileReader(instructionFileResult.path);
+    };
+    return (
+      <div className="relative shrink-0" ref={rIdeAgentMenuRef}>
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={isRIdeAgentMenuOpen}
+          onClick={() => setIsRIdeAgentMenuOpen((previous) => !previous)}
+          disabled={isRIdeChatLoading}
+          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[10.5px] font-medium text-zinc-300 transition-colors hover:bg-[#1b1b1b] hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-600 disabled:cursor-not-allowed disabled:opacity-50"
+          title="Choose a subagent for this R chat"
+        >
+          <Bot size={12} className="shrink-0 text-zinc-500" />
+          <span>Subagent</span>
+          <ChevronDown size={10} className={`text-zinc-500 transition-transform ${isRIdeAgentMenuOpen ? 'rotate-180' : ''}`} />
+        </button>
+        {isRIdeAgentMenuOpen && (
+          <div
+            role="menu"
+            aria-label="R agents"
+            className="absolute left-0 top-full z-[260] mt-1 w-52 overflow-hidden rounded-lg bg-[#151515] py-1 shadow-[0_14px_36px_rgba(0,0,0,0.65)]"
+          >
+            {agents.map((agent) => {
+              const isSelected = agent.id === rIdeAgentId;
+              return (
+                <div key={agent.id} className={`flex items-center gap-1 px-1 ${isSelected ? 'bg-[#202020]' : ''}`}>
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={isSelected}
+                    onClick={() => {
+                      setRIdeAgentId(agent.id);
+                      setIsRIdeAgentMenuOpen(false);
+                    }}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-md px-2 py-2 text-left text-zinc-300 transition-colors hover:bg-[#1c1c1c] hover:text-zinc-100 focus-visible:outline-none focus-visible:bg-[#1c1c1c]"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-[11px] font-medium">{agent.label}</span>
+                      <span className="mt-0.5 block text-[10px] text-zinc-500">{agent.description}</span>
+                    </span>
+                    {isSelected && <Check size={12} className="shrink-0 text-zinc-300" />}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Open ${agent.label} instructions in File Reader`}
+                    title="Open instructions in File Reader"
+                    onClick={() => openAgentInstructions(agent)}
+                    className="shrink-0 rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-[#242424] hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-600"
+                  >
+                    <FileText size={12} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderREditorCliControl = () => (
     <button
       type="button"
@@ -18400,13 +18671,23 @@ ${historyContext || '(none)'}`;
 
     const includeDataExplorerContext = options?.includeDataExplorerContext === true
       || (options?.includeDataExplorerContext !== false && isDataExplorerConnected);
-    const datasetColumns = includeDataExplorerContext && Array.isArray(columns)
-      ? columns.map((columnName) => String(columnName || '').trim()).filter(Boolean)
+    const datasetColumnEntries = includeDataExplorerContext && Array.isArray(columns)
+      ? columns.map((columnName, index) => {
+        const key = String(columnName ?? '').trim();
+        return {
+          key,
+          name: key || `(blank header, column ${index + 1})`
+        };
+      })
       : [];
+    const datasetColumns = datasetColumnEntries.map((column) => column.key);
     const datasetRows = includeDataExplorerContext && Array.isArray(fullData) ? fullData : [];
     const activeDataExplorerSheetName = includeDataExplorerContext
       ? String(activeSheetName || '').trim()
       : '';
+    const workbookSheetNames = includeDataExplorerContext
+      ? normalizeSheetNames(datasetSheetsRef.current.length > 0 ? datasetSheetsRef.current : datasetSheets)
+      : [];
     const sourceDataExplorerFileName = includeDataExplorerContext
       ? String(file?.name || '').trim()
       : '';
@@ -18427,11 +18708,11 @@ ${historyContext || '(none)'}`;
       ? sanitizeRIdentifier(activeDataExplorerSheetName || sourceDataExplorerFileName || 'dataset')
       : '';
     const typeSampleRows = datasetRows.slice(0, 1200);
-    const schemaColumns = datasetColumns.slice(0, 60);
-    const previewColumns = datasetColumns.slice(0, 24);
+    const schemaColumns = datasetColumnEntries.slice(0, 60);
+    const previewColumns = datasetColumnEntries.slice(0, 24);
     const previewRows = datasetRows.slice(0, 8);
 
-    const datasetSchemaItems = schemaColumns.map((columnName) => {
+    const datasetSchemaItems = schemaColumns.map(({ key: columnName, name: displayName }) => {
       let observed = 0;
       let numericCount = 0;
       let logicalCount = 0;
@@ -18466,7 +18747,7 @@ ${historyContext || '(none)'}`;
       }
 
       return {
-        name: columnName,
+        name: displayName,
         inferred_type: inferredType,
         non_empty_observed: observed,
         examples: examples.slice(0, 4)
@@ -18475,8 +18756,8 @@ ${historyContext || '(none)'}`;
 
     const datasetPreviewRows = previewRows.map((row) => {
       const out = {};
-      previewColumns.forEach((columnName) => {
-        out[columnName] = normalizeDatasetCell(row?.[columnName]);
+      previewColumns.forEach(({ key: columnName, name: displayName }) => {
+        out[displayName] = normalizeDatasetCell(row?.[columnName]);
       });
       return out;
     });
@@ -18492,6 +18773,7 @@ ${historyContext || '(none)'}`;
         ...(sourceDatabaseTable ? [`source_database_table: ${sourceDatabaseTable}`] : []),
         ...(sourceDatabaseTable ? [`database_primary_keys: ${(databaseSource?.primaryKeys || []).join(', ') || '(none)'}`] : []),
         `active_sheet_name: ${activeDataExplorerSheetName || '(none)'}`,
+        `workbook_sheet_names: ${workbookSheetNames.length > 0 ? workbookSheetNames.join(', ') : '(not available)'}`,
         `source_file_name: ${sourceDataExplorerFileName || '(created/in-memory Data Explorer dataset)'}`,
         `source_file_path: ${sourceDatabaseTable ? '(not applicable; this table has no local file path)' : (sourceDataExplorerFilePath || '(not available)')}`,
         `preferred_r_dataframe_name: ${preferredDataFrameName || 'dataset'}`,
@@ -18508,7 +18790,7 @@ ${historyContext || '(none)'}`;
       ].join('\n')
       : '';
     const datasetFileCodegenInstruction = includeDataExplorerContext && sourceDataExplorerFilePath && !sourceDatabaseTable
-      ? `In code-generation mode, when the request uses the currently open DEM dataset, load it from this exact file path: ${sourceDataExplorerFilePath}. For Excel files, use the active sheet ${activeDataExplorerSheetName || '(use the supplied sheet name)'}. Reuse an existing load of this exact file in the editor; do not substitute a different file, guessed dataframe, or invented path.`
+      ? `In code-generation mode, when the request uses the currently open DEM dataset, load it from this exact file path: ${sourceDataExplorerFilePath}. For Excel files, use the active sheet ${activeDataExplorerSheetName || '(use the supplied sheet name)'} for the active dataset and inspect workbook_sheet_names before asking about other sheets. Reuse an existing load of this exact file in the editor; do not substitute a different file, guessed dataframe, or invented path.`
       : '';
 
     const datasetSchema = datasetSchemaItems.length > 0
@@ -20021,8 +20303,66 @@ ${historyContext || '(none)'}`;
 
       const localRequestBundle = buildRIdeLocalRequestBundle(normalizedInstruction, null, {
         includeHistory: !wantsFreshContext,
-        includeEditorContext: !wantsFreshContext
+        includeEditorContext: true
       });
+      let deSeq2WorkbookSheetContext = '';
+      if (editorLanguage === 'r' && rIdeAgentId === 'deseq2-agent') {
+        const workbookPath = String(localRequestBundle.contextPayload?.sourceDataExplorerFilePath || '').trim();
+        const activeWorkbookSheet = String(localRequestBundle.contextPayload?.activeDataExplorerSheetName || '').trim();
+        let workbookSheets = normalizeSheetNames(datasetSheetsRef.current.length > 0 ? datasetSheetsRef.current : datasetSheets);
+        const sourceDatabaseTable = String(localRequestBundle.contextPayload?.sourceDatabaseTable || '').trim();
+        if (!sourceDatabaseTable && workbookPath && /\.(?:xlsx|xlsm|xls)$/i.test(workbookPath)) {
+          if (workbookSheets.length <= 1 && window.electronAPI?.getFileMetadata) {
+            try {
+              const workbookMetadata = await window.electronAPI.getFileMetadata(workbookPath);
+              const discoveredSheets = normalizeSheetNames(workbookMetadata?.sheets);
+              if (!workbookMetadata?.error && discoveredSheets.length > 0) workbookSheets = discoveredSheets;
+            } catch {
+              // Keep the sheet list already supplied by DEM if a refresh is unavailable.
+            }
+          }
+          const likelyMetadataSheets = workbookSheets.filter((sheetName) => (
+            sheetName !== activeWorkbookSheet && /meta|sample|condition|design|pheno|coldata/i.test(sheetName)
+          ));
+          const sheetsToInspect = (likelyMetadataSheets.length > 0
+            ? likelyMetadataSheets
+            : (workbookSheets.length <= 4 ? workbookSheets.filter((sheetName) => sheetName !== activeWorkbookSheet) : [])
+          ).slice(0, 3);
+          const inspectedSheets = [];
+
+          for (const sheetName of sheetsToInspect) {
+            try {
+              const sheetData = await loadSheetDatasetFromFile(workbookPath, sheetName);
+              const sheetColumns = Array.isArray(sheetData.loadedColumns) ? sheetData.loadedColumns : [];
+              const previewRows = (Array.isArray(sheetData.loadedData) ? sheetData.loadedData : [])
+                .slice(0, 12)
+                .map((row) => Object.fromEntries(sheetColumns.slice(0, 16).map((columnName) => {
+                  const rawValue = row?.[columnName];
+                  const value = typeof rawValue === 'string'
+                    ? rawValue.slice(0, 120)
+                    : (rawValue == null || typeof rawValue === 'number' || typeof rawValue === 'boolean'
+                      ? rawValue
+                      : String(rawValue).slice(0, 120));
+                  return [columnName || '(blank header)', value];
+                })));
+              inspectedSheets.push({
+                sheet_name: sheetName,
+                columns: sheetColumns.slice(0, 24),
+                preview_rows: previewRows
+              });
+            } catch (error) {
+              inspectedSheets.push({ sheet_name: sheetName, inspection_error: error?.message || 'Could not load this sheet through DEM.' });
+            }
+          }
+
+          deSeq2WorkbookSheetContext = [
+            `Workbook path: ${workbookPath}`,
+            `Available sheets in DEM: ${workbookSheets.join(', ') || '(not available)'}`,
+            `Active count/data sheet: ${activeWorkbookSheet || '(not identified)'}`,
+            `Other relevant sheet previews: ${inspectedSheets.length > 0 ? JSON.stringify(inspectedSheets) : '(no metadata-like sheet identified in the available sheet list)'}`
+          ].join('\n');
+        }
+      }
       const activeChunk = getActiveRMarkdownChunk();
       const activeChunkCode = activeChunk
         ? String(rConsoleEditorRef.current.state.doc.sliceString(activeChunk.from, activeChunk.to) || '').trim()
@@ -20044,6 +20384,7 @@ ${historyContext || '(none)'}`;
       const strictContextPayload = {
         ...localRequestBundle.contextPayload,
         ...(activeChunk ? { editorCode: activeChunkCode, activeRMarkdownChunk: true, activeRMarkdownChunkIndex: activeChunk.index } : {}),
+        ...(deSeq2WorkbookSheetContext ? { workbookSheetContext: deSeq2WorkbookSheetContext } : {}),
         applyMode: nextMode,
         requestedInstruction: normalizedInstruction,
         fullScriptIntegrationMode
@@ -20075,6 +20416,9 @@ ${originalCodeForPrompt || '# (empty script)'}
 \`\`\``
         : normalizedInstruction}`;
 
+      const editorAgentId = editorLanguage === 'sql'
+        ? 'sql-editor-agent'
+        : (editorLanguage === 'python' ? 'python-editor-agent' : rIdeAgentId);
       const requestPayload = {
         instruction: effectiveInstruction,
         model: selectedModel,
@@ -20082,6 +20426,7 @@ ${originalCodeForPrompt || '# (empty script)'}
         discussionMode: rIdeChatDiscussionMode,
         language: editorLanguage,
         agentProfile: rEditorAgentProfile,
+        agentId: editorAgentId,
         history: localRequestBundle.history,
         context: scopedEditorContext,
         contextPayload: strictContextPayload,
@@ -20096,15 +20441,18 @@ ${originalCodeForPrompt || '# (empty script)'}
 
       const datasetSection = (() => {
         const datasetContextMeta = String(strictContextPayload.datasetContextMeta || '').trim();
-        if (!datasetContextMeta || datasetContextMeta === '(none)') return '';
+        const workbookSheetContext = String(strictContextPayload.workbookSheetContext || '').trim();
+        if ((!datasetContextMeta || datasetContextMeta === '(none)') && !workbookSheetContext) return '';
         const datasetSchema = String(strictContextPayload.datasetSchema || '').trim();
         const datasetPreview = String(strictContextPayload.datasetPreview || '').trim();
         const datasetSelectedColumns = String(strictContextPayload.datasetSelectedColumns || '').trim();
-        return `\nDATASET_CONTEXT:\n${datasetContextMeta}\n\nDATASET_SCHEMA:\n${datasetSchema || '(none)'}\n\nDATASET_PREVIEW_ROWS:\n${datasetPreview || '(none)'}${datasetSelectedColumns ? `\n\nSELECTED_COLUMNS_IN_EXPLORER: ${datasetSelectedColumns}` : ''}`;
+        return `${datasetContextMeta && datasetContextMeta !== '(none)'
+          ? `\nDATASET_CONTEXT:\n${datasetContextMeta}\n\nDATASET_SCHEMA:\n${datasetSchema || '(none)'}\n\nDATASET_PREVIEW_ROWS:\n${datasetPreview || '(none)'}${datasetSelectedColumns ? `\n\nSELECTED_COLUMNS_IN_EXPLORER: ${datasetSelectedColumns}` : ''}`
+          : ''}${workbookSheetContext ? `\n\nWORKBOOK_SHEET_INSPECTION:\n${workbookSheetContext}` : ''}`;
       })();
       const shouldReviewAnswer = orchestrationMode && !rIdeChatDiscussionMode;
-      const editorAgentId = editorLanguage === 'sql' ? 'sql-editor-agent' : (editorLanguage === 'python' ? 'python-editor-agent' : 'r-editor-agent');
-      const editorAgentInstructionResponse = (!rIdeChatFreeMode || shouldReviewAnswer)
+      const shouldLoadEditorInstructions = !rIdeChatFreeMode || shouldReviewAnswer || editorAgentId === 'deseq2-agent';
+      const editorAgentInstructionResponse = shouldLoadEditorInstructions
         ? await window.electronAPI?.getAgentInstructions?.(editorAgentId)
         : null;
       const editorAgentInstructions = String(editorAgentInstructionResponse?.instructions || '').trim();
@@ -20121,7 +20469,7 @@ ${originalCodeForPrompt || '# (empty script)'}
           try {
             const response = await window.electronAPI.generateLocalRCode({
               ...requestPayload,
-              instruction: `${nextInstruction}${handoffPromptContext}${rIdeChatFreeMode && shouldReviewAnswer && editorAgentInstructions
+              instruction: `${nextInstruction}${handoffPromptContext}${rIdeChatFreeMode && (shouldReviewAnswer || editorAgentId === 'deseq2-agent') && editorAgentInstructions
                 ? `\n\nAPPLICABLE EDITOR AGENT MARKDOWN INSTRUCTIONS (follow when relevant to this request):\n${editorAgentInstructions}`
                 : ''}`
             });
@@ -20155,9 +20503,9 @@ ${originalCodeForPrompt || '# (empty script)'}
             ? `You are the SQL expert for the currently connected database. Answer questions about the connected database and tables currently open in DEM directly from the supplied context, including how many tables are open. Keep the currently selected DEM table as the default target and treat other opened tables as references. Generate SQL for a requested database operation; do not invent an operation when the user only asks a question. When SQL is requested, return one runnable statement in a fenced sql block and keep explanations brief. Never return R or Python code, assign SQL to a variable, or wrap SQL in a string. Never claim a query ran; the user runs it from the editor. Ground identifiers in the supplied database context when available. The Data Explorer grid access mode does not restrict Advanced mode SQL.\n\n## SQL Editor Agent Instructions\n${editorAgentInstructions}`
             : `You are the SQL code generator for the currently connected database. Treat every user message as a request to generate SQL. For requests to show, list, or count information, write a query that returns that information instead of answering conversationally. Use the connected dialect and supplied database schema, with the selected DEM table as the default target. Return only runnable SQL in one fenced sql block, with no prose or explanation. Never return R or Python code, assign SQL to a variable, wrap SQL in a string, invent identifiers, or claim the query ran. The user runs generated SQL from the editor.\n\n## SQL Editor Agent Instructions\n${editorAgentInstructions}`)
           : (editorLanguage === 'r'
-            ? `You are a friendly, highly experienced R and data science expert. You are the user's colleague and mentor. Respond naturally to conceptual questions and greetings; provide code only when requested. For code requests, follow the R Editor Agent instructions and the current editor task's output rules. Keep explanations concise and clear.
+            ? `You are a friendly, highly experienced R and data science expert. You are the user's colleague and mentor. The current R script is supplied below in CURRENT_EDITOR_CODE; inspect it before asking the user to paste code, and ask only if that section is empty. Respond naturally to conceptual questions and greetings; provide code only when requested. For code requests, follow the selected R agent instructions and the current editor task's output rules. Keep explanations concise and clear.
 
-## R Editor Agent Instructions
+## ${rIdeAgentId === 'deseq2-agent' ? 'General R and DESeq2 Specialist' : 'R Editor Agent'} Instructions
 ${editorAgentInstructions}`
             : `You are a friendly, highly experienced ${editorLanguageLabel} and data science expert. You are the user's colleague and mentor — warm, approachable, and deeply knowledgeable in ${editorLanguageLabel}, statistics, data analysis, machine learning, and scientific computing.
 
@@ -20188,7 +20536,7 @@ ${editorAgentInstructions}`);
 - If the user asks for code, provide it conversationally and explain it when useful. Do not modify the editor automatically; the user can append a matching-language code block with its Apply button.
 - Be clear, warm, and concise.`;
 
-        const freeModeReviewInstructions = rIdeChatFreeMode && shouldReviewAnswer && editorAgentInstructions
+        const freeModeReviewInstructions = rIdeChatFreeMode && (shouldReviewAnswer || editorAgentId === 'deseq2-agent') && editorAgentInstructions
           ? `\n\n## Applicable Editor Agent Markdown Instructions\nFollow these instructions whenever the request concerns editor code, datasets, or this agent's workflow. Keep unrelated Free Chat answers general.\n\n${editorAgentInstructions}`
           : '';
 
@@ -20352,8 +20700,8 @@ ${onlineHistoryContext || '(none)'}
 ATTACHED_FILES_AND_IMAGES:
 ${attachmentPromptContext || '(none)'}`;
 
-        // Truncate safely to prevent web UI textarea limits (usually 8-10k) from blocking injection
-        const promptLimit = pendingHandoff ? 48000 : (rIdeChatFreeMode ? 48000 : 8000);
+        // Keep enough room for agent instructions and the active editor source before trimming optional context.
+        const promptLimit = 48000;
         if (onlinePrompt.length > promptLimit) {
           console.warn(`[IDE Chat] Prompt length (${onlinePrompt.length}) exceeds safe limit. Truncating context...`);
           onlinePrompt = onlinePrompt.substring(0, promptLimit) + '\n...[Context Truncated for Size]...';
@@ -21460,6 +21808,7 @@ ${draft}`;
             AI Assistant
           </h3>
           {renderREditorOrchestrationControl()}
+          {editorLanguage === 'r' && renderRIdeAgentControl()}
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -21479,8 +21828,8 @@ ${draft}`;
       <div className="flex-1 min-h-[220px] relative overflow-hidden">
         <div
           ref={rIdeChatScrollRef}
-          className="absolute inset-0 overflow-y-auto custom-scrollbar px-3.5 py-4"
-          style={{ background: '#131313', display: 'flex', flexDirection: 'column', gap: '10px', overflowAnchor: 'none', scrollbarGutter: 'stable', scrollBehavior: 'auto' }}
+          className="absolute inset-0 overflow-y-auto overscroll-contain custom-scrollbar px-3.5 py-4"
+          style={{ background: '#131313', display: 'flex', flexDirection: 'column', gap: '10px', overflowAnchor: 'none', overscrollBehaviorY: 'contain', scrollbarGutter: 'stable', scrollBehavior: 'auto' }}
         >
             {/* Model switch indicator at the very top if not already shown in history */}
             {(!rIdeChatMessages.length || !rIdeChatMessages.some(m => m.switchModel)) && (
@@ -22057,14 +22406,21 @@ ${draft}`;
     } = options;
     // A terminal marker can arrive after the UI state changed. Always honor
     // the current Connect switch at the final mutation point.
-    const shouldSyncToExplorer = Boolean(
+    let shouldSyncToExplorer = Boolean(
       syncToExplorer
       && isDataExplorerConnectedRef.current
-      && (rExplorerSyncModeRef.current === 'auto' || manualRequest)
+      && (rExplorerSyncModeRef.current === 'auto' || (manualRequest && manualSyncAllowedRef.current))
     );
     try {
       const result = await window.electronAPI.getFileMetadata(filePath);
       if (result && !result.error && Array.isArray(result.fullData)) {
+        // Recheck after the asynchronous file read so Stop Sync or a mode
+        // change can cancel a pending manual writeback.
+        shouldSyncToExplorer = Boolean(
+          shouldSyncToExplorer
+          && isDataExplorerConnectedRef.current
+          && (rExplorerSyncModeRef.current === 'auto' || (manualRequest && manualSyncAllowedRef.current))
+        );
         const knownSheets = normalizeSheetNames(datasetSheetsRef.current);
         const currentSheet = String(activeSheetNameRef.current || activeSheetName || knownSheets[0] || '').trim();
         const incomingDfName = String(dfName || '').trim();
@@ -22289,8 +22645,35 @@ ${draft}`;
         // just because an automatic data-frame sync is also in flight.
         if (plainText && (!hasInternalSyncCode || isExplorerLoadEcho)) {
           const printCapture = pendingRPrintCaptureRef.current;
+          let capturePrimaryPromptSeen = false;
           if (printCapture && editorLanguage === 'r') {
-            printCapture.text += plainText;
+            const captureResult = consumeRConsoleCaptureChunk(printCapture, plainText);
+            plainText = captureResult.text;
+            capturePrimaryPromptSeen = captureResult.primaryPromptSeen;
+            const createdSheets = [];
+            if (
+              isDataExplorerConnectedRef.current
+              && (rExplorerSyncModeRef.current === 'auto' || manualSyncAllowedRef.current)
+            ) {
+              captureResult.outputs.forEach((outputText) => {
+                const lines = String(outputText || '').split('\n');
+                const printedTable = parseRPrintedTable(lines);
+                const outputColumns = printedTable?.columns || ['R Output'];
+                const outputRows = printedTable?.rows || lines.map((line) => ({ 'R Output': line }));
+                if (!outputRows.length) return;
+                const applied = applyTransformedDataset(outputRows, outputColumns, 'R_console_output', { createSheet: true });
+                if (applied?.applied) createdSheets.push(applied.sheetName);
+              });
+            }
+            if (createdSheets.length) {
+              setShowViewer(true);
+              setViewerNotice({
+                type: 'success',
+                text: createdSheets.length === 1
+                  ? `Added R output to new sheet "${createdSheets[0]}".`
+                  : `Added ${createdSheets.length} R outputs to new sheets: ${createdSheets.join(', ')}.`
+              });
+            }
           }
           let displayText = plainText;
           if (isExplorerLoadEcho) {
@@ -22335,36 +22718,31 @@ ${draft}`;
               return updated;
             });
           }
-          const promptMatches = Array.from(plainText.matchAll(/(?:^|\n)(>>>|\.\.\.|[>+])\s/g));
-          if (promptMatches.length > 0) {
-            const lastPrompt = promptMatches[promptMatches.length - 1]?.[1];
+          const promptMatch = plainText.match(/(?:^|\n)(>>>|\.\.\.|[>+])[\t ]+$/)
+            || (capturePrimaryPromptSeen ? ['', '>'] : null);
+          if (promptMatch) {
+            const lastPrompt = promptMatch[1];
             if (lastPrompt === '+' || lastPrompt === '...') {
               setRPromptState('continuation');
             } else if (lastPrompt === '>' || lastPrompt === '>>>') {
-              setRPromptState('ready');
-              setRConsoleRunning(false);
-              if (editorLanguage === 'r' && pendingRPrintCaptureRef.current) {
-                const completedCapture = pendingRPrintCaptureRef.current;
-                pendingRPrintCaptureRef.current = null;
-                let capturedText = String(completedCapture.text || '').replace(/\r/g, '');
-                const firstLineEnd = capturedText.indexOf('\n');
-                const firstLine = firstLineEnd < 0 ? capturedText : capturedText.slice(0, firstLineEnd);
-                if (firstLine.replace(/^\s*>\s*/, '').trim() === String(completedCapture.command || '').trim()) {
-                  capturedText = firstLineEnd < 0 ? '' : capturedText.slice(firstLineEnd + 1);
+              const activeCapture = editorLanguage === 'r' ? pendingRPrintCaptureRef.current : null;
+              const activeExecution = rScriptExecutionRef.current;
+              if (activeCapture && activeExecution?.activeCapture === activeCapture) {
+                if (activeCapture.completed && !activeCapture.advanced) {
+                  advanceRScriptExecution(activeCapture);
+                } else {
+                  // Keep the run active until the current result is committed
+                  // and the next expression has been sent.
+                  setRPromptState('busy');
+                  setRConsoleRunning(true);
                 }
-                const outputLines = capturedText
-                  .replace(/(?:\n)?\s*>\s*$/, '')
-                  .split('\n');
-                while (outputLines.length && !outputLines[0].trim()) outputLines.shift();
-                while (outputLines.length && !outputLines[outputLines.length - 1].trim()) outputLines.pop();
-                if (isDataExplorerConnectedRef.current && outputLines.length) {
-                  const printedTable = parseRPrintedTable(outputLines);
-                  const outputColumns = printedTable?.columns || ['R Output'];
-                  const outputRows = printedTable?.rows || outputLines.map((line) => ({ 'R Output': line }));
-                  const applied = applyTransformedDataset(outputRows, outputColumns, 'R_console_output', { createSheet: true });
-                  if (applied?.applied) {
-                    setShowViewer(true);
-                    setViewerNotice({ type: 'success', text: `Added R console output to new sheet "${applied.sheetName}".` });
+              } else {
+                setRPromptState('ready');
+                setRConsoleRunning(false);
+                if (activeCapture?.completed) {
+                  pendingRPrintCaptureRef.current = null;
+                  if (rConsolePendingCommandRef.current === activeCapture.command) {
+                    rConsolePendingCommandRef.current = '';
                   }
                 }
               }
@@ -23082,12 +23460,14 @@ except Exception as _ngr_error:
     // Send to backend
     if (window.electronAPI?.sendRConsole) {
       try {
-        pendingRPrintCaptureRef.current = isDataExplorerConnectedRef.current
-          ? { command: codeToRun, text: '' }
-          : null;
-        setRPromptState('busy');
-        setRConsoleRunning(true);
-        await window.electronAPI.sendRConsole(codeToRun);
+        if (isDataExplorerConnectedRef.current) {
+          await startRScriptExecution(codeToRun, 'editor');
+        } else {
+          pendingRPrintCaptureRef.current = null;
+          setRPromptState('busy');
+          setRConsoleRunning(true);
+          await window.electronAPI.sendRConsole(codeToRun);
+        }
 
         // Capture the post-execution workspace in temporary Data Memory without
         // syncing it into Data Explorer unless the user enabled Connect.
@@ -23110,6 +23490,44 @@ except Exception as _ngr_error:
       }
     }
   };
+
+  const runPendingRCodeBlock = async (diffLine, diffIndex) => {
+    const pending = rIdePendingChange;
+    const proposedCode = String(pending?.code || '');
+    const unifiedDiff = Array.isArray(pending?.unifiedDiff) ? pending.unifiedDiff : [];
+    if (!proposedCode.trim() || !Number.isInteger(diffIndex)) return;
+
+    const clickedLine = diffLine || unifiedDiff[diffIndex];
+    const clickedLineNumber = Number(clickedLine?.newLine);
+    const matchingChunk = Number.isFinite(clickedLineNumber)
+      ? findAllRMarkdownChunks(proposedCode).find((chunk) => (
+        proposedCode.slice(0, chunk.lineFrom).split('\n').length === clickedLineNumber
+      ))
+      : null;
+
+    if (matchingChunk) {
+      if (matchingChunk.code.trim()) {
+        await runEditorSelection(matchingChunk.code, { chunkIndex: matchingChunk.index });
+      }
+      return;
+    }
+
+    // For ordinary scripts, run only the contiguous added section associated
+    // with this Run button instead of executing the entire proposed file.
+    let start = diffIndex;
+    let end = diffIndex;
+    while (start > 0 && unifiedDiff[start - 1]?.type === 'add') start -= 1;
+    while (end + 1 < unifiedDiff.length && unifiedDiff[end + 1]?.type === 'add') end += 1;
+    const blockCode = unifiedDiff
+      .slice(start, end + 1)
+      .filter((line) => line?.type === 'add')
+      .map((line) => String(line.text || ''))
+      .join('\n')
+      .replace(/^\s*```[^\n]*$/gm, '')
+      .trim();
+    if (blockCode) await runEditorSelection(blockCode);
+  };
+
   const handlePipInstall = async (targetPackage) => {
     const pkg = (typeof targetPackage === 'string' ? targetPackage : pipInstallInput).trim();
     if (!pkg || pipInstalling) return;
@@ -23166,6 +23584,80 @@ except Exception as _ngr_error:
     }
   };
 
+  const sendRScriptExecutionStep = async (execution) => {
+    if (!execution || rScriptExecutionRef.current !== execution) return false;
+    const expression = execution.expressions[execution.index];
+    if (!expression) return false;
+    const preparedRCommand = prepareRCommandOutputCapture(expression, true);
+    execution.activeCapture = preparedRCommand.capture;
+    pendingRPrintCaptureRef.current = preparedRCommand.capture;
+    if (execution.origin === 'console') rConsolePendingCommandRef.current = expression;
+    setRPromptState('busy');
+    setRConsoleRunning(true);
+
+    try {
+      const response = await window.electronAPI.sendRConsole(preparedRCommand.command);
+      if (response?.success === false) throw new Error(response.error || 'R console rejected the command.');
+      return true;
+    } catch (error) {
+      rScriptExecutionRef.current = null;
+      pendingRPrintCaptureRef.current = null;
+      rConsolePendingCommandRef.current = '';
+      setRPromptState('ready');
+      setRConsoleRunning(false);
+      setRConsoleOutput((previous) => `${previous}\n[Console Error] ${error.message}\n`);
+      return false;
+    }
+  };
+
+  const advanceRScriptExecution = (completedCapture) => {
+    const execution = rScriptExecutionRef.current;
+    if (!execution || execution.activeCapture !== completedCapture) return;
+    completedCapture.advanced = true;
+    execution.index += 1;
+    if (execution.index >= execution.expressions.length) {
+      rScriptExecutionRef.current = null;
+      pendingRPrintCaptureRef.current = null;
+      rConsolePendingCommandRef.current = '';
+      setRPromptState('ready');
+      setRConsoleRunning(false);
+      return;
+    }
+
+    // Let DEM render each step's result before R starts the next expression.
+    setRPromptState('busy');
+    setRConsoleRunning(true);
+    setTimeout(() => {
+      if (rScriptExecutionRef.current === execution) {
+        sendRScriptExecutionStep(execution);
+      }
+    }, 1000);
+  };
+
+  const startRScriptExecution = async (source, origin) => {
+    if (rScriptExecutionRef.current) return false;
+    if (rConsolePromptStateRef.current !== 'ready') {
+      rConsolePendingCommandRef.current = '';
+      setViewerNotice({ type: 'warning', text: 'Wait for the R console prompt before running another script.' });
+      return false;
+    }
+    const expressions = splitRScriptIntoTopLevelExpressions(source);
+    if (!expressions.length) {
+      rConsolePendingCommandRef.current = '';
+      return false;
+    }
+    const execution = {
+      source: String(source || ''),
+      expressions,
+      index: 0,
+      origin,
+      activeCapture: null
+    };
+    rScriptExecutionRef.current = execution;
+    if (origin === 'editor') rConsolePendingCommandRef.current = '';
+    return sendRScriptExecutionStep(execution);
+  };
+
   // Updated persistent R runner
   const runRConsole = async () => {
     const raw = rConsoleInput;
@@ -23190,14 +23682,16 @@ except Exception as _ngr_error:
     setRConsoleHistoryIndex(-1);
     setRConsoleInput('');
     rConsolePendingCommandRef.current = code;
-    pendingRPrintCaptureRef.current = editorLanguage === 'r' && isDataExplorerConnectedRef.current
-      ? { command: code, text: '' }
-      : null;
-    setRPromptState('busy');
-    setRConsoleRunning(true);
 
     try {
-      await window.electronAPI.sendRConsole(code);
+      if (editorLanguage === 'r' && isDataExplorerConnectedRef.current) {
+        await startRScriptExecution(code, 'console');
+      } else {
+        pendingRPrintCaptureRef.current = null;
+        setRPromptState('busy');
+        setRConsoleRunning(true);
+        await window.electronAPI.sendRConsole(code);
+      }
 
       // Capture the post-execution workspace in temporary Data Memory without
       // syncing it into Data Explorer unless the user enabled Connect.
@@ -23226,7 +23720,9 @@ except Exception as _ngr_error:
       pendingRPrintCaptureRef.current = null;
       setRConsoleOutput(prev => prev + `\n[IPC Error] ${err.message}\n`);
     } finally {
-      setTimeout(() => setRConsoleRunning(false), 200);
+      if (!rScriptExecutionRef.current) {
+        setTimeout(() => setRConsoleRunning(false), 200);
+      }
     }
   };
 
@@ -23457,19 +23953,28 @@ except Exception as _ngr_error:
 
   const handleManualSync = async () => {
     if (isManualSyncActive) {
+      manualSyncAllowedRef.current = false;
       setIsManualSyncActive(false);
       return;
     }
     if (rExplorerSyncMode !== 'manual' || editorLanguage !== 'r' || !isDataExplorerConnectedRef.current || !isRSyncPromptReady) return;
+    manualSyncAllowedRef.current = true;
+    setIsManualSyncActive(true);
     const didSync = await syncRDataToExplorer({ manualRequest: true });
-    if (didSync) setIsManualSyncActive(true);
+    if (!didSync) {
+      manualSyncAllowedRef.current = false;
+      setIsManualSyncActive(false);
+    }
   };
 
   const handleDataExplorerConnectionToggle = () => {
     setIsDataExplorerConnected((previous) => {
       const next = !previous;
       isDataExplorerConnectedRef.current = next;
-      if (!next) setIsManualSyncActive(false);
+      if (!next) {
+        manualSyncAllowedRef.current = false;
+        setIsManualSyncActive(false);
+      }
       return next;
     });
   };
@@ -23477,7 +23982,9 @@ except Exception as _ngr_error:
   const handleRExplorerSyncModeToggle = () => {
     setRExplorerSyncMode((previous) => {
       const next = previous === 'auto' ? 'manual' : 'auto';
-      if (next === 'manual') setIsManualSyncActive(false);
+      manualSyncAllowedRef.current = false;
+      setIsManualSyncActive(false);
+      rExplorerSyncModeRef.current = next;
       return next;
     });
   };
@@ -35327,17 +35834,61 @@ except Exception as _ngr_error:
       setViewerNotice({ type: 'error', text: 'XLSX save API is not available in this build.' });
       return;
     }
-    const rowsToSave = options?.useFullData ? fullData : selectedDataRows;
-    if (!Array.isArray(rowsToSave) || rowsToSave.length === 0 || !Array.isArray(columns) || columns.length === 0) {
+    if (!Array.isArray(fullData) || !Array.isArray(columns) || columns.length === 0) {
       setViewerNotice({ type: 'error', text: 'No dataset is available to save.' });
       return;
     }
 
     setIsSavingDatasetXlsx(true);
     try {
+      const sheetNames = normalizeSheetNames([
+        ...(Array.isArray(datasetSheetsRef.current) ? datasetSheetsRef.current : datasetSheets),
+        activeSheetNameRef.current || activeSheetName
+      ]);
+      const exportSheets = [];
+      for (const sheetName of sheetNames) {
+        let sheetDataset = sheetName === (activeSheetNameRef.current || activeSheetName)
+          ? { columns, rows: fullData }
+          : sheetDatasetCacheRef.current[sheetName];
+
+        if (!sheetDataset && file?.path && window.electronAPI?.getFileMetadata) {
+          try {
+            const loaded = await loadSheetDatasetFromFile(file.path, sheetName);
+            sheetDataset = { columns: loaded.loadedColumns, rows: loaded.loadedData };
+          } catch (error) {
+            throw new Error(`Could not load sheet "${sheetName}" for export: ${error.message}`);
+          }
+        }
+
+        const sheetColumns = Array.isArray(sheetDataset?.columns)
+          ? sheetDataset.columns.map((column) => String(column))
+          : [];
+        const sheetRows = Array.isArray(sheetDataset?.rows) ? sheetDataset.rows : [];
+        if (!sheetColumns.length) {
+          throw new Error(`Sheet "${sheetName}" has no columns to export.`);
+        }
+        exportSheets.push({
+          name: sheetName,
+          columns: sheetColumns,
+          rows: sheetRows,
+          columnColors: sheetName === (activeSheetNameRef.current || activeSheetName)
+            && options?.columnColors && typeof options.columnColors === 'object'
+            ? options.columnColors
+            : undefined,
+          columnWidths: sheetName === (activeSheetNameRef.current || activeSheetName)
+            && options?.columnWidths && typeof options.columnWidths === 'object'
+            ? options.columnWidths
+            : undefined
+        });
+      }
+
+      if (!exportSheets.length) {
+        setViewerNotice({ type: 'error', text: 'No dataset sheets are available to save.' });
+        return;
+      }
+
       const response = await window.electronAPI.saveDatasetXlsx({
-        rows: rowsToSave,
-        columns,
+        sheets: exportSheets,
         sourcePath: file?.path || '',
         suggestedName: file?.name || 'data_explorer',
         fontSize: options?.fontSize,
@@ -35358,14 +35909,15 @@ except Exception as _ngr_error:
         return;
       }
 
-      const rowCount = Number.isFinite(Number(response.rowCount)) ? Number(response.rowCount) : rowsToSave.length;
-      const columnCount = Number.isFinite(Number(response.columnCount)) ? Number(response.columnCount) : columns.length;
+      const sheetCount = Number.isFinite(Number(response.sheetCount)) ? Number(response.sheetCount) : exportSheets.length;
+      const rowCount = Number.isFinite(Number(response.rowCount))
+        ? Number(response.rowCount)
+        : exportSheets.reduce((total, sheet) => total + sheet.rows.length, 0);
       const savedPath = response.filePath ? String(response.filePath) : '';
       const fileName = savedPath ? savedPath.split(/[/\\]/).pop() : 'dataset.xlsx';
-      const selectionNote = options?.useFullData ? '' : (hasCustomRowSelection ? ' (selected rows only)' : '');
       setViewerNotice({
         type: 'success',
-        text: `Saved ${rowCount} row(s), ${columnCount} column(s) to "${fileName}"${selectionNote}. Original uploaded file was not changed.`
+        text: `Saved ${sheetCount} sheet(s) with ${rowCount} total row(s) to "${fileName}". Original uploaded file was not changed.`
       });
     } catch (err) {
       setViewerNotice({ type: 'error', text: err.message || 'Failed to save XLSX file.' });
@@ -36389,9 +36941,53 @@ except Exception as _ngr_error:
     return true;
   };
 
-  const handleInlineCellRangeEdit = async (changes = []) => {
+  const handleInlineCellRangeEdit = async (changes = [], options = {}) => {
     const currentRows = Array.isArray(fullDataRef.current) ? fullDataRef.current : [];
-    if (!Array.isArray(changes) || changes.length === 0) return 0;
+    const rangeChanges = Array.isArray(changes) ? changes : [];
+    const columnRenameMap = new Map(
+      (Array.isArray(options?.columnRenames) ? options.columnRenames : [])
+        .map((entry) => [String(entry?.from || '').trim(), String(entry?.to || '').trim()])
+        .filter(([fromColumn, toColumn]) => fromColumn && toColumn && fromColumn !== toColumn && columns.includes(fromColumn))
+    );
+    const nextColumns = columns.map((columnName) => columnRenameMap.get(columnName) || columnName);
+    const newColumnNames = Array.from(new Set(
+      (Array.isArray(options?.newColumnNames) ? options.newColumnNames : [])
+        .map((columnName) => String(columnName || '').trim())
+        .filter((columnName) => columnName && !nextColumns.includes(columnName))
+    ));
+    nextColumns.push(...newColumnNames);
+    const includeColumnNames = Array.from(new Set(
+      (Array.isArray(options?.includeColumnNames) ? options.includeColumnNames : [])
+        .map((columnName) => String(columnName || '').trim())
+        .filter((columnName) => nextColumns.includes(columnName))
+    ));
+    const originalColumnForName = new Map(
+      Array.from(columnRenameMap.entries()).map(([fromColumn, toColumn]) => [toColumn, fromColumn])
+    );
+    const requestedRowCount = Number(options?.ensureRowCount);
+    const targetRowCount = Number.isInteger(requestedRowCount)
+      ? Math.max(currentRows.length, requestedRowCount)
+      : currentRows.length;
+    const hasGridExpansion = columnRenameMap.size > 0 || newColumnNames.length > 0 || targetRowCount > currentRows.length;
+    if (rangeChanges.length === 0 && !hasGridExpansion) return 0;
+
+    const workingRows = currentRows.map((row) => {
+      const nextRow = { ...(row || {}) };
+      columnRenameMap.forEach((toColumn, fromColumn) => {
+        if (Object.prototype.hasOwnProperty.call(nextRow, fromColumn)) {
+          nextRow[toColumn] = nextRow[fromColumn];
+          delete nextRow[fromColumn];
+        }
+      });
+      newColumnNames.forEach((columnName) => { nextRow[columnName] = ''; });
+      return nextRow;
+    });
+    while (workingRows.length < targetRowCount) {
+      workingRows.push(nextColumns.reduce((row, columnName) => {
+        row[columnName] = '';
+        return row;
+      }, {}));
+    }
 
     const numericColumnCache = new Map();
     const getNumericColumn = (columnName) => {
@@ -36399,7 +36995,8 @@ except Exception as _ngr_error:
       const sampleLimit = Math.min(currentRows.length, 256);
       const nonEmptyValues = [];
       for (let index = 0; index < sampleLimit; index += 1) {
-        const value = currentRows[index]?.[columnName];
+        const sourceColumnName = originalColumnForName.get(columnName) || columnName;
+        const value = currentRows[index]?.[sourceColumnName];
         if (value === undefined || value === null || String(value).trim() === '') continue;
         nonEmptyValues.push(value);
         if (nonEmptyValues.length >= 32) break;
@@ -36410,19 +37007,19 @@ except Exception as _ngr_error:
       return isNumeric;
     };
 
-    const nextRows = [...currentRows];
+    const nextRows = [...workingRows];
     const changedRows = new Map();
     const changedCells = new Set();
     const deltas = [];
     let appliedCount = 0;
     let naInputCount = 0;
-    for (const change of changes) {
+    for (const change of rangeChanges) {
       const rowIndex = Number(change?.rowIndex);
       const columnName = String(change?.columnName || '').trim();
-      if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= currentRows.length || !columns.includes(columnName)) continue;
+      if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= workingRows.length || !nextColumns.includes(columnName)) continue;
       const cellKey = `${rowIndex}::${columnName}`;
       if (changedCells.has(cellKey)) continue;
-      const sourceRow = changedRows.get(rowIndex) || currentRows[rowIndex] || {};
+      const sourceRow = changedRows.get(rowIndex) || workingRows[rowIndex] || {};
       const currentValue = sourceRow[columnName];
       const nextValueText = String(change?.nextValue ?? '');
       const trimmedNextValue = nextValueText.trim();
@@ -36456,19 +37053,72 @@ except Exception as _ngr_error:
     if (naInputCount > 0) {
       setViewerNotice({ type: 'warning', text: `Converted ${naInputCount} pasted NA value(s) to missing values in DEM.` });
     }
-    if (appliedCount === 0) return 0;
+    if (appliedCount === 0 && !hasGridExpansion) return 0;
     if (naInputCount === 0 && viewerNotice?.type === 'na-import') setViewerNotice(null);
     changedRows.forEach((row, rowIndex) => {
       nextRows[rowIndex] = row;
     });
     pendingCellUndoDeltasRef.current.push(...deltas);
     markSheetDatasetDirty();
+    if (targetRowCount > currentRows.length) {
+      setDatasetRowNames((previous) => {
+        const nextNames = Array.isArray(previous) && previous.length === currentRows.length
+          ? [...previous]
+          : Array.from({ length: currentRows.length }, () => '');
+        while (nextNames.length < targetRowCount) nextNames.push('');
+        return nextNames;
+      });
+    }
     fullDataRef.current = nextRows;
     setFullData(nextRows);
+    const renamedReference = (columnName) => columnRenameMap.get(columnName) || columnName;
+    if (columnRenameMap.size > 0) {
+      setRenameColumnNameFrom((previous) => renamedReference(previous));
+      setRenameColumnNameTo((previous) => renamedReference(previous));
+      setDeleteColumnTarget((previous) => renamedReference(previous));
+      setMergeColumnA((previous) => renamedReference(previous));
+      setMergeColumnB((previous) => renamedReference(previous));
+      setFilterColumn((previous) => renamedReference(previous));
+      setSortColumn((previous) => renamedReference(previous));
+      setReshapeIdColumn((previous) => renamedReference(previous));
+      setSeparateSourceColumn((previous) => renamedReference(previous));
+      setGroupByColumn((previous) => renamedReference(previous));
+      setGroupByColumns((previous) => Array.from(new Set(
+        (Array.isArray(previous) ? previous : []).map(renamedReference)
+      )));
+      setGroupBySummaryColumn((previous) => renamedReference(previous));
+      setGroupVar((previous) => renamedReference(previous));
+      setGroupVar2((previous) => renamedReference(previous));
+      setResponseVar((previous) => renamedReference(previous));
+      setSubjectVar((previous) => renamedReference(previous));
+      setPredictors((previous) => Array.isArray(previous) ? Array.from(new Set(previous.map(renamedReference))) : previous);
+      setScatterVarX((previous) => renamedReference(previous));
+      setScatterVarY((previous) => renamedReference(previous));
+      setExploratoryXVar((previous) => renamedReference(previous));
+      setExploratoryYVar((previous) => renamedReference(previous));
+    }
+    if (columnRenameMap.size > 0 || newColumnNames.length > 0 || includeColumnNames.length > 0) {
+      setSelectedColumns((previous) => orderSelectedColumnsByReference(
+        Array.from(new Set([
+          ...(Array.isArray(previous) ? previous : []).map(renamedReference),
+          ...newColumnNames,
+          ...includeColumnNames
+        ])),
+        nextColumns
+      ));
+    }
+    if (columnRenameMap.size > 0 || newColumnNames.length > 0) {
+      setColumns(nextColumns);
+      setDplyrTidyrPipeline(buildDplyrTidyrTemplate(
+        nextColumns,
+        columnRenameMap.get(groupVar) || groupVar,
+        columnRenameMap.get(responseVar) || responseVar
+      ));
+    }
     setResult(null);
     setError(null);
     // Propagate the DEM range edit into the connected R/Python dataframe.
-    syncExplorerToRConsole(null, activeSheetName, { columns, rows: nextRows });
+    syncExplorerToRConsole(null, activeSheetName, { columns: nextColumns, rows: nextRows });
     return appliedCount;
   };
 
@@ -38744,7 +39394,7 @@ except Exception as _ngr_error:
                         onApprove={handleApproveRIdeChange}
                         onReject={handleRejectRIdeChange}
                         onRunChunk={editorLanguage === 'r' && rIdePendingChange?.code
-                          ? () => runEditorSelection(rIdePendingChange.code)
+                          ? runPendingRCodeBlock
                           : null}
                         isLoading={isRIdeChatLoading}
                         isAyuDarkTheme={isAyuDarkTheme}
@@ -45821,7 +46471,7 @@ except Exception as _ngr_error:
                             onApprove={handleApproveRIdeChange}
                             onReject={handleRejectRIdeChange}
                             onRunChunk={editorLanguage === 'r' && rIdePendingChange?.code
-                              ? () => runEditorSelection(rIdePendingChange.code)
+                              ? runPendingRCodeBlock
                               : null}
                             isLoading={isRIdeChatLoading}
                             isAyuDarkTheme={isAyuDarkTheme}
