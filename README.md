@@ -178,6 +178,12 @@ Advanced Mode provides R and Python editors and interactive consoles, plus a SQL
 - Give the coding assistant active dataset or connected database schema context when available.
 - Compare R wrapper code with the project’s reference/golden wrapper where enabled.
 
+#### R editor agents and generated code
+
+The R editor assistant defaults to the **General R** agent for everyday R coding, data manipulation, and plots. The **Subagent** selector can route a request to the DESeq2 specialist when differential-expression analysis is needed. Agent instructions can be opened from the selector in File Reader.
+
+The DESeq2 specialist uses the workbook and dataset context already available to the editor, asks for missing design details, and generates its script in confirmed steps. It does not execute the analysis. In the proposed-code diff, a **Run** button executes only the added code block it belongs to; R Markdown chunk buttons run that individual chunk.
+
 The DEM can be connected to the R console and synchronized into R as a data frame, automatically or manually. R and Python data frames can be synchronized back into Data Explorer. The SQL console uses the active database connection directly; SQL changes to the database trigger a refresh of the loaded DEM table and, when connected, its R data frame. The DEM read/write toggle applies to grid write-back only. SQL operations follow the connected database account's permissions and can change the database even when DEM grid write-back is off.
 
 The statistical analysis engine is primarily R-based, while Python is used for supporting workers and selected bioinformatics/data-processing utilities.
