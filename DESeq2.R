@@ -271,11 +271,33 @@ tryCatch({
   emit_progress(80, "DESeq2", "Create significant gene heatmap")
   heatmap_path <- sub("\\.png$", "_heatmap.png", output_image, ignore.case = TRUE)
   heatmap_legend_fallback <- FALSE
-  significant_genes <- results_table[significant, , drop = FALSE]
-  if (nrow(significant_genes)) {
-    # Match the supplied DESeq2 script: select the 30 lowest adjusted p-values.
-    significant_genes <- significant_genes[order(significant_genes$padj), , drop = FALSE]
-    selected_ids <- head(significant_genes$gene_id, 30)
+  heatmap_gene_limit <- 30L
+  upregulated_for_heatmap <- upregulated[order(upregulated$padj), , drop = FALSE]
+  downregulated_for_heatmap <- downregulated[order(downregulated$padj), , drop = FALSE]
+  heatmap_genes <- rbind(
+    head(upregulated_for_heatmap, ceiling(heatmap_gene_limit / 2)),
+    head(downregulated_for_heatmap, floor(heatmap_gene_limit / 2))
+  )
+  remaining_heatmap_slots <- heatmap_gene_limit - nrow(heatmap_genes)
+  if (remaining_heatmap_slots > 0) {
+    remaining_gene_candidates <- results_table[
+      results_table$classification %in% c("Upregulated", "Downregulated") &
+        !results_table$gene_id %in% heatmap_genes$gene_id,
+      ,
+      drop = FALSE
+    ]
+    remaining_gene_candidates <- remaining_gene_candidates[
+      order(remaining_gene_candidates$padj),
+      ,
+      drop = FALSE
+    ]
+    heatmap_genes <- rbind(heatmap_genes, head(remaining_gene_candidates, remaining_heatmap_slots))
+  }
+  heatmap_genes <- heatmap_genes[order(heatmap_genes$padj), , drop = FALSE]
+  if (nrow(heatmap_genes)) {
+    # Build the heatmap from the same upregulated/downregulated result lists
+    # used by the Omics results panel, balancing the two directions when possible.
+    selected_ids <- heatmap_genes$gene_id
     normalized_counts <- DESeq2::counts(dds, normalized = TRUE)
     heatmap_matrix <- log2(normalized_counts[selected_ids, , drop = FALSE] + 1)
     variable <- apply(heatmap_matrix, 1, stats::sd) > 0
@@ -386,7 +408,7 @@ tryCatch({
     reference_group = reference_group,
     group_of_interest = group_of_interest,
     tested_gene_count = nrow(results_table),
-    significant_gene_count = nrow(significant_genes),
+    significant_gene_count = nrow(upregulated) + nrow(downregulated),
     upregulated_gene_count = nrow(upregulated),
     downregulated_gene_count = nrow(downregulated),
     alpha = alpha_val,
