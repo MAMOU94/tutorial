@@ -13872,6 +13872,8 @@ function App() {
   const [rnaSeqTool, setRnaSeqTool] = useState('bulk_rna_seq');
   const [rnaSeqCountSheet, setRnaSeqCountSheet] = useState('');
   const [rnaSeqMetadataSheet, setRnaSeqMetadataSheet] = useState('');
+  const [rnaSeqHeatmapUpCount, setRnaSeqHeatmapUpCount] = useState(15);
+  const [rnaSeqHeatmapDownCount, setRnaSeqHeatmapDownCount] = useState(15);
   const [deseq2Results, setDeseq2Results] = useState({ tables: {}, plots: {}, error: '', loading: false });
   useEffect(() => {
     const demSheets = normalizeSheetNames([...datasetSheets, activeSheetName]);
@@ -33936,7 +33938,9 @@ except Exception as _ngr_error:
               countSheet: rnaSeqCountSheet,
               metadataSheet: rnaSeqMetadataSheet,
               countFilePath: '',
-              metadataFilePath: ''
+              metadataFilePath: '',
+              heatmapUpCount: rnaSeqHeatmapUpCount,
+              heatmapDownCount: rnaSeqHeatmapDownCount
             }
             : null
         );
@@ -46181,6 +46185,41 @@ except Exception as _ngr_error:
                         )}
                       </section>
                     ))}
+                    <section className="lg:col-span-2 rounded-lg border border-[#292929] bg-[#111] p-3">
+                      <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#a3a3a3]">Significant genes in heatmap</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="space-y-1.5">
+                          <span className="block text-[10px] font-semibold text-[#858585]">Upregulated genes</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={rnaSeqHeatmapUpCount}
+                            onChange={(event) => {
+                              const value = Number(event.target.value);
+                              setRnaSeqHeatmapUpCount(Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0);
+                            }}
+                            className="w-full rounded-md border border-[#333] bg-[#171717] px-3 py-2 text-xs font-semibold text-[#e5e5e5] outline-none focus:border-cyan-500"
+                            aria-label="Number of significant upregulated genes for the heatmap"
+                          />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className="block text-[10px] font-semibold text-[#858585]">Downregulated genes</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={rnaSeqHeatmapDownCount}
+                            onChange={(event) => {
+                              const value = Number(event.target.value);
+                              setRnaSeqHeatmapDownCount(Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0);
+                            }}
+                            className="w-full rounded-md border border-[#333] bg-[#171717] px-3 py-2 text-xs font-semibold text-[#e5e5e5] outline-none focus:border-cyan-500"
+                            aria-label="Number of significant downregulated genes for the heatmap"
+                          />
+                        </label>
+                      </div>
+                    </section>
                     {!rnaSeqDemFilePath && (
                       <p className="lg:col-span-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
                         Load the count matrix and sample metadata in DEM before running DESeq2.

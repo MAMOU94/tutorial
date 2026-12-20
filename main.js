@@ -3734,7 +3734,9 @@ app.whenReady().then(async () => {
           String(rnaSeqInputSheets?.countSheet || ''),
           String(rnaSeqInputSheets?.metadataSheet || ''),
           String(rnaSeqInputSheets?.countFilePath || ''),
-          String(rnaSeqInputSheets?.metadataFilePath || '')
+          String(rnaSeqInputSheets?.metadataFilePath || ''),
+          String(rnaSeqInputSheets?.heatmapUpCount ?? 15),
+          String(rnaSeqInputSheets?.heatmapDownCount ?? 15)
         ];
 
         let stdoutData = '';

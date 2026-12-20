@@ -14,6 +14,13 @@ count_sheet <- if (length(args) >= 25) as.character(args[[25]]) else ""
 metadata_sheet <- if (length(args) >= 26) as.character(args[[26]]) else ""
 count_file <- if (length(args) >= 27 && nzchar(trimws(args[[27]]))) args[[27]] else input_file
 metadata_file <- if (length(args) >= 28 && nzchar(trimws(args[[28]]))) args[[28]] else input_file
+parse_gene_count <- function(index, default = 15L) {
+  value <- if (length(args) >= index) suppressWarnings(as.numeric(args[[index]])) else default
+  if (!is.finite(value) || value < 0) return(as.integer(default))
+  as.integer(min(floor(value), .Machine$integer.max))
+}
+heatmap_up_count <- parse_gene_count(29, 15L)
+heatmap_down_count <- parse_gene_count(30, 15L)
 
 emit_progress <- function(percent, pass, step, detail = "") {
   clean <- function(value) gsub("[[:cntrl:]|]+", " ", as.character(value %||% ""))
@@ -229,6 +236,13 @@ tryCatch({
   results_table <- results_table[order(results_table$padj, na.last = TRUE), , drop = FALSE]
   upregulated <- results_table[results_table$classification == "Upregulated", , drop = FALSE]
   downregulated <- results_table[results_table$classification == "Downregulated", , drop = FALSE]
+  upregulated_for_plots <- upregulated[order(upregulated$padj), , drop = FALSE]
+  downregulated_for_plots <- downregulated[order(downregulated$padj), , drop = FALSE]
+  heatmap_genes <- rbind(
+    head(upregulated_for_plots, heatmap_up_count),
+    head(downregulated_for_plots, heatmap_down_count)
+  )
+  heatmap_genes <- heatmap_genes[order(heatmap_genes$padj), , drop = FALSE]
   output_directory <- dirname(normalizePath(count_file, winslash = "/", mustWork = TRUE))
   utils::write.csv(results_table, file.path(output_directory, "DESeq2_all_results.csv"), row.names = FALSE, na = "")
   utils::write.csv(upregulated, file.path(output_directory, "DESeq2_upregulated_genes.csv"), row.names = FALSE, na = "")
@@ -256,7 +270,8 @@ tryCatch({
     ggplot2::theme_minimal()
   if (show_volcano_thresholds) volcano <- volcano + ggplot2::geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "grey45") + ggplot2::geom_hline(yintercept = -log10(alpha_val), linetype = "dashed", color = "grey45")
   if (show_volcano_labels) {
-    labels <- head(results_table[results_table$classification != "Not significant", , drop = FALSE], 20)
+    # Use the same selected up/down genes for volcano labels and heatmap rows.
+    labels <- heatmap_genes
     if (nrow(labels)) {
       labels$neg_log10_padj <- -log10(pmax(labels$padj, .Machine$double.xmin))
       volcano <- volcano + ggplot2::geom_text(data = labels, ggplot2::aes(label = gene_id), size = 2.5, check_overlap = TRUE, vjust = -0.5, show.legend = FALSE)
@@ -271,32 +286,8 @@ tryCatch({
   emit_progress(80, "DESeq2", "Create significant gene heatmap")
   heatmap_path <- sub("\\.png$", "_heatmap.png", output_image, ignore.case = TRUE)
   heatmap_legend_fallback <- FALSE
-  heatmap_gene_limit <- 30L
-  upregulated_for_heatmap <- upregulated[order(upregulated$padj), , drop = FALSE]
-  downregulated_for_heatmap <- downregulated[order(downregulated$padj), , drop = FALSE]
-  heatmap_genes <- rbind(
-    head(upregulated_for_heatmap, ceiling(heatmap_gene_limit / 2)),
-    head(downregulated_for_heatmap, floor(heatmap_gene_limit / 2))
-  )
-  remaining_heatmap_slots <- heatmap_gene_limit - nrow(heatmap_genes)
-  if (remaining_heatmap_slots > 0) {
-    remaining_gene_candidates <- results_table[
-      results_table$classification %in% c("Upregulated", "Downregulated") &
-        !results_table$gene_id %in% heatmap_genes$gene_id,
-      ,
-      drop = FALSE
-    ]
-    remaining_gene_candidates <- remaining_gene_candidates[
-      order(remaining_gene_candidates$padj),
-      ,
-      drop = FALSE
-    ]
-    heatmap_genes <- rbind(heatmap_genes, head(remaining_gene_candidates, remaining_heatmap_slots))
-  }
-  heatmap_genes <- heatmap_genes[order(heatmap_genes$padj), , drop = FALSE]
   if (nrow(heatmap_genes)) {
-    # Build the heatmap from the same upregulated/downregulated result lists
-    # used by the Omics results panel, balancing the two directions when possible.
+    # The panel counts determine the exact top genes shown here and labeled on the volcano plot.
     selected_ids <- heatmap_genes$gene_id
     normalized_counts <- DESeq2::counts(dds, normalized = TRUE)
     heatmap_matrix <- log2(normalized_counts[selected_ids, , drop = FALSE] + 1)
