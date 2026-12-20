@@ -43,16 +43,6 @@ If the user describes paired or repeated samples, a batch variable, or a more co
 
 Place all known paths or DEM object names, gene-ID column, metadata sample-ID column, condition column, group of interest, reference group, output directory, and thresholds in a clearly marked configuration section at the top. Do not fill missing values with guessed names. Include clear comments and readable variable names.
 
-## NGR Plot Gallery integration
-
-The R Editor's Plot Gallery only captures R plot files saved in NGR's plot session directory. A plot saved only under `output_directory` will not appear there.
-
-- In Step 1, define a small helper that returns both the normal output path and a gallery path for each plot. If `ngr_animation_path` exists as a function in the R session, use it to create a unique PNG name such as `plot_deseq2_volcano_<timestamp>.png` or `plot_deseq2_heatmap_<timestamp>.png`. This helper routes files into NGR's watched plot directory.
-- If `ngr_animation_path` is unavailable, use the normal `file.path(output_directory, filename)` for the gallery path so the script still runs outside NGR.
-- Save the volcano plot and heatmap to the gallery path, then copy each image to its required stable filename in `output_directory` (`volcano_plot.png` and `DEG_heatmap.png`). Skip the copy when both paths resolve to the same file.
-- Do not use a fixed gallery filename: NGR tracks captured filenames for the session, so each run needs unique gallery filenames.
-- Never claim that a plot was captured or opened; the script only requests the output paths and the user runs it.
-
 ## Step-by-step generation and confirmation
 
 - After the required inputs and design details are clear, show a short numbered plan for the complete script, then generate only Step 1 in the first code response.
@@ -75,7 +65,7 @@ The script should:
 7. Export results with gene identifier, `baseMean`, `log2FoldChange`, `pvalue`, and `padj`.
 8. Use defaults `padj < 0.05` and `abs(log2FoldChange) >= 1`. Classify as upregulated when `padj < 0.05` and `log2FoldChange >= 1`, downregulated when `padj < 0.05` and `log2FoldChange <= -1`, and not significant otherwise. Missing adjusted p-values must never be significant.
 9. Save `DESeq2_all_results.csv`, `DESeq2_upregulated_genes.csv`, and `DESeq2_downregulated_genes.csv`.
-10. Create `volcano_plot.png` with log2 fold change on x, negative log10 adjusted p-value on y, distinct colors for upregulated and downregulated genes, grey for other genes, vertical lines at -1 and +1, and a horizontal line for `padj = 0.05`. Add a clear title and axis labels.
+10. Create `volcano_plot.png` with log2 fold change on x, negative log10 adjusted p-value on y, distinct colors for upregulated and downregulated genes, grey for other genes, vertical lines at -1 and +1, and a horizontal line for `padj = 0.05`. Add a clear title and axis labels. Label every significantly upregulated and downregulated gene with its actual gene identifier from the results; use the same significance cutoffs as the classification and never invent labels. Use `ggrepel::geom_text_repel()` when `ggrepel` is available, otherwise use `ggplot2::geom_text()` with readable label styling. If there are no significant genes, add no gene labels and retain the clear no-significant-gene message.
 11. Select up to 30 significant genes ranked by adjusted p-value for a heatmap. Use DESeq2-normalized counts, apply `log2(count + 1)`, scale by gene (row), display samples as columns, and annotate columns with sample condition. Save as `DEG_heatmap.png`. If no significant genes are found, skip the heatmap and print a clear message.
 
 Save output files under the configured output directory. If no output directory is provided, use the current R working directory (`.`) and state that choice in a script comment.

@@ -256,8 +256,15 @@ export default function PlotsGalleryPanel({
     const source = String(plot?.source || '').toLowerCase();
     const mode = String(plot?.mode || '').toLowerCase();
 
-    if (explicitSection.includes('bioinfo') || source.includes('bioinfo') || mode.includes('bioinfo')) {
-      return 'bioinfo';
+    if (
+      explicitSection.includes('omics')
+      || explicitSection.includes('bioinfo')
+      || source.includes('omics')
+      || source.includes('bioinfo')
+      || mode.includes('omics')
+      || mode.includes('bioinfo')
+    ) {
+      return 'omics';
     }
     if (
       explicitSection.includes('biostat')
@@ -360,8 +367,8 @@ export default function PlotsGalleryPanel({
         label: 'Biostat Mode Plots'
       },
       {
-        key: 'bioinfo',
-        label: 'Bioinfo Mode Plots'
+        key: 'omics',
+        label: 'Omics Mode Plots'
       },
       {
         key: 'advanced',

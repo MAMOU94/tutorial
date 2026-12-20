@@ -119,8 +119,8 @@ const EditorOpenedFilesBar = ({
       `}</style>
 
       <div
-        className="flex shrink-0 items-center border-b border-zinc-800 px-3 py-1 select-none z-10 w-full min-w-0"
-        style={{ background: '#1e1e1e' }}
+        className="flex shrink-0 items-center border-b border-[#242424] px-2 py-0 select-none z-10 w-full min-w-0"
+        style={{ background: '#141414' }}
         role="tablist"
         aria-label="Opened script files"
       >
@@ -128,8 +128,8 @@ const EditorOpenedFilesBar = ({
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className={`tabs-scroll flex items-center gap-1.5 overflow-x-auto flex-1 min-w-0 py-0.5 pr-2${showScrollbar ? ' show-sb' : ''}`}
-          style={{ scrollbarWidth: 'thin', scrollbarColor: showScrollbar ? '#4b5563 transparent' : 'transparent transparent' }}
+          className={`tabs-scroll flex items-center gap-0.5 overflow-x-auto flex-1 min-w-0 pr-2${showScrollbar ? ' show-sb' : ''}`}
+          style={{ scrollbarWidth: 'thin', scrollbarColor: showScrollbar ? '#383838 transparent' : 'transparent transparent' }}
         >
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
@@ -142,10 +142,10 @@ const EditorOpenedFilesBar = ({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => onSelectTab && onSelectTab(tab.id)}
-                className={`group relative flex items-center gap-1.5 px-2.5 py-1 rounded-none text-[11px] font-mono transition-all cursor-pointer shrink-0 ${
+                className={`group relative flex h-[32px] items-center gap-1.5 px-2.5 rounded-none text-[11px] font-mono transition-colors cursor-pointer shrink-0 border-r border-[#242424] ${
                   isActive
-                    ? 'text-white font-semibold drop-shadow-[0_0_8px_rgba(255,255,255,0.25)]'
-                    : 'text-zinc-500 hover:text-zinc-200 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]'
+                    ? 'bg-[#181818] text-[#f0f0f0] font-medium'
+                    : 'bg-transparent text-[#808080] hover:text-[#d4d4d4] hover:bg-[#1c1c1c]'
                 }`}
                 title={tab.path || `${tab.name} (Unsaved)`}
               >
@@ -192,11 +192,11 @@ const EditorOpenedFilesBar = ({
           <button
             type="button"
             onClick={() => onNewTab && onNewTab()}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-xl transition-all bg-[#141414] hover:bg-[#1e1e1e] border border-[#262626] hover:border-[#383838] text-zinc-400 hover:text-zinc-200 shadow-sm shrink-0 cursor-pointer"
+            className="ml-1 inline-flex h-[22px] w-[22px] items-center justify-center rounded-[4px] transition-colors bg-transparent hover:bg-[#222222] text-[#858585] hover:text-[#ececec] shrink-0 cursor-pointer"
             title="New Script Tab"
             aria-label="New Script Tab"
           >
-            <Plus size={11} strokeWidth={2.2} className="text-zinc-400" />
+            <Plus size={12} strokeWidth={2} />
           </button>
 
           {/* Trailing spacer so the last item is fully visible before scroll edge */}
@@ -205,12 +205,12 @@ const EditorOpenedFilesBar = ({
 
         {/* ── Optional Scroll Arrows when overflow occurs ── */}
         {(canScrollLeft || canScrollRight) && (
-          <div className="flex items-center gap-0.5 shrink-0 pl-1 border-l border-zinc-800 ml-1">
+          <div className="flex items-center gap-0.5 shrink-0 pl-1 border-l border-[#242424] ml-1">
             <button
               type="button"
               disabled={!canScrollLeft}
               onClick={() => scrollByAmount(-140)}
-              className="inline-flex h-6 w-5 items-center justify-center rounded-lg transition-all text-zinc-400 hover:text-zinc-200 disabled:opacity-20 disabled:hover:text-zinc-400 hover:bg-[#1e1e1e] border border-transparent hover:border-[#262626] cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex h-[22px] w-[20px] items-center justify-center rounded-[4px] transition-colors text-[#858585] hover:text-[#ececec] disabled:opacity-20 disabled:hover:text-[#858585] hover:bg-[#222222] cursor-pointer disabled:cursor-not-allowed"
               title="Scroll tabs left"
               aria-label="Scroll tabs left"
             >
@@ -220,7 +220,7 @@ const EditorOpenedFilesBar = ({
               type="button"
               disabled={!canScrollRight}
               onClick={() => scrollByAmount(140)}
-              className="inline-flex h-6 w-5 items-center justify-center rounded-lg transition-all text-zinc-400 hover:text-zinc-200 disabled:opacity-20 disabled:hover:text-zinc-400 hover:bg-[#1e1e1e] border border-transparent hover:border-[#262626] cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex h-[22px] w-[20px] items-center justify-center rounded-[4px] transition-colors text-[#858585] hover:text-[#ececec] disabled:opacity-20 disabled:hover:text-[#858585] hover:bg-[#222222] cursor-pointer disabled:cursor-not-allowed"
               title="Scroll tabs right"
               aria-label="Scroll tabs right"
             >

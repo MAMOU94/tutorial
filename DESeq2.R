@@ -1,0 +1,407 @@
+# Dedicated Omics analysis wrapper. This script runs bulk RNA-seq DESeq2 only.
+options(show.error.messages = TRUE)
+options(repos = c(CRAN = "https://cloud.r-project.org"))
+
+args <- commandArgs(trailingOnly = TRUE)
+input_file <- if (length(args) >= 1) args[[1]] else ""
+output_image <- if (length(args) >= 2) args[[2]] else tempfile(fileext = ".png")
+alpha_val <- if (length(args) >= 5) suppressWarnings(as.numeric(args[[5]])) else 0.05
+if (!is.finite(alpha_val) || alpha_val <= 0 || alpha_val >= 1) alpha_val <- 0.05
+analysis_mode <- if (length(args) >= 7) args[[7]] else "omics_deseq2"
+plot_colors <- if (length(args) >= 8) args[[8]] else "{}"
+plot_labels_json <- if (length(args) >= 21) args[[21]] else "{}"
+count_sheet <- if (length(args) >= 25) as.character(args[[25]]) else ""
+metadata_sheet <- if (length(args) >= 26) as.character(args[[26]]) else ""
+count_file <- if (length(args) >= 27 && nzchar(trimws(args[[27]]))) args[[27]] else input_file
+metadata_file <- if (length(args) >= 28 && nzchar(trimws(args[[28]]))) args[[28]] else input_file
+
+emit_progress <- function(percent, pass, step, detail = "") {
+  clean <- function(value) gsub("[[:cntrl:]|]+", " ", as.character(value %||% ""))
+  cat(sprintf("PROGRESS|%d|%s|%s|%s\n", as.integer(percent), clean(pass), clean(step), clean(detail)), file = stderr())
+}
+`%||%` <- function(value, fallback) if (is.null(value) || !length(value)) fallback else value
+
+active_r_minor <- paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = ".")
+r_user_library <- {
+  configured <- strsplit(Sys.getenv("R_LIBS_USER", unset = ""), .Platform$path.sep, fixed = TRUE)[[1]]
+  configured <- configured[nzchar(trimws(configured))]
+  fallback <- file.path(path.expand("~"), "R", paste0(R.version$platform, "-library"), active_r_minor)
+  candidate <- if (length(configured)) path.expand(configured[[1]]) else fallback
+  if (!dir.exists(candidate)) dir.create(candidate, recursive = TRUE, showWarnings = FALSE)
+  .libPaths(unique(c(candidate, .libPaths())))
+  candidate
+}
+
+install_cran_package <- function(package) {
+  if (requireNamespace(package, quietly = TRUE)) return(invisible(TRUE))
+  install.packages(package, lib = r_user_library, repos = getOption("repos"), quiet = TRUE)
+  if (!requireNamespace(package, quietly = TRUE)) stop(sprintf("Could not load or install required R package '%s'.", package))
+  invisible(TRUE)
+}
+
+to_plain_list <- function(value) {
+  if (is.null(value)) return(list())
+  if (is.list(value)) return(value)
+  if (!is.null(names(value))) return(as.list(value))
+  list()
+}
+parse_json_list <- function(value) {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) install_cran_package("jsonlite")
+  tryCatch(jsonlite::fromJSON(value, simplifyVector = FALSE), error = function(e) list())
+}
+
+read_omics_table <- function(file_path, sheet_name, table_label) {
+  if (!file.exists(file_path)) stop(sprintf("The selected %s file could not be found: %s", table_label, file_path))
+  extension <- tolower(tools::file_ext(file_path))
+  if (extension %in% c("xlsx", "xls", "xlsm")) {
+    available <- readxl::excel_sheets(file_path)
+    if (!nzchar(sheet_name)) stop(sprintf("Select a worksheet for the %s workbook.", table_label))
+    if (!sheet_name %in% available) {
+      stop(sprintf("Worksheet '%s' was not found in the selected %s file. Available sheets: %s", sheet_name, table_label, paste(available, collapse = ", ")))
+    }
+    return(as.data.frame(readxl::read_excel(file_path, sheet = sheet_name), check.names = FALSE))
+  }
+  if (nzchar(sheet_name)) stop(sprintf("A worksheet was selected for the %s file, but it is not an Excel workbook. Clear the sheet selection or choose an Excel file.", table_label))
+  if (extension == "csv") return(as.data.frame(utils::read.csv(file_path, check.names = FALSE, stringsAsFactors = FALSE), check.names = FALSE))
+  if (extension %in% c("tsv", "txt")) return(as.data.frame(utils::read.delim(file_path, check.names = FALSE, stringsAsFactors = FALSE), check.names = FALSE))
+  stop(sprintf("Unsupported %s file type '.%s'. Use Excel, CSV, TSV, or TXT.", table_label, extension))
+}
+
+plot_colors <- parse_json_list(plot_colors)
+plot_labels <- parse_json_list(plot_labels_json)
+labels_by_plot <- to_plain_list(plot_labels$labels_by_plot)
+target_plot <- tolower(trimws(as.character(plot_labels$target_plot %||% "")))
+label_config <- function(key) {
+  normalized <- tolower(trimws(key))
+  if (nzchar(target_plot) && normalized != target_plot) return(list())
+  to_plain_list(labels_by_plot[[normalized]])
+}
+element_enabled <- function(config, name, default = TRUE) {
+  elements <- to_plain_list(config$elements)
+  value <- elements[[name]] %||% config[[name]]
+  if (is.null(value)) return(isTRUE(default))
+  if (is.logical(value)) return(isTRUE(value[[1]]))
+  tolower(trimws(as.character(value[[1]]))) %in% c("true", "t", "1", "yes", "y", "on")
+}
+valid_color <- function(value) {
+  candidate <- trimws(as.character(value %||% "")[[1]])
+  if (!nzchar(candidate)) return(FALSE)
+  tryCatch({ grDevices::col2rgb(candidate); TRUE }, error = function(e) FALSE)
+}
+
+resolve_palette <- function(name, n = 12L) {
+  palette_name <- tolower(trimws(as.character(name %||% "set3")[[1]]))
+  if (requireNamespace("RColorBrewer", quietly = TRUE)) {
+    brewer_names <- rownames(RColorBrewer::brewer.pal.info)
+    found <- match(palette_name, tolower(brewer_names))
+    if (!is.na(found)) {
+      brewer_name <- brewer_names[[found]]
+      max_n <- RColorBrewer::brewer.pal.info[brewer_name, "maxcolors"]
+      return(RColorBrewer::brewer.pal(max(3L, min(as.integer(max_n), as.integer(n))), brewer_name))
+    }
+  }
+  if (palette_name %in% c("viridis", "magma", "plasma", "inferno", "cividis", "turbo") && requireNamespace("viridisLite", quietly = TRUE)) {
+    return(viridisLite::viridis(n, option = switch(palette_name, magma = "A", inferno = "B", plasma = "C", viridis = "D", cividis = "E", turbo = "H")))
+  }
+  color_names <- grDevices::colors()
+  if (palette_name %in% tolower(color_names)) return(grDevices::colorRampPalette(c(palette_name))(n))
+  grDevices::hcl.colors(n, palette = "Set 2")
+}
+
+apply_editor_state <- function(plot, key) {
+  config <- label_config(key)
+  label_value <- function(name, fallback) {
+    value <- config[[name]]
+    if (is.null(value) || !length(value) || !nzchar(trimws(as.character(value[[1]])))) fallback else as.character(value[[1]])
+  }
+  title <- label_value("title", NULL)
+  x_label <- label_value("x", NULL)
+  y_label <- label_value("y", NULL)
+  labs <- list()
+  if (!is.null(title)) labs$title <- title
+  if (!is.null(x_label)) labs$x <- x_label
+  if (!is.null(y_label)) labs$y <- y_label
+  if (length(labs)) plot <- plot + do.call(ggplot2::labs, labs)
+
+  position <- function(value, fallback) {
+    number <- suppressWarnings(as.numeric(value %||% fallback))
+    if (!is.finite(number)) fallback else max(0, min(100, number)) / 100
+  }
+  size <- function(value, fallback) {
+    number <- suppressWarnings(as.numeric(value %||% fallback))
+    if (!is.finite(number)) fallback else max(6, min(72, number))
+  }
+  title_text <- list(hjust = position(config$title_x_position, 50), vjust = 0.5 + (50 - position(config$title_y_position, 50) * 100) * 0.05, size = size(config$title_size, 14))
+  x_text <- list(hjust = position(config$x_label_x_position, 50), vjust = 0.5 + (50 - position(config$x_label_y_position, 50) * 100) * 0.05, size = size(config$x_size, 12))
+  y_text <- list(hjust = 1 - position(config$y_label_y_position, 50), vjust = 1 + (50 - position(config$y_label_x_position, 50) * 100) * 0.04, size = size(config$y_size, 12))
+  if (valid_color(config$title_color)) title_text$color <- as.character(config$title_color[[1]])
+  if (valid_color(config$x_color)) x_text$color <- as.character(config$x_color[[1]])
+  if (valid_color(config$y_color)) y_text$color <- as.character(config$y_color[[1]])
+  theme_args <- list(
+    plot.title = do.call(ggplot2::element_text, title_text),
+    axis.title.x = do.call(ggplot2::element_text, x_text),
+    axis.title.y = do.call(ggplot2::element_text, y_text)
+  )
+  tick_size <- suppressWarnings(as.numeric(config$axis_tick_size %||% 11))
+  if (is.finite(tick_size)) theme_args$axis.text <- ggplot2::element_text(size = max(6, min(72, tick_size)))
+  legend <- to_plain_list(config$legend)
+  legend_position <- tolower(trimws(as.character(legend$position %||% "auto")[[1]]))
+  if (legend_position %in% c("right", "left", "top", "bottom", "none")) theme_args$legend.position <- legend_position
+  if (nzchar(trimws(as.character(legend$title %||% "")))) plot <- plot + ggplot2::labs(color = legend$title, fill = legend$title)
+  if (valid_color(legend$title_color)) theme_args$legend.title <- ggplot2::element_text(color = legend$title_color)
+  if (valid_color(legend$text_color)) theme_args$legend.text <- ggplot2::element_text(color = legend$text_color)
+  plot + do.call(ggplot2::theme, theme_args)
+}
+
+tryCatch({
+  if (!analysis_mode %in% c("omics_deseq2", "omics_deseq2_color_only")) stop("Omics wrapper accepts only the DESeq2 analysis mode.")
+  if (!nzchar(count_file) || !nzchar(metadata_file)) stop("Choose both a count matrix input and a sample metadata input in Omics mode.")
+
+  emit_progress(8, "DESeq2", "Check count and metadata inputs")
+  install_cran_package("jsonlite")
+  install_cran_package("readxl")
+  install_cran_package("ggplot2")
+  install_cran_package("pheatmap")
+  if (!requireNamespace("DESeq2", quietly = TRUE)) {
+    if (!requireNamespace("BiocManager", quietly = TRUE)) install_cran_package("BiocManager")
+    BiocManager::install("DESeq2", lib = r_user_library, ask = FALSE, update = FALSE, quiet = TRUE)
+  }
+  if (!requireNamespace("DESeq2", quietly = TRUE)) stop("DESeq2 is not installed for the active R version.")
+  if (!requireNamespace("RColorBrewer", quietly = TRUE)) try(install_cran_package("RColorBrewer"), silent = TRUE)
+  if (!requireNamespace("viridisLite", quietly = TRUE)) try(install_cran_package("viridisLite"), silent = TRUE)
+  emit_progress(20, "DESeq2", "Read count matrix and metadata")
+  counts_data <- read_omics_table(count_file, count_sheet, "count matrix")
+  metadata <- read_omics_table(metadata_file, metadata_sheet, "sample metadata")
+  if (ncol(counts_data) < 2 || nrow(counts_data) < 1) stop("The count matrix needs a gene ID column and at least one sample column.")
+  if (nrow(metadata) < 2 || ncol(metadata) < 2) stop("The metadata sheet needs sample IDs and a condition column for at least two samples.")
+
+  gene_ids <- trimws(as.character(counts_data[[1]]))
+  sample_names <- trimws(names(counts_data)[-1])
+  if (anyNA(gene_ids) || any(!nzchar(gene_ids)) || anyDuplicated(gene_ids)) stop("Gene identifiers in the first count matrix column must be present and unique.")
+  if (anyNA(sample_names) || any(!nzchar(sample_names)) || anyDuplicated(sample_names)) stop("Count matrix sample column names must be present and unique.")
+  count_matrix <- do.call(cbind, lapply(counts_data[-1], function(column) suppressWarnings(as.numeric(as.character(column)))))
+  rownames(count_matrix) <- gene_ids
+  colnames(count_matrix) <- sample_names
+  if (any(!is.finite(count_matrix)) || any(count_matrix < 0) || any(count_matrix != floor(count_matrix))) stop("DESeq2 requires finite, non-negative integer raw counts in every sample column.")
+  storage.mode(count_matrix) <- "integer"
+
+  normalize_key <- function(value) tolower(gsub("[^a-z0-9]", "", trimws(as.character(value))))
+  metadata_keys <- vapply(names(metadata), normalize_key, character(1))
+  sample_candidates <- which(metadata_keys %in% c("sampleid", "sample", "sampleidentifier", "samplename", "id"))
+  exact_matches <- which(vapply(metadata, function(column) {
+    ids <- trimws(as.character(column))
+    !anyNA(ids) && !anyDuplicated(ids) && setequal(ids, sample_names)
+  }, logical(1)))
+  sample_id_index <- if (length(exact_matches)) exact_matches[[1]] else if (length(sample_candidates)) sample_candidates[[1]] else 1L
+  condition_candidates <- setdiff(which(metadata_keys %in% c("condition", "group", "treatment", "status", "phenotype", "conditiongroup")), sample_id_index)
+  remaining <- setdiff(seq_len(ncol(metadata)), sample_id_index)
+  condition_index <- if (length(condition_candidates)) condition_candidates[[1]] else if (length(remaining)) remaining[[1]] else NA_integer_
+  if (is.na(condition_index)) stop("The metadata sheet needs a condition column in addition to the sample ID column.")
+  sample_id_column <- names(metadata)[sample_id_index]
+  condition_column <- names(metadata)[condition_index]
+  sample_ids <- trimws(as.character(metadata[[sample_id_index]]))
+  conditions <- trimws(as.character(metadata[[condition_index]]))
+  if (anyNA(sample_ids) || any(!nzchar(sample_ids)) || anyDuplicated(sample_ids)) stop("Metadata sample IDs must be present and unique.")
+  if (!setequal(sample_ids, sample_names)) stop("Metadata sample IDs must match the count matrix sample columns exactly.")
+  if (anyNA(conditions) || any(!nzchar(conditions))) stop("Condition values must be present for every sample.")
+  groups <- unique(conditions)
+  if (length(groups) != 2) stop(sprintf("The selected condition column '%s' must have exactly two groups.", condition_column))
+  if (any(table(conditions) < 2)) stop("DESeq2 requires at least two biological replicate samples in each condition.")
+  reference_group <- groups[[1]]
+  group_of_interest <- groups[[2]]
+  metadata <- metadata[match(sample_names, sample_ids), , drop = FALSE]
+  conditions <- conditions[match(sample_names, sample_ids)]
+  metadata[[condition_index]] <- factor(conditions, levels = c(reference_group, group_of_interest))
+  rownames(metadata) <- sample_names
+
+  emit_progress(45, "DESeq2", "Fit differential expression model")
+  dds <- DESeq2::DESeqDataSetFromMatrix(countData = count_matrix, colData = metadata, design = stats::reformulate(condition_column))
+  dds <- dds[rowSums(DESeq2::counts(dds)) >= 10, , drop = FALSE]
+  if (!nrow(dds)) stop("No genes remain after filtering counts below 10 total reads.")
+  dds <- DESeq2::DESeq(dds, quiet = TRUE)
+  de_results <- as.data.frame(DESeq2::results(dds, contrast = c(condition_column, group_of_interest, reference_group)))
+  de_results$gene_id <- rownames(de_results)
+  results_table <- de_results[, c("gene_id", "baseMean", "log2FoldChange", "lfcSE", "stat", "pvalue", "padj"), drop = FALSE]
+  significant <- !is.na(results_table$padj) & results_table$padj < alpha_val & !is.na(results_table$log2FoldChange) & abs(results_table$log2FoldChange) >= 1
+  results_table$classification <- "Not significant"
+  results_table$classification[significant & results_table$log2FoldChange > 0] <- "Upregulated"
+  results_table$classification[significant & results_table$log2FoldChange < 0] <- "Downregulated"
+  results_table <- results_table[order(results_table$padj, na.last = TRUE), , drop = FALSE]
+  upregulated <- results_table[results_table$classification == "Upregulated", , drop = FALSE]
+  downregulated <- results_table[results_table$classification == "Downregulated", , drop = FALSE]
+  output_directory <- dirname(normalizePath(count_file, winslash = "/", mustWork = TRUE))
+  utils::write.csv(results_table, file.path(output_directory, "DESeq2_all_results.csv"), row.names = FALSE, na = "")
+  utils::write.csv(upregulated, file.path(output_directory, "DESeq2_upregulated_genes.csv"), row.names = FALSE, na = "")
+  utils::write.csv(downregulated, file.path(output_directory, "DESeq2_downregulated_genes.csv"), row.names = FALSE, na = "")
+  utils::write.csv(results_table, file.path(output_directory, "deseq2_treated_vs_control.csv"), row.names = FALSE, na = "")
+
+  palette <- resolve_palette(plot_colors$default %||% "set3", 12)
+  volcano_plot_path <- sub("\\.png$", "_volcano.png", output_image, ignore.case = TRUE)
+  volcano_cfg <- label_config("deseq2_volcano_plot")
+  volcano_data <- results_table[!is.na(results_table$padj) & !is.na(results_table$log2FoldChange), , drop = FALSE]
+  volcano_data$neg_log10_padj <- -log10(pmax(volcano_data$padj, .Machine$double.xmin))
+  volcano_colors <- c(Upregulated = palette[[1]], Downregulated = palette[[2]], `Not significant` = palette[[3]])
+  legend_items <- to_plain_list(to_plain_list(volcano_cfg$legend)$items)
+  for (item in legend_items) {
+    key <- as.character(item$key %||% "")
+    color <- as.character(item$color %||% "")
+    if (key %in% names(volcano_colors) && valid_color(color)) volcano_colors[[key]] <- color
+  }
+  show_volcano_labels <- element_enabled(volcano_cfg, "show_gene_labels", TRUE)
+  show_volcano_thresholds <- element_enabled(volcano_cfg, "show_threshold_lines", TRUE)
+  volcano <- ggplot2::ggplot(volcano_data, ggplot2::aes(log2FoldChange, neg_log10_padj, color = classification)) +
+    ggplot2::geom_point(alpha = 0.72, size = 1.5) +
+    ggplot2::scale_color_manual(values = volcano_colors) +
+    ggplot2::labs(title = paste(group_of_interest, "vs", reference_group), x = "Log2 fold change", y = expression(-log[10]("adjusted p-value")), color = "Classification") +
+    ggplot2::theme_minimal()
+  if (show_volcano_thresholds) volcano <- volcano + ggplot2::geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "grey45") + ggplot2::geom_hline(yintercept = -log10(alpha_val), linetype = "dashed", color = "grey45")
+  if (show_volcano_labels) {
+    labels <- head(results_table[results_table$classification != "Not significant", , drop = FALSE], 20)
+    if (nrow(labels)) {
+      labels$neg_log10_padj <- -log10(pmax(labels$padj, .Machine$double.xmin))
+      volcano <- volcano + ggplot2::geom_text(data = labels, ggplot2::aes(label = gene_id), size = 2.5, check_overlap = TRUE, vjust = -0.5, show.legend = FALSE)
+    }
+  }
+  if (!element_enabled(volcano_cfg, "show_legend", TRUE)) volcano <- volcano + ggplot2::theme(legend.position = "none")
+  volcano <- apply_editor_state(volcano, "deseq2_volcano_plot")
+  ggplot2::ggsave(volcano_plot_path, volcano, width = 8, height = 6, dpi = 220, bg = "white")
+  volcano_svg <- sub("\\.png$", ".svg", volcano_plot_path, ignore.case = TRUE)
+  try(ggplot2::ggsave(volcano_svg, volcano, width = 8, height = 6, device = "svg", bg = "white"), silent = TRUE)
+
+  emit_progress(80, "DESeq2", "Create significant gene heatmap")
+  heatmap_path <- sub("\\.png$", "_heatmap.png", output_image, ignore.case = TRUE)
+  heatmap_legend_fallback <- FALSE
+  significant_genes <- results_table[significant, , drop = FALSE]
+  if (nrow(significant_genes)) {
+    # Match the supplied DESeq2 script: select the 30 lowest adjusted p-values.
+    significant_genes <- significant_genes[order(significant_genes$padj), , drop = FALSE]
+    selected_ids <- head(significant_genes$gene_id, 30)
+    normalized_counts <- DESeq2::counts(dds, normalized = TRUE)
+    heatmap_matrix <- log2(normalized_counts[selected_ids, , drop = FALSE] + 1)
+    variable <- apply(heatmap_matrix, 1, stats::sd) > 0
+    heatmap_matrix <- heatmap_matrix[variable, , drop = FALSE]
+  } else heatmap_matrix <- base::matrix(numeric(0), nrow = 0, ncol = 0)
+  if (nrow(heatmap_matrix)) {
+    if (nrow(heatmap_matrix)) {
+      heatmap_cfg <- label_config("deseq2_heatmap_plot")
+      show_heatmap_legend <- element_enabled(heatmap_cfg, "show_legend", TRUE)
+      condition_values <- as.character(metadata[[condition_column]])
+      names(condition_values) <- as.character(metadata[[sample_id_column]])
+      annotation_col <- data.frame(Condition = condition_values[colnames(heatmap_matrix)])
+      rownames(annotation_col) <- colnames(heatmap_matrix)
+      condition_levels <- unique(annotation_col$Condition)
+      condition_colors <- stats::setNames(
+        grDevices::hcl.colors(max(3L, length(condition_levels)), "Set 2")[seq_along(condition_levels)],
+        condition_levels
+      )
+      if (length(condition_levels) == 2L) {
+        control_level <- condition_levels[grepl("control|ctrl", condition_levels, ignore.case = TRUE)][1]
+        treated_level <- condition_levels[grepl("treated|treatment|case", condition_levels, ignore.case = TRUE)][1]
+        if (!is.na(control_level)) condition_colors[[control_level]] <- "#00C9CC"
+        if (!is.na(treated_level)) condition_colors[[treated_level]] <- "#FA8F88"
+        remaining <- setdiff(condition_levels, c(control_level, treated_level))
+        if (length(remaining)) condition_colors[[remaining[[1]]]] <- "#FA8F88"
+      }
+      heatmap_title <- paste("Top significant genes:", group_of_interest, "vs", reference_group)
+      if (!is.null(heatmap_cfg$title) && nzchar(trimws(as.character(heatmap_cfg$title[[1]])))) {
+        heatmap_title <- as.character(heatmap_cfg$title[[1]])
+      }
+      heatmap_palette <- if (tolower(as.character(plot_colors$default %||% "set3")) == "set3") {
+        resolve_palette("rdylbu", 12)
+      } else palette
+      heatmap_colors <- if (tolower(as.character(plot_colors$default %||% "set3")) == "set3" && requireNamespace("RColorBrewer", quietly = TRUE)) {
+        grDevices::colorRampPalette(rev(RColorBrewer::brewer.pal(7, "RdYlBu")))(100)
+      } else {
+        grDevices::colorRampPalette(c(heatmap_palette[[length(heatmap_palette)]], "white", heatmap_palette[[1]]))(101)
+      }
+      heatmap_result <- pheatmap::pheatmap(
+        heatmap_matrix,
+        scale = "row",
+        cluster_rows = nrow(heatmap_matrix) > 1,
+        cluster_cols = ncol(heatmap_matrix) > 1,
+        clustering_distance_rows = "euclidean",
+        clustering_distance_cols = "euclidean",
+        clustering_method = "complete",
+        annotation_col = annotation_col,
+        annotation_colors = list(Condition = condition_colors),
+        color = heatmap_colors,
+        border_color = if (element_enabled(heatmap_cfg, "show_heatmap_cell_borders", TRUE)) "#999999" else NA,
+        show_rownames = element_enabled(heatmap_cfg, "show_heatmap_row_labels", TRUE),
+        show_colnames = element_enabled(heatmap_cfg, "show_heatmap_column_labels", TRUE),
+        angle_col = 270,
+        legend = show_heatmap_legend,
+        annotation_legend = show_heatmap_legend,
+        main = heatmap_title,
+        silent = TRUE
+      )
+      heatmap <- heatmap_result$gtable
+      title_index <- which(heatmap$layout$name == "main")
+      if (length(title_index)) {
+        title_grob <- heatmap$grobs[[title_index[[1]]]]
+        if (valid_color(heatmap_cfg$title_color)) title_grob$gp$col <- as.character(heatmap_cfg$title_color[[1]])
+        title_size <- suppressWarnings(as.numeric(heatmap_cfg$title_size %||% NA))
+        if (is.finite(title_size) && title_size != 14) title_grob$gp$fontsize <- max(6, min(72, title_size))
+        title_x <- suppressWarnings(as.numeric(heatmap_cfg$title_x_position %||% NA))
+        title_y <- suppressWarnings(as.numeric(heatmap_cfg$title_y_position %||% NA))
+        if (is.finite(title_x) && title_x != 50) title_grob$x <- grid::unit(max(0, min(100, title_x)) / 100, "npc")
+        if (is.finite(title_y) && title_y != 50) title_grob$y <- grid::unit(1 - max(0, min(100, title_y)) / 100, "npc")
+        heatmap$grobs[[title_index[[1]]]] <- title_grob
+      }
+      heatmap_width <- max(1, sum(grid::convertWidth(heatmap$widths, "in", valueOnly = TRUE)))
+      heatmap_height <- max(1, sum(grid::convertHeight(heatmap$heights, "in", valueOnly = TRUE)))
+      heatmap_save_error <- tryCatch({
+        ggplot2::ggsave(heatmap_path, heatmap, width = heatmap_width, height = heatmap_height, dpi = 220, bg = "white")
+        NULL
+      }, error = function(error) error)
+      if (inherits(heatmap_save_error, "error")) {
+        # Preserve the clustered matrix when the graphics device cannot draw legends.
+        heatmap_legend_fallback <- TRUE
+        emit_progress(88, "DESeq2", "Retry clustered heatmap without legends")
+        heatmap_result <- pheatmap::pheatmap(
+          heatmap_matrix, scale = "row", cluster_rows = nrow(heatmap_matrix) > 1, cluster_cols = ncol(heatmap_matrix) > 1,
+          clustering_distance_rows = "euclidean", clustering_distance_cols = "euclidean", clustering_method = "complete",
+          annotation_col = annotation_col, annotation_colors = list(Condition = condition_colors),
+          color = heatmap_colors,
+          border_color = if (element_enabled(heatmap_cfg, "show_heatmap_cell_borders", TRUE)) "#999999" else NA,
+          show_rownames = element_enabled(heatmap_cfg, "show_heatmap_row_labels", TRUE),
+          show_colnames = element_enabled(heatmap_cfg, "show_heatmap_column_labels", TRUE),
+          angle_col = 270, legend = FALSE, annotation_legend = FALSE, main = heatmap_title, silent = TRUE
+        )
+        heatmap <- heatmap_result$gtable
+        heatmap_width <- max(1, sum(grid::convertWidth(heatmap$widths, "in", valueOnly = TRUE)))
+        heatmap_height <- max(1, sum(grid::convertHeight(heatmap$heights, "in", valueOnly = TRUE)))
+        ggplot2::ggsave(heatmap_path, heatmap, width = heatmap_width, height = heatmap_height, dpi = 220, bg = "white")
+      }
+      try(ggplot2::ggsave(sub("\\.png$", ".svg", heatmap_path, ignore.case = TRUE), heatmap, width = heatmap_width, height = heatmap_height, device = "svg", bg = "white"), silent = TRUE)
+    } else heatmap_path <- NULL
+  } else heatmap_path <- NULL
+
+  serialize_table <- function(value) list(columns = names(value), rows = lapply(seq_len(nrow(value)), function(index) as.list(value[index, , drop = FALSE])))
+  result <- list(
+    mode = "omics_deseq2",
+    test_type = "DESeq2 differential expression",
+    comparison = paste(group_of_interest, "vs", reference_group),
+    condition_column = condition_column,
+    sample_id_column = sample_id_column,
+    reference_group = reference_group,
+    group_of_interest = group_of_interest,
+    tested_gene_count = nrow(results_table),
+    significant_gene_count = nrow(significant_genes),
+    upregulated_gene_count = nrow(upregulated),
+    downregulated_gene_count = nrow(downregulated),
+    alpha = alpha_val,
+    lfc_cutoff = 1,
+    deSeq2_tables = list(all = serialize_table(results_table), upregulated = serialize_table(upregulated), downregulated = serialize_table(downregulated), treatedControl = serialize_table(results_table)),
+    plot_generated = TRUE,
+    plot_path = volcano_plot_path,
+    volcano_plot_path = volcano_plot_path,
+    heatmap_path = heatmap_path,
+    heatmap_generated = !is.null(heatmap_path),
+    heatmap_legend_fallback = heatmap_legend_fallback
+  )
+  emit_progress(100, "DESeq2", "Results finalized")
+  cat(jsonlite::toJSON(result, auto_unbox = TRUE, na = "null", nan = "null", inf = "null"))
+}, error = function(error) {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) cat(sprintf('{"error":"%s"}', gsub('"', '\\"', conditionMessage(error))))
+  else cat(jsonlite::toJSON(list(error = conditionMessage(error)), auto_unbox = TRUE))
+})

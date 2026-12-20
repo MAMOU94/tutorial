@@ -57,6 +57,7 @@
                               "!AI agent/lib{,/**/*}",
                               "extensions/**/*",
                               "analysis_wrapper.R",
+                              "DESeq2.R",
                               "analysis_wrapper.R.golden",
                               "analysis_worker.R",
                               "scripts/bioinformatics_wrapper.sh",

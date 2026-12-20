@@ -724,12 +724,12 @@ export default function DatabaseConnectionPanel({
             aria-modal="false"
             aria-labelledby="database-connect-title"
             style={{ left: 0, top: 0, transform: `translate3d(${panelPosition.x}px, ${panelPosition.y}px, 0)`, transition: 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1)' }}
-            className="pointer-events-auto fixed left-0 top-0 flex h-[min(62vh,calc(100vh-2rem))] max-h-[calc(100vh-2rem)] w-[min(88rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-lg border border-[#292929] bg-[#101010] text-[#e4e4e7] shadow-[0_20px_60px_rgba(0,0,0,0.75)] will-change-transform"
+            className="pointer-events-auto fixed left-0 top-0 flex h-[min(62vh,calc(100vh-2rem))] max-h-[calc(100vh-2rem)] w-[min(88rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-[8px] border border-[#262626] bg-[#161616] text-[#e0e0e0] shadow-[0_16px_40px_rgba(0,0,0,0.55)] will-change-transform"
             data-dragging="false"
           >
             <header
               onPointerDown={startPanelDrag}
-              className="flex cursor-move touch-none select-none items-center justify-between border-b border-[#292929] px-5 py-4"
+              className="flex cursor-move touch-none select-none items-center justify-between border-b border-[#242424] bg-[#141414] px-4 py-3"
             >
               <div className="flex items-center gap-2"><GripVertical size={14} aria-hidden="true" className="text-[#71717a]" /><Database size={17} className="text-[#a1a1aa]" /><div><h2 id="database-connect-title" className="text-sm font-medium">Connect to a database</h2><p className="mt-1 text-xs text-[#a1a1aa]">Enter the connection details, then choose a table to load.</p></div></div>
               <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="rounded-md p-1.5 text-[#a1a1aa] hover:bg-[#252525] hover:text-[#e4e4e7]"><X size={16} /></button>
@@ -765,7 +765,7 @@ export default function DatabaseConnectionPanel({
                 <label className="block"><span className={labelClass}>Additional ODBC options <span className="font-normal text-[#77827e]">(optional)</span></span><input value={extraOptions} disabled={connected || busy} onChange={(event) => setExtraOptions(event.target.value)} autoComplete="off" placeholder="For example: Encrypt=yes" className={inputClass} /></label>
                 <p className="text-[10px] leading-relaxed text-[#a1a1aa]">Passwords stay in memory for this app session. Install the matching ODBC driver on this computer.</p>
               </form>
-              <section className="min-w-0 space-y-3 rounded-md border border-[#292929] bg-[#0d0d0d] p-3">
+              <section className="min-w-0 space-y-3 rounded-[6px] border border-[#242424] bg-[#141414] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-xs font-medium text-[#e4e4e7]">Database access</h3>
                   {!connected ? (
@@ -813,7 +813,7 @@ export default function DatabaseConnectionPanel({
                   </div>
                 )}
               </section>
-              <div className="flex min-h-[240px] min-w-0 flex-col overflow-hidden rounded-md border border-[#292929] bg-[#0d0d0d] xl:min-h-0">
+              <div className="flex min-h-[240px] min-w-0 flex-col overflow-hidden rounded-[6px] border border-[#242424] bg-[#141414] xl:min-h-0">
                 <div className="border-b border-[#292929] p-3.5">
                   <div className="mb-3 flex items-center justify-between"><h3 className="text-xs font-medium text-[#e4e4e7]">Tables and views</h3><span className="text-[11px] tabular-nums text-[#a1a1aa]">{tables.length}</span></div>
                   <div className="relative"><Search size={14} className="absolute left-3 top-2.5 text-[#71717a]" /><input value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search tables" placeholder="Search by name or schema" disabled={!connected} className={`${inputClass} pl-9`} /></div>
@@ -828,7 +828,7 @@ export default function DatabaseConnectionPanel({
                 <div className="border-t border-[#292929] p-3"><button type="button" disabled={busy || !selectedTable} onClick={loadTable} className="w-full rounded-md bg-[#292929] px-3 py-2.5 text-xs font-medium text-[#f4f4f5] hover:bg-[#3a3a3a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a1a1aa] disabled:opacity-50">{busy ? 'Working…' : 'Load selected table'}</button></div>
               </div>
             </div>
-            <footer aria-live="polite" className="min-h-10 border-t border-[#292929] px-5 py-2.5 text-xs">
+            <footer aria-live="polite" className="min-h-10 border-t border-[#242424] bg-[#141414] px-4 py-2 text-xs">
               {databaseWriteError ? <p role="alert" className="text-[#e5a4a4]"><span className="font-semibold">Database write failed.</span> {databaseWriteError}</p> : error ? <p className="text-[#e5a4a4]">{error}</p> : notice ? <p className="text-[#d4d4d8]">{notice}</p> : connected && databaseSource ? <p className="text-[#a1a1aa]">{databaseAccessMode !== 'read-write' ? 'DEM stays editable; database changes are off.' : databaseWriteTiming === 'realtime' ? 'Data edits and visible columns sync automatically; row selection and search do not.' : 'Data edits and visible columns sync when you click Run edit; reselect a column before running to cancel its removal.'}</p> : <p className="text-[#a1a1aa]">Choose a table to load it into Data Explorer.</p>}
             </footer>
           </section>

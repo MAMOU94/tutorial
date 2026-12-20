@@ -28,7 +28,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     plot_labels_json,
     regression_train_percent = 80,
     regression_classification_threshold = 0.5,
-    regression_standardize_predictors = false
+    regression_standardize_predictors = false,
+    rna_seq_input_sheets = null
   ) => ipcRenderer.invoke(
     'run-r-analysis',
     filePath,
@@ -54,7 +55,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     plot_labels_json,
     regression_train_percent,
     regression_classification_threshold,
-    regression_standardize_predictors
+    regression_standardize_predictors,
+    rna_seq_input_sheets
   ),
   runDplyrTidyrTransform: (rows, pipeline) =>
     ipcRenderer.invoke('run-dplyr-tidyr-transform', rows, pipeline),
@@ -85,7 +87,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getRFunctionHelp: (packageName, functionName, isBase = false) =>
     ipcRenderer.invoke('get-r-function-help', packageName, functionName, isBase),
   setConsoleWorkingDirectory: (language = 'r', directory = '') => ipcRenderer.invoke('set-console-working-directory', language, directory),
-  stopRConsole: () => ipcRenderer.invoke('stop-r-console'),
+  stopRConsole: (language = 'r') => ipcRenderer.invoke('stop-r-console', language),
+  cancelLocalAIRequest: (requestKey) => ipcRenderer.invoke('cancel-local-ai-request', requestKey),
   pipInstall: (packageNames) => ipcRenderer.invoke('pip-install', packageNames),
   onPipInstallOutput: (callback) => {
     const listener = (event, data) => callback(data);
@@ -180,7 +183,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getREditorApiKeys: () => ipcRenderer.invoke('get-r-editor-api-keys'),
   saveREditorApiKeys: (apiKeys = {}) => ipcRenderer.invoke('save-r-editor-api-keys', apiKeys),
   fixRCode: (code, output, model) => ipcRenderer.invoke('fix-r-code', code, output, model),
-  lintRCode: (code, breachLine, model) => ipcRenderer.invoke('lint-r-code', code, breachLine, model),
+  lintRCode: (code, breachLine, model, wrapperType = 'biostat') => ipcRenderer.invoke('lint-r-code', code, breachLine, model, wrapperType),
 
   // Codex Integration
   codexChatRequest: (payload) => ipcRenderer.invoke('codex-chat-request', payload),
@@ -209,13 +212,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('antigravity-response-chunk', listener);
   },
 
-  compareRWrapper: (userCode) => ipcRenderer.invoke('compare-r-wrapper', userCode),
-  resetGolden: () => ipcRenderer.invoke('reset-golden'),
+  compareRWrapper: (userCode, wrapperType = 'biostat') => ipcRenderer.invoke('compare-r-wrapper', userCode, wrapperType),
+  resetGolden: (wrapperType = 'biostat') => ipcRenderer.invoke('reset-golden', wrapperType),
 
   parseRCode: (code) => ipcRenderer.invoke('parse-r-code', code),
-  readRWrapper: () => ipcRenderer.invoke('read-r-wrapper'),
-  readGoldenRWrapper: () => ipcRenderer.invoke('read-golden-r-wrapper'),
-  saveRWrapper: (content) => ipcRenderer.invoke('save-r-wrapper', content),
+  readRWrapper: (wrapperType = 'biostat') => ipcRenderer.invoke('read-r-wrapper', wrapperType),
+  readGoldenRWrapper: (wrapperType = 'biostat') => ipcRenderer.invoke('read-golden-r-wrapper', wrapperType),
+  saveRWrapper: (content, wrapperType = 'biostat') => ipcRenderer.invoke('save-r-wrapper', content, wrapperType),
   saveREditorFile: (payload) => ipcRenderer.invoke('save-r-editor-file', payload),
   openREditorFile: (payload) => ipcRenderer.invoke('open-r-editor-file', payload),
   saveREditorSession: (payload) => ipcRenderer.invoke('save-r-editor-session', payload),
@@ -296,8 +299,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   stopDocAgent: () => ipcRenderer.invoke('stop-doc-agent'),
   // Auto-Fix
   fixRCodeError: (error_message, code_context) => ipcRenderer.invoke('fix-r-code-error', error_message, code_context),
-  applyRCodeFix: (newContent) => ipcRenderer.invoke('apply-r-code-fix', newContent),
-  restoreRCodeBackup: () => ipcRenderer.invoke('restore-r-code-backup'),
+  applyRCodeFix: (newContent, wrapperType = 'biostat') => ipcRenderer.invoke('apply-r-code-fix', newContent, wrapperType),
+  restoreRCodeBackup: (wrapperType = 'biostat') => ipcRenderer.invoke('restore-r-code-backup', wrapperType),
   onDocAgentStatus: (callback) => {
     const listener = (event, data) => callback(data);
     ipcRenderer.on('doc-agent-status', listener);

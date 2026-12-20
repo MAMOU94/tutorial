@@ -2471,16 +2471,16 @@
     box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.4) !important;
   }
 
-  /* Provider panels use same sleek flat dark surface as the chat input */
+  /* Provider panels use sleek flat Cursor Dark surfaces */
   .app-shell .advanced-provider-panel input,
   .app-shell .de-ai-provider-panel input,
   .de-ai-provider-panel input,
   .app-shell .advanced-provider-input {
-    background: #1c1c1c !important;
+    background: #1b1b1b !important;
     background-image: none !important;
-    border: 1px solid #2e2e2e !important;
+    border: 1px solid #2a2a2a !important;
     box-shadow: none !important;
-    border-radius: 0.75rem !important;
+    border-radius: 5px !important;
   }
 
   .app-shell .advanced-provider-panel input:hover,
@@ -2491,10 +2491,162 @@
   .de-ai-provider-panel input:focus,
   .app-shell .advanced-provider-input:hover,
   .app-shell .advanced-provider-input:focus {
-    background: #1c1c1c !important;
+    background: #1b1b1b !important;
     background-image: none !important;
-    border-color: #484848 !important;
+    border-color: #404040 !important;
     box-shadow: none !important;
+  }
+
+  .advanced-provider-panel {
+    background: #141414 !important;
+    border: 1px solid #262626 !important;
+    border-radius: 2px !important;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65) !important;
+  }
+
+  .advanced-provider-panel .advanced-model-list {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    scrollbar-gutter: stable;
+  }
+
+  .advanced-provider-panel .advanced-model-list > :not(:first-child) {
+    margin-top: 1px;
+  }
+
+  .advanced-provider-panel .advanced-model-list button {
+    min-height: 28px;
+    padding: 5px 10px;
+    border: 0;
+    border-radius: 2px;
+    background: transparent !important;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.3;
+    white-space: nowrap;
+    transition: background-color 100ms ease, color 100ms ease;
+  }
+
+  .advanced-provider-panel .advanced-model-list button:hover {
+    background: #1f1f1f !important;
+  }
+
+  .advanced-provider-panel .advanced-model-list button[aria-selected="true"],
+  .advanced-provider-panel .advanced-model-list button[data-selected="true"] {
+    background: #262626 !important;
+  }
+
+  .advanced-provider-panel .advanced-model-list button:focus-visible {
+    outline: 1px solid #404040;
+    outline-offset: -1px;
+  }
+
+  .orchestration-model-pane {
+    background: #141414 !important;
+    border: 1px solid #262626 !important;
+    border-radius: 2px !important;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65) !important;
+  }
+
+  .orchestration-model-pane .advanced-model-list {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .orchestration-model-pane .advanced-model-list > :not(:first-child) {
+    margin-top: 1px;
+  }
+
+  .orchestration-model-pane .advanced-model-list button {
+    min-height: 28px;
+    padding: 5px 10px;
+    border: 0;
+    border-radius: 2px;
+    background: transparent !important;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.3;
+    white-space: nowrap;
+    transition: background-color 100ms ease, color 100ms ease;
+  }
+
+  .orchestration-model-pane .advanced-model-list button:hover {
+    background: #1f1f1f !important;
+  }
+
+  .orchestration-model-pane .advanced-model-list button[aria-selected="true"],
+  .orchestration-model-pane .advanced-model-list button[data-selected="true"] {
+    background: #262626 !important;
+  }
+
+  .advanced-provider-panel .advanced-provider-connection-card {
+    box-sizing: border-box;
+    padding: 8px 0 0;
+    border: 0;
+    border-top: 1px solid #252525;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .advanced-provider-panel .advanced-connection-drawer[data-open="false"] .advanced-provider-connection-card {
+    padding: 0;
+    border: 0;
+  }
+
+  .advanced-provider-panel .advanced-connection-drawer[data-open="true"] .advanced-connection-drawer-inner::before {
+    content: 'Connection settings';
+    display: block;
+    padding: 2px 0 6px;
+    color: #8c8c8c;
+    font-size: 10px;
+    font-weight: 500;
+  }
+
+  .advanced-provider-panel .advanced-provider-connection-card input {
+    box-sizing: border-box;
+    height: 28px;
+    padding: 4px 8px !important;
+    border: 1px solid #292929 !important;
+    border-radius: 3px !important;
+    background: #111 !important;
+    color: #e0e0e0 !important;
+    font-size: 11px;
+  }
+
+  .advanced-provider-panel .advanced-provider-connection-card input:hover,
+  .advanced-provider-panel .advanced-provider-connection-card input:focus {
+    border-color: #444 !important;
+    background: #111 !important;
+    outline: none;
+  }
+
+  .advanced-provider-panel .advanced-provider-connection-card button {
+    min-height: 28px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    border: 1px solid #2b2b2b !important;
+    border-radius: 5px;
+    background: #1d1d1d !important;
+    color: #d4d4d4 !important;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
+    box-shadow: none;
+  }
+
+  .advanced-provider-panel .advanced-provider-connection-card button:hover:not(:disabled) {
+    background: #252525 !important;
+    color: #f0f0f0 !important;
+  }
+
+  .advanced-provider-panel .advanced-provider-connection-card button:focus-visible {
+    outline: 1px solid #777;
+    outline-offset: 1px;
   }
 
   /* Standalone dark select for Advanced Mode header & orchestration controls */
@@ -2545,6 +2697,27 @@
     animation: advanced-provider-slide-down 160ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
+  @keyframes orchestration-model-pane-enter {
+    from {
+      opacity: 0;
+      transform: translateX(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  .orchestration-model-pane {
+    animation: orchestration-model-pane-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .orchestration-model-pane {
+      animation: none;
+    }
+  }
+
   .advanced-connection-drawer {
     display: grid;
     grid-template-rows: 0fr;
@@ -2588,11 +2761,11 @@
   .plot-editor-fullscreen input[type="password"],
   .plot-editor-fullscreen textarea,
   .plot-editor-fullscreen select:not(.border-none) {
-    background: #141414 !important;
-    color: #f1f5f9 !important;
-    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    background: #1b1b1b !important;
+    color: #e0e0e0 !important;
+    border: 1px solid #2a2a2a !important;
     box-shadow: none !important;
-    border-radius: 6px;
+    border-radius: 5px;
   }
 
   .plot-editor-fullscreen input[type="text"]::placeholder,
@@ -2601,7 +2774,7 @@
   .plot-editor-fullscreen input[type="email"]::placeholder,
   .plot-editor-fullscreen input[type="password"]::placeholder,
   .plot-editor-fullscreen textarea::placeholder {
-    color: rgba(148, 163, 184, 0.45) !important;
+    color: #6e6e6e !important;
   }
 
   .plot-editor-fullscreen input[type="text"]:hover,
@@ -2611,8 +2784,8 @@
   .plot-editor-fullscreen input[type="password"]:hover,
   .plot-editor-fullscreen textarea:hover,
   .plot-editor-fullscreen select:not(.border-none):hover {
-    border-color: rgba(255, 255, 255, 0.25) !important;
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+    border-color: #3a3a3a !important;
+    box-shadow: none;
   }
 
   .plot-editor-fullscreen input[type="text"]:focus,
@@ -2622,8 +2795,8 @@
   .plot-editor-fullscreen input[type="password"]:focus,
   .plot-editor-fullscreen textarea:focus,
   .plot-editor-fullscreen select:not(.border-none):focus {
-    border-color: rgba(255, 255, 255, 0.4) !important;
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.1), inset 0 1px 2px rgba(0, 0, 0, 0.6) !important;
+    border-color: #444444 !important;
+    box-shadow: none !important;
     outline: none !important;
   }
 
@@ -2814,11 +2987,11 @@
 /* CodeMirror creates this popup dynamically, so keep its styles outside Tailwind's pruned layers. */
   .cm-tooltip-autocomplete {
     width: max-content !important;
-    min-width: 160px !important;
+    min-width: 220px !important;
     background: #141414 !important;
     border: 1px solid #262626 !important;
-    border-radius: 8px !important;
-    box-shadow: 0 16px 32px rgba(0, 0, 0, 0.55) !important;
+    border-radius: 2px !important;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65) !important;
     padding: 0 !important;
     overflow: visible !important;
   }
@@ -2844,42 +3017,50 @@
   }
 
   .cm-completion-help {
-    width: 260px;
+    width: 268px;
     max-height: 360px;
     overflow-y: auto;
-    padding: 12px;
-    border: 1px solid #303030;
-    border-radius: 8px;
+    padding: 12px 14px;
+    border: 1px solid #262626;
+    border-radius: 2px;
     background: #141414;
     color: #d4d4d4;
-    box-shadow: 0 16px 32px rgba(0, 0, 0, 0.55);
-    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+    font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
   }
 
   .cm-completion-help strong {
     display: block;
     color: #f0f0f0;
     font-size: 13px;
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   }
 
   .cm-completion-help p {
     margin: 6px 0 10px;
-    color: #a1a1aa;
+    color: #a3a3a3;
     white-space: pre-line;
   }
 
   .cm-completion-help span {
     display: block;
-    margin-bottom: 3px;
+    margin-bottom: 4px;
     color: #737373;
     font-size: 10px;
+    font-weight: 500;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
   }
 
   .cm-completion-help code {
     display: block;
+    padding: 7px 9px;
+    border-radius: 2px;
+    background: #181818;
+    border: 1px solid #262626;
     color: #c7e98f;
+    font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -2894,8 +3075,8 @@
     overflow-y: auto !important;
     overflow-x: hidden !important;
     margin: 0 !important;
-    padding: 0 !important;
-    border-radius: 7px !important;
+    padding: 2px 0 !important;
+    border-radius: 0 !important;
     background: transparent !important;
     border: none !important;
   }
@@ -2903,22 +3084,29 @@
   .cm-tooltip-autocomplete ul li {
     background: transparent !important;
     color: #d4d4d4 !important;
-    padding: 3px 8px !important;
+    padding: 4px 10px !important;
+    margin-bottom: 0 !important;
+    border-radius: 0 !important;
     font-size: 12px !important;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
     display: grid !important;
     align-items: center !important;
     grid-template-columns: 16px max-content minmax(max-content, 1fr) !important;
     column-gap: 8px !important;
+    transition: background-color 100ms ease, color 100ms ease !important;
+  }
+
+  .cm-tooltip-autocomplete ul li:last-child {
+    margin-bottom: 0 !important;
   }
 
   .cm-tooltip-autocomplete ul li:hover {
-    background: #1e1e1e !important;
-    color: #d4d4d4 !important;
+    background: #1f1f1f !important;
+    color: #f0f0f0 !important;
   }
 
   .cm-tooltip-autocomplete ul li[aria-selected] {
-    background: #242424 !important;
+    background: #262626 !important;
     color: #f0f0f0 !important;
   }
 
@@ -2927,9 +3115,13 @@
     font-weight: 500 !important;
   }
 
+  .cm-tooltip-autocomplete ul li[aria-selected] .cm-completionDetail {
+    color: #a3a3a3 !important;
+  }
+
   .cm-tooltip-autocomplete .cm-completionLabel {
     min-width: 0 !important;
-    margin-right: 1cm !important;
+    margin-right: 16px !important;
     overflow: visible !important;
     white-space: nowrap !important;
     color: #d4d4d4 !important;
@@ -2941,8 +3133,9 @@
     min-width: 0 !important;
     margin-left: 0 !important;
     overflow: visible !important;
-    color: #666666 !important;
-    font-size: 10px !important;
+    color: #737373 !important;
+    font-size: 11px !important;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif !important;
     font-style: normal !important;
     font-weight: 400 !important;
     text-align: right !important;
@@ -2955,11 +3148,11 @@
     justify-content: center !important;
     width: 16px !important;
     height: 16px !important;
-    margin: 0 8px 0 0 !important;
+    margin: 0 !important;
     padding: 0 !important;
-    border-radius: 4px !important;
+    border-radius: 2px !important;
     background: #242424 !important;
-    color: #c8c8c8 !important;
+    color: #a3a3a3 !important;
     font-size: 10px !important;
     line-height: 1 !important;
     opacity: 1 !important;
@@ -2972,13 +3165,13 @@
   }
 
   .cm-tooltip-autocomplete ul li[aria-selected] .cm-completionIcon {
-    background: #303030 !important;
-    color: #e0e0e0 !important;
+    background: #333333 !important;
+    color: #f0f0f0 !important;
   }
 
   /* Scrollbar for CodeMirror autocomplete */
   .cm-tooltip-autocomplete ul::-webkit-scrollbar {
-    width: 8px !important;
+    width: 6px !important;
   }
 
   .cm-tooltip-autocomplete ul::-webkit-scrollbar-track {
@@ -2986,12 +3179,12 @@
   }
 
   .cm-tooltip-autocomplete ul::-webkit-scrollbar-thumb {
-    background: #333333 !important;
-    border-radius: 4px !important;
+    background: #2e2e2e !important;
+    border-radius: 0 !important;
   }
 
   .cm-tooltip-autocomplete ul::-webkit-scrollbar-thumb:hover {
-    background: #444444 !important;
+    background: #404040 !important;
   }
 
 @layer components {
@@ -3197,198 +3390,177 @@
   }
 
   .plot-editor-topbar {
-    background: #111111 !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+    background: #141414 !important;
+    border-bottom: 1px solid #242424 !important;
     position: relative;
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
   }
 
   .plot-editor-topbar::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 1px;
-    background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.12), transparent);
-    pointer-events: none;
-    z-index: 1;
+    display: none;
   }
 
   .plot-editor-preview-badge {
-    font-size: 0.58rem;
-    font-weight: 800;
-    letter-spacing: 0.18em;
+    font-size: 0.6rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: #64748b;
+    color: #808080;
     padding: 0.15rem 0.45rem;
-    background: rgba(255, 255, 255, 0.04);
+    background: #1a1a1a;
     border-radius: 4px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid #242424;
     flex-shrink: 0;
   }
 
   .plot-editor-title-chip {
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: #e2e8f0;
-    background: rgba(56, 189, 248, 0.08);
-    border: 1px solid rgba(56, 189, 248, 0.25);
-    padding: 0.2rem 0.6rem;
-    border-radius: 6px;
-    box-shadow: 0 0 12px -3px rgba(56, 189, 248, 0.2);
+    font-size: 0.68rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: #d4d4d4;
+    background: #1a1a1a;
+    border: 1px solid #242424;
+    padding: 0.2rem 0.55rem;
+    border-radius: 4px;
+    box-shadow: none;
   }
 
   .plot-editor-cycle-badge {
-    font-size: 0.58rem;
-    font-weight: 800;
-    letter-spacing: 0.12em;
+    font-size: 0.6rem;
+    font-weight: 500;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: #34d399;
-    background: rgba(52, 211, 153, 0.08);
-    border: 1px solid rgba(52, 211, 153, 0.25);
-    padding: 0.18rem 0.55rem;
-    border-radius: 6px;
-    box-shadow: 0 0 10px -3px rgba(52, 211, 153, 0.2);
+    color: #6ee7b7;
+    background: #14221d;
+    border: 1px solid #1e3a30;
+    padding: 0.18rem 0.5rem;
+    border-radius: 4px;
+    box-shadow: none;
   }
 
   .plot-editor-toggle-btn {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    padding: 0.32rem 0.7rem;
-    border-radius: 6px;
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    transition: all 180ms ease;
+    padding: 0.3rem 0.6rem;
+    border-radius: 4px;
+    font-size: 0.68rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    transition: background-color 140ms ease, color 140ms ease;
     border: 1px solid transparent;
   }
 
   .plot-editor-toggle-btn:hover {
-    transform: scale(1.03);
+    transform: none;
   }
 
   .plot-editor-toggle-btn-active {
-    background: rgba(56, 189, 248, 0.12);
-    color: #38bdf8;
-    border-color: rgba(56, 189, 248, 0.35);
-    box-shadow: 0 0 10px -2px rgba(56, 189, 248, 0.2);
+    background: #262626;
+    color: #f0f0f0;
+    border-color: transparent;
+    box-shadow: none;
   }
 
   .plot-editor-toggle-btn-idle {
-    background: rgba(255, 255, 255, 0.04);
-    color: #94a3b8;
-    border-color: rgba(255, 255, 255, 0.08);
+    background: transparent;
+    color: #a3a3a3;
+    border-color: transparent;
   }
 
   .plot-editor-toggle-btn-idle:hover {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.15);
-    color: #f1f5f9;
+    background: #222222;
+    border-color: transparent;
+    color: #ececec;
   }
 
   .plot-editor-close-btn {
     display: inline-flex;
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     align-items: center;
     justify-content: center;
     padding: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     border: 1px solid transparent;
-    color: #a1a1aa;
-    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    color: #858585;
+    transition: background 140ms ease, color 140ms ease;
   }
 
   .plot-editor-close-btn:hover,
   .plot-editor-close-btn:focus-visible {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.12);
-    color: #f4f4f5;
+    background: #222222;
+    border-color: transparent;
+    color: #ececec;
     outline: none;
   }
 
   .plot-editor-panel {
-    background: #121212;
-    border-left: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: -8px 0 24px -10px rgba(0, 0, 0, 0.9);
+    background: #141414;
+    border-left: 1px solid #242424;
+    box-shadow: none;
   }
 
   .plot-editor-legend-drawer {
-    background: #121212;
-    border-right: 1px solid rgba(255, 255, 255, 0.1);
-    box-shadow: -12px 0 32px -12px rgba(0, 0, 0, 0.8);
+    background: #161616;
+    border-right: 1px solid #242424;
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
   }
 
   .plot-editor-legend-scroll {
     overflow-y: scroll !important;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    scrollbar-color: #64748b #171717;
+    scrollbar-color: #2e2e2e #161616;
   }
 
   .plot-editor-legend-scroll::-webkit-scrollbar {
-    width: 10px;
+    width: 6px;
   }
 
   .plot-editor-legend-scroll::-webkit-scrollbar-track {
-    background: #171717;
+    background: transparent;
   }
 
   .plot-editor-legend-scroll::-webkit-scrollbar-thumb {
-    background: #64748b;
-    border: 2px solid #171717;
-    border-radius: 999px;
+    background: #2e2e2e;
+    border-radius: 4px;
   }
 
   .plot-editor-legend-scroll::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+    background: #404040;
   }
 
   .plot-editor-panel-header {
-    background: #111111 !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+    background: #141414 !important;
+    border-bottom: 1px solid #242424 !important;
     position: relative;
   }
 
   .plot-editor-panel-header::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 1px;
-    background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.12), transparent);
-    pointer-events: none;
-    z-index: 1;
+    display: none;
   }
 
   .plot-editor-apply-btn,
   .plot-editor-download-btn,
   .plot-editor-reset-btn {
     display: inline-flex;
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     align-items: center;
     justify-content: center;
     padding: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
-    color: #a1a1aa;
+    color: #a3a3a3;
     border: 1px solid transparent;
     box-shadow: none;
-    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    transition: background 140ms ease, color 140ms ease;
   }
 
   .plot-editor-apply-btn {
     width: auto;
-    min-width: 56px;
+    min-width: 54px;
     gap: 0.35rem;
     padding: 0 0.55rem;
     font-size: 0.7rem;
@@ -3400,54 +3572,54 @@
   .plot-editor-apply-btn:focus-visible,
   .plot-editor-download-btn:focus-visible,
   .plot-editor-reset-btn:focus-visible {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(255, 255, 255, 0.12);
-    color: #f4f4f5;
+    background: #222222;
+    border-color: transparent;
+    color: #ececec;
     outline: none;
   }
 
   /* ── Accordion, Modern Select, and Editor Row Overrides inside Plot Editor ── */
   .plot-editor-fullscreen .accordion-section {
-    background: #161616 !important;
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
-    border-radius: 8px !important;
+    background: #181818 !important;
+    border: 1px solid #242424 !important;
+    border-radius: 6px !important;
     overflow: hidden;
   }
 
   .plot-editor-fullscreen .accordion-section-header {
-    padding: 0.5rem 0.75rem !important;
+    padding: 0.5rem 0.7rem !important;
     background: transparent !important;
-    transition: background 150ms ease;
+    transition: background 140ms ease;
   }
 
   .plot-editor-fullscreen .accordion-section-header:hover {
-    background: rgba(255, 255, 255, 0.04) !important;
+    background: #1f1f1f !important;
   }
 
   .plot-editor-fullscreen .accordion-section-label {
-    font-size: 0.65rem !important;
-    font-weight: 700 !important;
-    letter-spacing: 0.12em !important;
-    color: #cbd5e1 !important;
+    font-size: 0.68rem !important;
+    font-weight: 500 !important;
+    letter-spacing: 0.04em !important;
+    color: #d4d4d4 !important;
   }
 
   .plot-editor-fullscreen .accordion-section-icon {
     width: 1.25rem !important;
     height: 1.25rem !important;
     border-radius: 4px !important;
-    background: rgba(255, 255, 255, 0.06) !important;
-    color: #94a3b8 !important;
+    background: #222222 !important;
+    color: #8c8c8c !important;
   }
 
   .plot-editor-fullscreen .ayu-editor-row {
     background: #1a1a1a !important;
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
-    border-radius: 6px !important;
+    border: 1px solid #242424 !important;
+    border-radius: 5px !important;
   }
 
   .plot-editor-fullscreen .ayu-editor-row input {
-    background: #141414 !important;
-    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    background: #1b1b1b !important;
+    border: 1px solid #2a2a2a !important;
     color: #f1f5f9 !important;
   }
 
@@ -4307,57 +4479,62 @@
 }
 
 /* =========================================================
-   NGR Panel Redesign — Compact Dark Styling (Biostats Mode - Borderless)
+   NGR Panel Redesign — Cursor Dark Styling (Biostats Mode)
    ========================================================= */
 .analysis-config-shell.ngr-config-panel {
-  border: none !important;
-  background: #121212 !important;
-  border-radius: 1rem !important;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4) !important;
-  padding: 1.5rem !important;
+  border: 1px solid #262626 !important;
+  background: #141414 !important;
+  border-radius: 2px !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55) !important;
+  padding: 1.25rem !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-workflow-panel {
-  color: #e4e4e7;
+  color: #d4d4d4;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-workflow-panel p {
-  color: #a1a1aa;
+  color: #8c8c8c;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-workflow-panel label:not(.analysis-toggle-label) {
-  color: #a1a1aa !important;
-  letter-spacing: 0.08em;
+  color: #858585 !important;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  font-weight: 700;
+  font-weight: 500;
   font-size: 0.65rem;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-config-subpanel,
 .analysis-config-shell.ngr-config-panel .chart-selection-card,
 .analysis-config-shell.ngr-config-panel .palette-selection-card {
-  border: none !important;
-  border-radius: 0.75rem !important;
-  background: #141414 !important;
+  border: 1px solid #242424 !important;
+  border-radius: 2px !important;
+  background: #181818 !important;
   box-shadow: none !important;
 }
 
+.analysis-config-shell.ngr-config-panel * {
+  border: 0 !important;
+}
+
 .analysis-config-shell.ngr-config-panel .analysis-workflow-panel button {
-  transition: all 0.2s ease;
+  transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-workflow-choice {
-  border: none !important;
-  background: #141414 !important;
-  color: #a1a1aa !important;
-  border-radius: 0.75rem !important;
-  padding: 0.65rem 0.85rem !important;
+  border: 1px solid #242424 !important;
+  background: #181818 !important;
+  color: #a3a3a3 !important;
+  border-radius: 2px !important;
+  padding: 0.55rem 0.75rem !important;
   text-align: left;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-workflow-choice:hover {
-  background: #1c1c1c !important;
-  color: #f4f4f5 !important;
+  background: #1f1f1f !important;
+  border-color: #303030 !important;
+  color: #f0f0f0 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-workflow-choice.is-active,
@@ -4367,143 +4544,146 @@
 .analysis-config-shell.ngr-config-panel .analysis-workflow-choice.tone-emerald.is-active,
 .analysis-config-shell.ngr-config-panel .analysis-workflow-choice.tone-teal-soft.is-active,
 .analysis-config-shell.ngr-config-panel .multi-analyse-mode-card.is-active {
-  border: none !important;
-  background: #242424 !important;
-  color: #ffffff !important;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3) !important;
+  border: 1px solid #383838 !important;
+  background: #262626 !important;
+  color: #f0f0f0 !important;
+  box-shadow: none !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-workflow-choice.is-active span,
 .analysis-config-shell.ngr-config-panel .analysis-workflow-choice.is-active div {
-  color: #ffffff !important;
+  color: #f0f0f0 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-alpha-chip {
-  border: none !important;
-  background: #141414 !important;
-  color: #a1a1aa !important;
-  border-radius: 0.5rem !important;
-  padding: 0.35rem 0.7rem !important;
+  border: 1px solid #262626 !important;
+  background: #181818 !important;
+  color: #a3a3a3 !important;
+  border-radius: 2px !important;
+  padding: 0.3rem 0.65rem !important;
   font-size: 0.68rem !important;
-  font-weight: 700 !important;
+  font-weight: 500 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-alpha-chip:hover {
-  background: #1c1c1c !important;
-  color: #f4f4f5 !important;
+  background: #1f1f1f !important;
+  color: #f0f0f0 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-alpha-chip[class*="bg-slate-900"],
 .analysis-config-shell.ngr-config-panel .analysis-alpha-chip[class*="bg-sky-500/25"],
 .analysis-config-shell.ngr-config-panel .analysis-alpha-chip[class*="bg-indigo-600"] {
-  border: none !important;
-  background: #242424 !important;
-  color: #ffffff !important;
+  border: 1px solid #3a3a3a !important;
+  background: #262626 !important;
+  color: #f0f0f0 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-toggle-card {
-  border: none !important;
-  background: #141414 !important;
-  border-radius: 0.75rem !important;
+  border: 1px solid #242424 !important;
+  background: #181818 !important;
+  border-radius: 2px !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-toggle-card:hover {
-  background: #1c1c1c !important;
+  background: #1f1f1f !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-toggle-track {
-  width: 2.2rem;
-  height: 1.2rem;
+  width: 2rem;
+  height: 1.125rem;
   border: none !important;
   border-radius: 9999px !important;
   padding: 2px;
-  background: #1a1a1a !important;
+  background: #2a2a2a !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-toggle-track.is-on {
-  background: #10b981 !important;
+  background: #e5e5e5 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-toggle-track.is-off {
-  background: #262626 !important;
+  background: #2a2a2a !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-toggle-thumb {
   position: relative;
-  width: 0.85rem;
-  height: 0.85rem;
+  width: 0.875rem;
+  height: 0.875rem;
   border-radius: 9999px;
-  background: #ffffff !important;
+  background: #737373 !important;
   transform: translateX(0);
-  transition: transform 0.2s ease;
+  transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-toggle-thumb.is-on {
-  transform: translateX(1rem);
+  background: #141414 !important;
+  transform: translateX(0.875rem);
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-toggle-label {
-  color: #e4e4e7 !important;
+  color: #d4d4d4 !important;
   font-size: 0.75rem !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-count-chip,
 .analysis-config-shell.ngr-config-panel .analysis-mini-chip {
-  border: none !important;
-  background: #141414 !important;
-  color: #a1a1aa !important;
-  border-radius: 0.5rem !important;
-  padding: 0.3rem 0.65rem !important;
+  border: 1px solid #262626 !important;
+  background: #181818 !important;
+  color: #a3a3a3 !important;
+  border-radius: 2px !important;
+  padding: 0.25rem 0.55rem !important;
   font-size: 0.68rem !important;
-  font-weight: 700 !important;
+  font-weight: 500 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-mini-chip:hover {
-  background: #1c1c1c !important;
-  color: #f4f4f5 !important;
+  background: #1f1f1f !important;
+  color: #f0f0f0 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-candidate-grid {
-  border: none !important;
-  background: #121212 !important;
-  border-radius: 0.75rem !important;
-  padding: 0.5rem !important;
+  border: 1px solid #242424 !important;
+  background: #141414 !important;
+  border-radius: 2px !important;
+  padding: 0.35rem !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-candidate-option {
-  border: none !important;
+  border: 1px solid transparent !important;
   background: #181818 !important;
-  color: #a1a1aa !important;
-  border-radius: 0.5rem !important;
+  color: #a3a3a3 !important;
+  border-radius: 2px !important;
   font-size: 0.7rem !important;
   padding: 0.35rem 0.6rem !important;
-  transition: all 0.2s ease;
+  transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-candidate-option:hover {
-  background: #1e1e1e !important;
-  color: #f4f4f5 !important;
+  background: #1f1f1f !important;
+  color: #f0f0f0 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-candidate-option[class*="bg-sky-50"],
 .analysis-config-shell.ngr-config-panel .analysis-candidate-option[class*="bg-indigo-50"] {
-  background: #242424 !important;
-  color: #6ee7b7 !important;
+  border-color: #383838 !important;
+  background: #262626 !important;
+  color: #f0f0f0 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-candidate-check {
-  border: none !important;
-  background: #1e1e1e;
-  border-radius: 4px;
+  border: 1px solid #333333 !important;
+  background: #141414;
+  border-radius: 2px;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-candidate-check[class*="bg-emerald-600"],
 .analysis-config-shell.ngr-config-panel .analysis-candidate-check[class*="bg-indigo-600"] {
-  background: #10b981 !important;
+  border-color: #e5e5e5 !important;
+  background: #e5e5e5 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-candidate-check svg {
-  color: #ffffff !important;
+  color: #141414 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .modern-dropdown-trigger,
@@ -4511,12 +4691,12 @@
 .analysis-config-shell.ngr-config-panel input[type="number"],
 .analysis-config-shell.ngr-config-panel input[type="text"],
 .analysis-config-shell.ngr-config-panel select {
-  border: none !important;
-  background: #161616 !important;
-  color: #f4f4f5 !important;
-  border-radius: 0.75rem !important;
+  border: 1px solid #262626 !important;
+  background: #181818 !important;
+  color: #e0e0e0 !important;
+  border-radius: 2px !important;
   font-size: 0.75rem !important;
-  padding: 0.55rem 0.85rem !important;
+  padding: 0.45rem 0.7rem !important;
   box-shadow: none !important;
 }
 
@@ -4525,7 +4705,8 @@
 .analysis-config-shell.ngr-config-panel input[type="number"]:hover,
 .analysis-config-shell.ngr-config-panel input[type="text"]:hover,
 .analysis-config-shell.ngr-config-panel select:hover {
-  background: #1c1c1c !important;
+  background: #1f1f1f !important;
+  border-color: #363636 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-variable-input:focus,
@@ -4533,189 +4714,500 @@
 .analysis-config-shell.ngr-config-panel input[type="text"]:focus,
 .analysis-config-shell.ngr-config-panel select:focus {
   outline: none;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.05) !important;
+  border-color: #484848 !important;
+  box-shadow: none !important;
 }
 
 .analysis-config-shell.ngr-config-panel input::placeholder {
-  color: #71717a;
+  color: #6e6e6e;
 }
 
 .analysis-config-shell.ngr-config-panel .modern-dropdown-menu {
-  border: none !important;
-  background: #181818 !important;
-  border-radius: 0.75rem !important;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5) !important;
-  padding: 4px !important;
+  border: 1px solid #262626 !important;
+  background: #141414 !important;
+  border-radius: 2px !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65) !important;
+  padding: 2px !important;
 }
 
 .analysis-config-shell.ngr-config-panel .modern-dropdown-option {
-  color: #d4d4d8 !important;
-  border-radius: 0.5rem !important;
+  color: #d4d4d4 !important;
+  border-radius: 2px !important;
   font-size: 0.75rem !important;
-  padding: 6px 10px !important;
+  padding: 5px 10px !important;
 }
 
-.analysis-config-shell.ngr-config-panel .modern-dropdown-option:hover,
+.analysis-config-shell.ngr-config-panel .analysis-alpha-dropdown .analysis-alpha-trigger {
+  width: 100%;
+  min-height: 2.5rem;
+  border: 0 !important;
+  border-radius: 0.625rem !important;
+  background: #252525 !important;
+  color: #d4d4d4 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-alpha-dropdown .analysis-alpha-trigger:hover {
+  background: #303030 !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-alpha-dropdown .analysis-alpha-menu {
+  z-index: 50;
+  margin-top: 0.3rem;
+  border: 0 !important;
+  border-radius: 0.75rem !important;
+  background: #202020 !important;
+  padding: 0.3rem !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55) !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-alpha-dropdown .analysis-alpha-menu .modern-dropdown-option {
+  border-radius: 0.5rem !important;
+  color: #bdbdbd !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-alpha-dropdown .analysis-alpha-menu .modern-dropdown-option:hover,
+.analysis-config-shell.ngr-config-panel .analysis-alpha-dropdown .analysis-alpha-menu .modern-dropdown-option-active {
+  background: #303030 !important;
+  color: #f0f0f0 !important;
+}
+
+.analysis-config-shell.ngr-config-panel .modern-dropdown-option:hover {
+  background: #1f1f1f !important;
+  color: #f0f0f0 !important;
+}
+
 .analysis-config-shell.ngr-config-panel .modern-dropdown-option-active {
-  background: #242424 !important;
-  color: #ffffff !important;
+  background: #262626 !important;
+  color: #f0f0f0 !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-generate-section {
+  border-top: 1px solid #242424 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-generate-button {
-  background: rgba(16, 185, 129, 0.95) !important;
-  color: #ffffff !important;
-  border: none !important;
-  border-radius: 0.75rem !important;
-  padding: 0.65rem 1.75rem !important;
+  background: #e5e5e5 !important;
+  color: #141414 !important;
+  border: 1px solid #e5e5e5 !important;
+  border-radius: 2px !important;
+  padding: 0.55rem 1.4rem !important;
   font-size: 0.75rem !important;
-  font-weight: 700 !important;
-  letter-spacing: 0.05em !important;
-  box-shadow: 0 2px 12px rgba(16, 185, 129, 0.25) !important;
-  transition: all 0.2s ease !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.02em !important;
+  box-shadow: none !important;
+  transition: background-color 120ms ease, border-color 120ms ease !important;
   cursor: pointer !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-generate-button:hover:not(:disabled) {
-  background: #10b981 !important;
-  box-shadow: 0 2px 16px rgba(16, 185, 129, 0.4) !important;
+  background: #ffffff !important;
+  border-color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-generate-button:disabled {
+  background: #1f1f1f !important;
+  border-color: #2a2a2a !important;
+  color: #6e6e6e !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-generate-title {
-  color: #f4f4f5 !important;
+  color: #e0e0e0 !important;
+  font-weight: 500 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-progress-shell .text-slate-700,
 .analysis-config-shell.ngr-config-panel .analysis-progress-shell .text-slate-500,
 .analysis-config-shell.ngr-config-panel .analysis-progress-shell .text-slate-200,
 .analysis-config-shell.ngr-config-panel .analysis-progress-shell .text-slate-300 {
-  color: #a1a1aa !important;
+  color: #8c8c8c !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-progress-track {
-  background: #1a1a1a !important;
+  background: #222222 !important;
   border: none !important;
-  border-radius: 9999px !important;
-  height: 5px !important;
+  border-radius: 0 !important;
+  height: 3px !important;
 }
 
 .analysis-config-shell.ngr-config-panel .analysis-progress-fill {
-  background: #10b981 !important;
-  border-radius: 9999px !important;
+  background: #d4d4d4 !important;
+  border-radius: 0 !important;
 }
 
 /* NGR Active Feature Panel */
 .analysis-config-shell.ngr-config-panel .ngr-mode-card {
   text-align: left;
-  border-radius: 0.75rem;
-  border: none !important;
-  background: #141414 !important;
-  padding: 0.85rem 1rem;
-  color: #a1a1aa;
+  border-radius: 2px;
+  border: 1px solid #242424 !important;
+  background: #181818 !important;
+  padding: 0.7rem 0.85rem;
+  color: #a3a3a3;
   min-height: auto;
-  transition: all 0.2s ease;
+  transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-mode-card:hover {
-  background: #1c1c1c !important;
-  color: #f4f4f5;
-  transform: translateY(-1px);
+  background: #1f1f1f !important;
+  border-color: #303030 !important;
+  color: #f0f0f0;
+  transform: none;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-mode-card.is-active {
-  background: #242424 !important;
-  border: none !important;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
-  color: #ffffff !important;
+  background: #262626 !important;
+  border: 1px solid #3a3a3a !important;
+  box-shadow: none;
+  color: #f0f0f0 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-mode-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 0.5rem;
-  margin-bottom: 0.5rem;
-  background: #1a1a1a !important;
-  border: none !important;
-  color: #a1a1aa;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 2px;
+  margin-bottom: 0.45rem;
+  background: #141414 !important;
+  border: 1px solid #262626 !important;
+  color: #8c8c8c;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-mode-icon.is-active {
-  background: #262626 !important;
-  color: #10b981 !important;
+  background: #1f1f1f !important;
+  border-color: #383838 !important;
+  color: #f0f0f0 !important;
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card[data-mode="inferential"] .ngr-mode-icon,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card[data-mode="inferential"] .ngr-mode-icon.is-active,
+.analysis-mode-card[data-mode="inferential"] .analysis-mode-icon {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.inferential-curve-illustration {
+  display: block;
+  position: absolute;
+  right: 0.25rem;
+  top: 50%;
+  width: 182px;
+  height: 138px;
+  transform: translateY(-50%);
+  filter: drop-shadow(0 1px 7px rgba(212, 212, 212, 0.24));
+}
+
+.regression-curve-illustration {
+  display: block;
+  position: absolute;
+  right: -0.25rem;
+  top: 50%;
+  width: 182px;
+  height: 138px;
+  transform: translateY(-50%);
+  filter: drop-shadow(0 1px 7px rgba(212, 212, 212, 0.24));
+}
+
+.multivariate-pca-illustration {
+  display: block;
+  position: absolute;
+  right: 0.25rem;
+  top: 50%;
+  width: 182px;
+  height: 138px;
+  transform: translateY(-50%);
+  filter: drop-shadow(0 1px 7px rgba(212, 212, 212, 0.22));
+}
+
+.fastq-quality-illustration {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  width: min(182px, 94%);
+  height: auto;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 7px rgba(190, 190, 190, 0.22));
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.fastq-quality-mode-card {
+  position: relative;
+  min-height: 9.5rem;
+  overflow: hidden;
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.omics-mode-card {
+  position: relative;
+  min-height: 9.5rem;
+  overflow: hidden;
+  text-align: center;
+}
+
+.analysis-config-shell.ngr-config-panel .omics-mode-title {
+  position: absolute;
+  top: 0.65rem;
+  left: 50%;
+  z-index: 2;
+  width: calc(100% - 1rem);
+  margin: 0;
+  transform: translateX(-50%);
+  text-align: center;
+}
+
+.analysis-config-shell.ngr-config-panel .omics-mode-symbol {
+  position: absolute;
+  top: 62%;
+  left: 50%;
+  display: inline-flex;
+  width: auto;
+  height: auto;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  border: 0 !important;
+  background: transparent !important;
+  color: #bdbdbd;
+}
+
+.alignment-illustration {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  width: min(182px, 94%);
+  height: auto;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 7px rgba(190, 190, 190, 0.2));
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.alignment-mode-card {
+  position: relative;
+  min-height: 9.5rem;
+  overflow: hidden;
+}
+
+.metagenomics-illustration {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  width: min(182px, 94%);
+  height: auto;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 7px rgba(190, 190, 190, 0.2));
+}
+
+.eccdna-circular-illustration {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  width: min(164px, 90%);
+  height: auto;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 7px rgba(190, 190, 190, 0.2));
+}
+
+.dnaseq-genome-browser-illustration {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 61%;
+  width: min(172px, 90%);
+  height: auto;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 7px rgba(190, 190, 190, 0.2));
+}
+
+.rnaseq-volcano-illustration {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 61%;
+  width: min(172px, 90%);
+  height: auto;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 7px rgba(190, 190, 190, 0.2));
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.metagenomics-mode-card {
+  position: relative;
+  min-height: 9.5rem;
+  overflow: hidden;
+}
+
+.descriptive-pie-illustration {
+  display: block;
+  position: absolute;
+  right: 0.25rem;
+  top: 50%;
+  width: 182px;
+  height: 146px;
+  transform: translateY(-50%);
+  filter: drop-shadow(0 1px 6px rgba(212, 212, 212, 0.22));
+}
+
+.analysis-mode-card-idle .inferential-curve-illustration,
+.analysis-mode-card-idle .descriptive-pie-illustration,
+.analysis-mode-card-idle .regression-curve-illustration,
+.analysis-mode-card-idle .multivariate-pca-illustration,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active) .fastq-quality-illustration,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active) .alignment-illustration,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active) .metagenomics-illustration,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active) .eccdna-circular-illustration,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active) .dnaseq-genome-browser-illustration,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active) .rnaseq-volcano-illustration,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active) .inferential-curve-illustration,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active) .descriptive-pie-illustration,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active) .regression-curve-illustration,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active) .multivariate-pca-illustration {
+  opacity: 0.58;
+  filter: none;
+}
+
+.analysis-mode-card.inferential-mode-card,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.regression-mode-card,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.inferential-mode-card {
+  position: relative;
+  min-height: 9.5rem;
+  overflow: hidden;
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.is-active .multivariate-pca-illustration {
+  opacity: 1;
+  filter: brightness(1.2) contrast(1.12) drop-shadow(0 0 8px rgba(212, 212, 212, 0.42));
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.biostat-mode-card {
+  position: relative;
+  min-height: 9.5rem;
+  overflow: hidden;
+  text-align: center;
+}
+
+.analysis-config-shell.ngr-config-panel .biostat-mode-title {
+  position: absolute;
+  top: 0.65rem;
+  left: 50%;
+  z-index: 2;
+  width: calc(100% - 1rem);
+  margin: 0;
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.analysis-config-shell.ngr-config-panel .biostat-mode-card .descriptive-pie-illustration,
+.analysis-config-shell.ngr-config-panel .biostat-mode-card .inferential-curve-illustration,
+.analysis-config-shell.ngr-config-panel .biostat-mode-card .regression-curve-illustration,
+.analysis-config-shell.ngr-config-panel .biostat-mode-card .multivariate-pca-illustration {
+  left: 50%;
+  right: auto;
+  top: 62%;
+  width: min(182px, 94%);
+  height: auto;
+  transform: translate(-50%, -50%);
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.is-active .fastq-quality-illustration {
+  opacity: 1;
+  filter: brightness(1.16) contrast(1.08) drop-shadow(0 0 9px rgba(212, 212, 212, 0.38));
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.is-active .alignment-illustration {
+  opacity: 1;
+  filter: brightness(1.16) contrast(1.08) drop-shadow(0 0 9px rgba(212, 212, 212, 0.38));
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.is-active .metagenomics-illustration {
+  opacity: 1;
+  filter: brightness(1.16) contrast(1.08) drop-shadow(0 0 9px rgba(212, 212, 212, 0.38));
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.is-active .eccdna-circular-illustration {
+  opacity: 1;
+  filter: brightness(1.16) contrast(1.08) drop-shadow(0 0 9px rgba(212, 212, 212, 0.38));
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.is-active .dnaseq-genome-browser-illustration {
+  opacity: 1;
+  filter: brightness(1.16) contrast(1.08) drop-shadow(0 0 9px rgba(212, 212, 212, 0.38));
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.is-active .rnaseq-volcano-illustration {
+  opacity: 1;
+  filter: brightness(1.16) contrast(1.08) drop-shadow(0 0 9px rgba(212, 212, 212, 0.38));
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-mode-title {
   display: block;
   font-family: inherit;
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #a1a1aa;
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #a3a3a3;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-mode-title.is-active {
-  color: #ffffff !important;
-}
-
-.analysis-config-shell.ngr-config-panel .ngr-mode-state {
-  margin-top: 0.35rem;
-  font-size: 0.58rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: #34d399 !important;
+  color: #f0f0f0 !important;
+  font-weight: 600;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-feature-panel {
-  border-radius: 0.75rem;
+  border-radius: 2px;
   border: 0;
   background: transparent !important;
-  padding: 0.5rem 0;
+  padding: 0.25rem 0;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-panel-header {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid #242424;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-panel-accent {
-  width: 3px;
-  height: 1.2rem;
-  border-radius: 9999px;
-  background: #10b981;
+  width: 2px;
+  height: 0.95rem;
+  border-radius: 0;
+  background: #d4d4d4;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-panel-title {
   font-family: inherit;
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: #f4f4f5;
-  letter-spacing: -0.01em;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #e0e0e0;
+  letter-spacing: 0;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-choice-chip {
-  border-radius: 0.65rem;
-  border: none !important;
-  background: #141414;
-  color: #a1a1aa;
+  border-radius: 2px;
+  border: 1px solid #262626 !important;
+  background: #181818;
+  color: #a3a3a3;
   font-family: inherit;
-  font-size: 0.68rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 0.7rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
   min-height: auto;
-  padding: 0.45rem 0.75rem;
-  transition: all 0.2s ease;
+  padding: 0.35rem 0.65rem;
+  transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-choice-chip:hover {
-  background: #1c1c1c;
-  color: #f4f4f5;
+  background: #1f1f1f;
+  color: #f0f0f0;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-choice-chip.is-active,
@@ -4723,50 +5215,50 @@
 .analysis-config-shell.ngr-config-panel .ngr-choice-chip.is-active.tone-secondary,
 .analysis-config-shell.ngr-config-panel .ngr-choice-chip.is-active.tone-emerald,
 .analysis-config-shell.ngr-config-panel .ngr-choice-chip.is-active.tone-amber {
-  border: none !important;
-  background: #242424 !important;
-  color: #ffffff !important;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3) !important;
+  border: 1px solid #3a3a3a !important;
+  background: #262626 !important;
+  color: #f0f0f0 !important;
+  box-shadow: none !important;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-pill-switch {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  border-radius: 0.75rem;
-  border: none !important;
-  background: #141414;
-  padding: 0.2rem;
+  gap: 2px;
+  border-radius: 2px;
+  border: 1px solid #262626 !important;
+  background: #181818;
+  padding: 2px;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-pill-switch-btn {
-  border-radius: 0.5rem;
+  border-radius: 2px;
   border: none !important;
-  padding: 0.3rem 0.75rem;
-  font-size: 0.62rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: #a1a1aa;
-  transition: all 0.2s ease;
+  padding: 0.28rem 0.65rem;
+  font-size: 0.68rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #8c8c8c;
+  transition: background-color 100ms ease, color 100ms ease;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-pill-switch-btn.is-active {
-  background: #242424;
+  background: #262626;
   border: none !important;
-  color: #ffffff;
+  color: #f0f0f0;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-token-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 0.4rem;
+  gap: 0.25rem;
   max-height: 12rem;
   overflow-y: auto;
-  border-radius: 0.75rem;
-  border: none !important;
-  background: #121212;
-  padding: 0.5rem;
+  border-radius: 2px;
+  border: 1px solid #242424 !important;
+  background: #141414;
+  padding: 0.35rem;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-token-option {
@@ -4774,44 +5266,301 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
-  border-radius: 0.5rem;
-  border: none !important;
+  border-radius: 2px;
+  border: 1px solid transparent !important;
   background: #181818;
-  padding: 0.35rem 0.55rem;
-  font-size: 0.67rem;
-  font-weight: 600;
-  color: #a1a1aa;
-  transition: all 0.2s ease;
+  padding: 0.32rem 0.55rem;
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: #a3a3a3;
+  transition: background-color 100ms ease, color 100ms ease, border-color 100ms ease;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-token-option:hover {
-  background: #1e1e1e;
-  color: #f4f4f5;
+  background: #1f1f1f;
+  color: #f0f0f0;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-token-option.is-active {
-  background: #242424;
-  color: #6ee7b7;
+  background: #262626;
+  border-color: #383838 !important;
+  color: #f0f0f0;
 }
 
 .analysis-config-shell.ngr-config-panel .ngr-token-option.is-active svg {
-  color: #34d399;
+  color: #e5e5e5;
 }
 
 .analysis-config-shell.ngr-config-panel .multivariate-regression-candidate-grid {
   background: #141414 !important;
-  border: none !important;
+  border: 1px solid #242424 !important;
+  border-radius: 2px !important;
 }
 
 .analysis-config-shell.ngr-config-panel .multivariate-regression-config .multivariate-regression-candidate-selected {
-  background: rgba(94, 234, 212, 0.2) !important;
-  border-color: rgba(94, 234, 212, 0.56) !important;
-  color: #dfe4fe !important;
+  background: #262626 !important;
+  border-color: #3a3a3a !important;
+  color: #f0f0f0 !important;
 }
 
 .analysis-config-shell.ngr-config-panel .multivariate-regression-config .multivariate-regression-candidate-check-on {
-  border-color: #0f766e !important;
-  background: #0f766e !important;
+  border-color: #e5e5e5 !important;
+  background: #e5e5e5 !important;
+}
+
+/* Borderless, softly grouped controls for Biostats configuration. */
+.analysis-config-shell.ngr-config-panel {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-config-subpanel,
+.analysis-config-shell.ngr-config-panel .chart-selection-card,
+.analysis-config-shell.ngr-config-panel .palette-selection-card,
+.analysis-config-shell.ngr-config-panel .analysis-toggle-card,
+.analysis-config-shell.ngr-config-panel .analysis-candidate-grid,
+.analysis-config-shell.ngr-config-panel .ngr-token-grid,
+.analysis-config-shell.ngr-config-panel .multivariate-regression-candidate-grid,
+.analysis-config-shell.ngr-config-panel .ngr-pill-switch {
+  border: 0 !important;
+  border-radius: 0.75rem !important;
+  background: transparent !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-workflow-choice,
+.analysis-config-shell.ngr-config-panel .analysis-alpha-chip,
+.analysis-config-shell.ngr-config-panel .analysis-count-chip,
+.analysis-config-shell.ngr-config-panel .analysis-mini-chip,
+.analysis-config-shell.ngr-config-panel .analysis-candidate-option,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card,
+.analysis-config-shell.ngr-config-panel .ngr-choice-chip,
+.analysis-config-shell.ngr-config-panel .ngr-token-option {
+  border: 0 !important;
+  border-radius: 0.625rem !important;
+  background: transparent !important;
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-mode-card {
+  background: transparent !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-workflow-choice.is-active,
+.analysis-config-shell.ngr-config-panel .analysis-alpha-chip[class*="bg-slate-900"],
+.analysis-config-shell.ngr-config-panel .analysis-alpha-chip[class*="bg-sky-500/25"],
+.analysis-config-shell.ngr-config-panel .analysis-alpha-chip[class*="bg-indigo-600"],
+.analysis-config-shell.ngr-config-panel .analysis-candidate-option[class*="bg-sky-50"],
+.analysis-config-shell.ngr-config-panel .analysis-candidate-option[class*="bg-indigo-50"],
+.analysis-config-shell.ngr-config-panel .ngr-mode-card.is-active,
+.analysis-config-shell.ngr-config-panel .ngr-choice-chip.is-active,
+.analysis-config-shell.ngr-config-panel .ngr-choice-chip.is-active.tone-primary,
+.analysis-config-shell.ngr-config-panel .ngr-choice-chip.is-active.tone-secondary,
+.analysis-config-shell.ngr-config-panel .ngr-choice-chip.is-active.tone-emerald,
+.analysis-config-shell.ngr-config-panel .ngr-choice-chip.is-active.tone-amber,
+.analysis-config-shell.ngr-config-panel .ngr-token-option.is-active {
+  border: 0 !important;
+  border-radius: 0.625rem !important;
+  background: #353535 !important;
+}
+
+.analysis-config-shell.ngr-config-panel .modern-dropdown-trigger,
+.analysis-config-shell.ngr-config-panel .analysis-variable-input,
+.analysis-config-shell.ngr-config-panel input[type="number"],
+.analysis-config-shell.ngr-config-panel input[type="text"],
+.analysis-config-shell.ngr-config-panel select {
+  border: 0 !important;
+  border-radius: 0.625rem !important;
+  background: #252525 !important;
+  padding: 0.55rem 0.75rem !important;
+  min-height: 2.5rem;
+}
+
+.analysis-config-shell.ngr-config-panel .modern-dropdown-trigger:hover,
+.analysis-config-shell.ngr-config-panel .analysis-variable-input:hover,
+.analysis-config-shell.ngr-config-panel input[type="number"]:hover,
+.analysis-config-shell.ngr-config-panel input[type="text"]:hover,
+.analysis-config-shell.ngr-config-panel select:hover {
+  border: 0 !important;
+  background: #303030 !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-variable-input:focus,
+.analysis-config-shell.ngr-config-panel input[type="number"]:focus,
+.analysis-config-shell.ngr-config-panel input[type="text"]:focus,
+.analysis-config-shell.ngr-config-panel select:focus {
+  border: 0 !important;
+  outline: 2px solid #656565;
+  outline-offset: 1px;
+  box-shadow: none !important;
+}
+
+.analysis-config-shell.ngr-config-panel .modern-dropdown-menu {
+  border: 0 !important;
+  border-radius: 0.75rem !important;
+  background: #242424 !important;
+  padding: 0.3rem !important;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45) !important;
+}
+
+.analysis-config-shell.ngr-config-panel .modern-dropdown-option {
+  border: 0 !important;
+  border-radius: 0.5rem !important;
+  padding: 0.5rem 0.7rem !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-generate-section {
+  margin-top: 1rem;
+  padding-top: 1rem !important;
+  border: 0 !important;
+}
+
+.analysis-config-shell.ngr-config-panel .ngr-panel-header {
+  border-bottom: 0 !important;
+  padding-bottom: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-generate-button {
+  border: 0 !important;
+  border-radius: 0.75rem !important;
+  padding: 0.65rem 1.25rem !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-alpha-list {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 0.8rem;
+  background: #202638;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-alpha-list .analysis-alpha-chip {
+  min-width: 0;
+  text-align: center;
+  border: 0 !important;
+  border-radius: 0.55rem !important;
+  background: transparent !important;
+  color: #9298a8 !important;
+  font-size: 0.72rem !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em !important;
+  text-transform: none !important;
+  padding: 0.5rem 0.65rem !important;
+  transition: background-color 120ms ease, color 120ms ease !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-alpha-list .analysis-alpha-chip:hover {
+  background: #30394f !important;
+  color: #d7dbe5 !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-alpha-list .analysis-alpha-chip[class*="bg-sky-500/25"] {
+  background: #46526d !important;
+  color: #26e0d1 !important;
+}
+
+.analysis-config-shell.ngr-config-panel .analysis-alpha-list .analysis-alpha-chip[class*="bg-sky-500/25"]:hover {
+  background: #505d79 !important;
+  color: #54f3e5 !important;
+}
+
+/* Match inactive analysis cards to the dark menu surface across panels. */
+.ngr-config-panel .analysis-mode-card-idle,
+.workflow-overlay-theme .analysis-mode-card-idle,
+.analysis-config-shell.ngr-config-panel .analysis-workflow-choice:not(.is-active),
+.analysis-config-shell.ngr-config-panel .analysis-alpha-chip:not([class*="bg-slate-900"]):not([class*="bg-sky-500/25"]):not([class*="bg-indigo-600"]),
+.analysis-config-shell.ngr-config-panel .analysis-toggle-card,
+.analysis-config-shell.ngr-config-panel .analysis-candidate-option:not([class*="bg-sky-50"]):not([class*="bg-indigo-50"]),
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active),
+.analysis-config-shell.ngr-config-panel .ngr-choice-chip:not(.is-active),
+.analysis-config-shell.ngr-config-panel .ngr-token-option:not(.is-active) {
+  background: #191919 !important;
+}
+
+.ngr-config-panel .analysis-mode-card-idle:hover,
+.workflow-overlay-theme .analysis-mode-card-idle:hover,
+.analysis-config-shell.ngr-config-panel .analysis-workflow-choice:not(.is-active):hover,
+.analysis-config-shell.ngr-config-panel .analysis-alpha-chip:hover,
+.analysis-config-shell.ngr-config-panel .analysis-toggle-card:hover,
+.analysis-config-shell.ngr-config-panel .analysis-candidate-option:not([class*="bg-sky-50"]):not([class*="bg-indigo-50"]):hover,
+.analysis-config-shell.ngr-config-panel .ngr-mode-card:not(.is-active):hover,
+.analysis-config-shell.ngr-config-panel .ngr-choice-chip:not(.is-active):hover,
+.analysis-config-shell.ngr-config-panel .ngr-token-option:not(.is-active):hover {
+  background: #242424 !important;
+}
+
+/* RNA-seq sheet pickers: match the analysis workflow card surface */
+.rna-seq-sheet-select .modern-dropdown-trigger {
+  border: 0 !important;
+  border-radius: 0.625rem !important;
+  background: #191919 !important;
+  box-shadow: none !important;
+  color: #a3a3a3 !important;
+  padding: 0.55rem 0.75rem !important;
+  font-weight: 600;
+}
+
+.rna-seq-sheet-select .modern-dropdown-trigger:hover {
+  background: #242424 !important;
+  box-shadow: none !important;
+  filter: none;
+}
+
+.rna-seq-sheet-select .modern-dropdown-trigger span {
+  color: #a3a3a3 !important;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.rna-seq-sheet-select .modern-dropdown-trigger svg {
+  color: #858585 !important;
+}
+
+.rna-seq-sheet-select .modern-dropdown-menu {
+  border: 0 !important;
+  border-radius: 0.625rem !important;
+  background: #191919 !important;
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.9) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  padding: 0.35rem !important;
+}
+
+.rna-seq-sheet-select .modern-dropdown-option {
+  border-radius: 0.45rem !important;
+  color: #a3a3a3 !important;
+}
+
+.rna-seq-sheet-select .modern-dropdown-option span {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.rna-seq-sheet-select .modern-dropdown-option:hover {
+  background: #242424 !important;
+  color: #f0f0f0 !important;
+  transform: none;
+}
+
+.rna-seq-sheet-select .modern-dropdown-option:hover span {
+  color: #f0f0f0 !important;
+}
+
+.rna-seq-sheet-select .modern-dropdown-option-active {
+  background: #262626 !important;
+  color: #f0f0f0 !important;
+}
+
+.rna-seq-sheet-select .modern-dropdown-option-active span {
+  color: #f0f0f0 !important;
+}
+
+.rna-seq-sheet-select .modern-dropdown-option-active svg {
+  color: #f0f0f0 !important;
 }
 
 /* Regression results restyle to match Shapiro compact table aesthetics */

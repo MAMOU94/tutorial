@@ -2714,6 +2714,12 @@ app.whenReady().then(async () => {
   const analysisWrapperPath = path.join(__dirname, 'analysis_wrapper.R');
   const analysisWrapperBackupPath = `${analysisWrapperPath}.bak`;
   const analysisWrapperSafePath = `${analysisWrapperPath}.safe`;
+  const omicsWrapperPath = path.join(__dirname, 'DESeq2.R');
+  const omicsWrapperBackupPath = `${omicsWrapperPath}.bak`;
+  const omicsWrapperSafePath = `${omicsWrapperPath}.safe`;
+  const getWrapperConfig = (wrapperType = 'biostat') => wrapperType === 'omics'
+    ? { type: 'omics', path: omicsWrapperPath, backupPath: omicsWrapperBackupPath, safePath: omicsWrapperSafePath, goldenPath: `${omicsWrapperPath}.golden`, label: 'DESeq2.R' }
+    : { type: 'biostat', path: analysisWrapperPath, backupPath: analysisWrapperBackupPath, safePath: analysisWrapperSafePath, goldenPath: path.join(__dirname, 'analysis_wrapper.R.golden'), label: 'analysis_wrapper.R' };
   const rEditorWorkerScriptPath = path.join(__dirname, 'analysis_worker.R');
   const R_EDITOR_WORKER_IDLE_MS = 10 * 60 * 1000;
   const R_EDITOR_WORKER_READY_TIMEOUT_MS = 12000;
@@ -2731,9 +2737,9 @@ app.whenReady().then(async () => {
   const rEditorWorkerPending = new Map();
   let rEditorWorkerQueue = Promise.resolve();
   let rEditorWorkerIdleTimer = null;
-  let analysisWrapperHealthCache = {
-    ok: false,
-    fingerprint: ''
+  const analysisWrapperHealthCache = {
+    biostat: { ok: false, fingerprint: '' },
+    omics: { ok: false, fingerprint: '' }
   };
 
   const getWrapperFingerprint = (scriptPath) => {
@@ -2796,50 +2802,53 @@ app.whenReady().then(async () => {
     }
   };
 
-  const snapshotAnalysisWrapperSafe = () => {
-    const primaryCheck = checkRScriptSyntax(analysisWrapperPath);
+  const snapshotAnalysisWrapperSafe = (wrapperType = 'biostat') => {
+    const config = getWrapperConfig(wrapperType);
+    const primaryCheck = checkRScriptSyntax(config.path);
     if (!primaryCheck.ok) {
-      return { ok: false, reason: formatSyntaxFailure(primaryCheck, 'analysis_wrapper.R') };
+      return { ok: false, reason: formatSyntaxFailure(primaryCheck, config.label) };
     }
     try {
-      fs.copyFileSync(analysisWrapperPath, analysisWrapperSafePath);
+      fs.copyFileSync(config.path, config.safePath);
       return { ok: true };
     } catch (err) {
       return { ok: false, reason: `Failed to snapshot analysis wrapper: ${err.message}` };
     }
   };
 
-  const ensureAnalysisWrapperUsable = () => {
-    const currentFingerprint = getWrapperFingerprint(analysisWrapperPath);
+  const ensureAnalysisWrapperUsable = (wrapperType = 'biostat') => {
+    const config = getWrapperConfig(wrapperType);
+    const healthCache = analysisWrapperHealthCache[config.type];
+    const currentFingerprint = getWrapperFingerprint(config.path);
     if (
       currentFingerprint
-      && analysisWrapperHealthCache.ok
-      && analysisWrapperHealthCache.fingerprint === currentFingerprint
+      && healthCache.ok
+      && healthCache.fingerprint === currentFingerprint
     ) {
-      return { ok: true, recovered: false, path: analysisWrapperPath, cached: true };
+      return { ok: true, recovered: false, path: config.path, cached: true };
     }
 
-    const primaryCheck = checkRScriptSyntax(analysisWrapperPath);
+    const primaryCheck = checkRScriptSyntax(config.path);
     if (primaryCheck.ok) {
       // Keep a rolling known-good snapshot for automatic recovery.
-      try { fs.copyFileSync(analysisWrapperPath, analysisWrapperSafePath); } catch (_) { }
-      analysisWrapperHealthCache = { ok: true, fingerprint: currentFingerprint || getWrapperFingerprint(analysisWrapperPath) };
-      return { ok: true, recovered: false, path: analysisWrapperPath };
+      try { fs.copyFileSync(config.path, config.safePath); } catch (_) { }
+      analysisWrapperHealthCache[config.type] = { ok: true, fingerprint: currentFingerprint || getWrapperFingerprint(config.path) };
+      return { ok: true, recovered: false, path: config.path };
     }
 
-    const recoveryCandidates = [analysisWrapperSafePath, analysisWrapperBackupPath];
+    const recoveryCandidates = [config.safePath, config.backupPath];
     for (const candidate of recoveryCandidates) {
       if (!candidate || !fs.existsSync(candidate)) continue;
       const candidateCheck = checkRScriptSyntax(candidate);
       if (!candidateCheck.ok) continue;
       try {
-        fs.copyFileSync(candidate, analysisWrapperPath);
-        try { fs.copyFileSync(analysisWrapperPath, analysisWrapperSafePath); } catch (_) { }
-        analysisWrapperHealthCache = { ok: true, fingerprint: getWrapperFingerprint(analysisWrapperPath) };
+        fs.copyFileSync(candidate, config.path);
+        try { fs.copyFileSync(config.path, config.safePath); } catch (_) { }
+        analysisWrapperHealthCache[config.type] = { ok: true, fingerprint: getWrapperFingerprint(config.path) };
         return {
           ok: true,
           recovered: true,
-          path: analysisWrapperPath,
+          path: config.path,
           source: candidate
         };
       } catch (err) {
@@ -2850,18 +2859,18 @@ app.whenReady().then(async () => {
       }
     }
 
-    analysisWrapperHealthCache = { ok: false, fingerprint: '' };
+    analysisWrapperHealthCache[config.type] = { ok: false, fingerprint: '' };
     return {
       ok: false,
-      reason: formatSyntaxFailure(primaryCheck, 'analysis_wrapper.R'),
+      reason: formatSyntaxFailure(primaryCheck, config.label),
       details: primaryCheck.stderr || primaryCheck.stdout || ''
     };
   };
 
   // Initialize a known-good snapshot if possible; do not block app startup.
-  const snapshotInit = snapshotAnalysisWrapperSafe();
-  if (!snapshotInit.ok) {
-    console.warn('[R wrapper]', snapshotInit.reason);
+  for (const wrapperType of ['biostat', 'omics']) {
+    const snapshotInit = snapshotAnalysisWrapperSafe(wrapperType);
+    if (!snapshotInit.ok) console.warn('[R wrapper]', snapshotInit.reason);
   }
 
   const clearREditorWorkerReadyTimer = () => {
@@ -3598,13 +3607,16 @@ app.whenReady().then(async () => {
       plotLabelsJson = '{}',
       regressionTrainPercent = 80,
       regressionClassificationThreshold = 0.5,
-      regressionStandardizePredictors = false
+      regressionStandardizePredictors = false,
+      rnaSeqInputSheets = null
     ) => {
       return new Promise((resolve, reject) => {
-        const wrapperPath = analysisWrapperPath;
+        const wrapperType = typeof analysisMode === 'string' && analysisMode.startsWith('omics_deseq2') ? 'omics' : 'biostat';
+        const wrapperConfig = getWrapperConfig(wrapperType);
+        const wrapperPath = wrapperConfig.path;
         const outputImage = path.join(os.tmpdir(), `r_plot_${Date.now()}.png`);
 
-        const wrapperHealth = ensureAnalysisWrapperUsable();
+        const wrapperHealth = ensureAnalysisWrapperUsable(wrapperType);
         if (!wrapperHealth.ok) {
           resolve({
             error: 'R analysis wrapper is invalid and could not be recovered.',
@@ -3613,8 +3625,8 @@ app.whenReady().then(async () => {
           return;
         }
         if (wrapperHealth.recovered) {
-          stopREditorWorker('analysis wrapper auto-recovered');
-          const recoveryMsg = `[R wrapper] Recovered invalid analysis_wrapper.R from ${wrapperHealth.source}\n`;
+          if (wrapperType === 'biostat') stopREditorWorker('analysis wrapper auto-recovered');
+          const recoveryMsg = `[R wrapper] Recovered invalid ${wrapperConfig.label} from ${wrapperHealth.source}\n`;
           try { event.sender.send('r-console-log', recoveryMsg); } catch (_) { }
         }
 
@@ -3681,7 +3693,8 @@ app.whenReady().then(async () => {
         // 11=scatterX, 12=scatterY, 13=subjectVar, 14=chiSquareAdjustment
         // 15=inferentialWorkflow, 16=oneValueReference, 17=oneValueProportions, 18=oneValueSuccessCategory,
         // 19=correlationForceBothMethods, 20=inferentialSignificantOnly, 21=plotLabelsJson,
-        // 22=regressionTrainPercent, 23=regressionClassificationThreshold, 24=regressionStandardizePredictors
+        // 22=regressionTrainPercent, 23=regressionClassificationThreshold, 24=regressionStandardizePredictors,
+        // 25=count sheet, 26=metadata sheet, 27=count file path, 28=metadata file path
 
         const scatterEnabledMode =
           (typeof analysisMode === 'string')
@@ -3717,7 +3730,11 @@ app.whenReady().then(async () => {
           plotLabelsJson,
           String(safeRegressionTrainPercent),
           String(safeRegressionClassificationThreshold),
-          safeRegressionStandardizePredictors ? 'TRUE' : 'FALSE'
+          safeRegressionStandardizePredictors ? 'TRUE' : 'FALSE',
+          String(rnaSeqInputSheets?.countSheet || ''),
+          String(rnaSeqInputSheets?.metadataSheet || ''),
+          String(rnaSeqInputSheets?.countFilePath || ''),
+          String(rnaSeqInputSheets?.metadataFilePath || '')
         ];
 
         let stdoutData = '';
@@ -3873,6 +3890,7 @@ app.whenReady().then(async () => {
             readAndClean('silhouette_trend_plot_path', 'silhouette_trend_plot_image');
             readAndClean('silhouette_plot_path', 'silhouette_plot_image');
             readAndClean('heatmap_path', 'heatmap_image');
+            readAndClean('volcano_plot_path', 'volcano_plot_image');
             readAndClean('interaction_plot_path', 'interaction_plot_image');
             readAndClean('sphericity_plot_path', 'sphericity_plot_image');
             readAndClean('residual_qq_plot_path', 'residual_qq_plot_image');
@@ -4012,7 +4030,10 @@ app.whenReady().then(async () => {
         };
 
         const workerTrailingArgs = args.slice(1);
-        enqueueREditorWorkerTask(() => runAnalysisInREditorWorker(workerTrailingArgs, event.sender))
+        if (wrapperType === 'omics') {
+          runOneShotRProcess();
+        } else {
+          enqueueREditorWorkerTask(() => runAnalysisInREditorWorker(workerTrailingArgs, event.sender))
           .then((workerResponse) => {
             const workerStdout = typeof workerResponse?.stdout === 'string' ? workerResponse.stdout : '';
             const workerStderr = typeof workerResponse?.stderr === 'string' ? workerResponse.stderr : '';
@@ -4035,6 +4056,7 @@ app.whenReady().then(async () => {
             event.sender.send('r-console-log', fallbackMessage);
             runOneShotRProcess();
           });
+        }
       });
     });
 
@@ -5360,8 +5382,9 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('stop-r-console', () => {
-    const consoleProcess = rConsoleProcesses[rConsoleLanguage];
+  ipcMain.handle('stop-r-console', (_event, requestedLanguage = rConsoleLanguage) => {
+    const language = String(requestedLanguage || rConsoleLanguage).toLowerCase() === 'python' ? 'python' : 'r';
+    const consoleProcess = rConsoleProcesses[language];
     if (consoleProcess) {
       try {
         // Interrupt the current command while keeping the interactive console
@@ -5369,7 +5392,7 @@ app.whenReady().then(async () => {
         consoleProcess.kill('SIGINT');
       } catch (_) { }
     }
-    return { success: true };
+    return { success: Boolean(consoleProcess), language };
   });
 
   ipcMain.handle('get-all-generated-plots', () => {
@@ -6432,9 +6455,9 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('read-r-wrapper', async () => {
+  ipcMain.handle('read-r-wrapper', async (event, wrapperType = 'biostat') => {
     try {
-      const content = fs.readFileSync(analysisWrapperPath, 'utf8');
+      const content = fs.readFileSync(getWrapperConfig(wrapperType).path, 'utf8');
       return { success: true, content };
     } catch (error) {
       console.error('Read R Wrapper Error:', error);
@@ -6442,12 +6465,13 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('read-golden-r-wrapper', async () => {
+  ipcMain.handle('read-golden-r-wrapper', async (event, wrapperType = 'biostat') => {
     try {
-      const goldenPath = path.join(__dirname, 'analysis_wrapper.R.golden');
+      const config = getWrapperConfig(wrapperType);
+      const goldenPath = config.goldenPath;
       if (!fs.existsSync(goldenPath)) {
         // Fallback to current if golden hasn't been created yet
-        const content = fs.readFileSync(analysisWrapperPath, 'utf8');
+        const content = fs.readFileSync(config.path, 'utf8');
         return { success: true, content, isSource: 'live-fallback' };
       }
       const content = fs.readFileSync(goldenPath, 'utf8');
@@ -6459,20 +6483,22 @@ app.whenReady().then(async () => {
   });
 
 
-  ipcMain.handle('save-r-wrapper', async (event, content) => {
+  ipcMain.handle('save-r-wrapper', async (event, content, wrapperType = 'biostat') => {
+    const config = getWrapperConfig(wrapperType);
     try {
       const syntaxCheck = validateRScriptContent(content || '');
       if (!syntaxCheck.ok) {
-        return { success: false, error: formatSyntaxFailure(syntaxCheck, 'Proposed analysis_wrapper.R') };
+        return { success: false, error: formatSyntaxFailure(syntaxCheck, `Proposed ${config.label}`) };
       }
 
-      if (fs.existsSync(analysisWrapperPath)) {
-        fs.copyFileSync(analysisWrapperPath, analysisWrapperBackupPath);
+      if (fs.existsSync(config.path)) {
+        fs.copyFileSync(config.path, config.backupPath);
       }
-      writeFileAtomicUtf8(analysisWrapperPath, content || '');
-      fs.copyFileSync(analysisWrapperPath, analysisWrapperSafePath);
-      stopREditorWorker('analysis wrapper updated');
-      return { success: true, backupPath: analysisWrapperBackupPath };
+      writeFileAtomicUtf8(config.path, content || '');
+      fs.copyFileSync(config.path, config.safePath);
+      analysisWrapperHealthCache[config.type] = { ok: true, fingerprint: getWrapperFingerprint(config.path) };
+      if (config.type === 'biostat') stopREditorWorker('analysis wrapper updated');
+      return { success: true, backupPath: config.backupPath };
     } catch (error) {
       console.error('Save R Wrapper Error:', error);
       return { success: false, error: error.message };
@@ -6963,22 +6989,59 @@ app.whenReady().then(async () => {
     if (openCodeActiveProcesses.has(requestKey)) return { success: false, error: 'This OpenCode request is already running.' };
     const prompt = String(payload?.prompt || '').trim();
     if (!prompt) return { success: false, error: 'OpenCode received an empty prompt.' };
+    const isReviewMode = payload?.mode === 'review';
     const requestedDirectory = String(payload?.cwd || '').trim();
-    const cwd = path.isAbsolute(requestedDirectory) && fs.existsSync(requestedDirectory)
+    let cwd = path.isAbsolute(requestedDirectory) && fs.existsSync(requestedDirectory)
       && fs.statSync(requestedDirectory).isDirectory() ? requestedDirectory : process.cwd();
     const model = String(payload?.model || '').trim();
     const sessionId = String(payload?.sessionId || '').trim();
+    let reviewerTempDirectory = '';
+    if (isReviewMode) {
+      try {
+        reviewerTempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ngr-opencode-review-'));
+        const reviewerAgentDirectory = path.join(reviewerTempDirectory, '.opencode', 'agents');
+        fs.mkdirSync(reviewerAgentDirectory, { recursive: true });
+        fs.writeFileSync(path.join(reviewerAgentDirectory, 'ngr-reviewer.md'), `---
+description: Reviews supplied code and returns verified JSON corrections
+mode: primary
+permissions:
+  - action: "*"
+    resource: "*"
+    effect: deny
+---
+You are a strict code reviewer. Review only the candidate and context in the user's prompt. Check the code, requested behavior, agent instructions, selected subagent instructions, data/workbook context, and output contract. Do not read or edit files, run commands, execute code, or use tools. Do not add general commentary. Follow the prompt's JSON contract exactly. If you correct the candidate, return the complete corrected answer and set pass=true only after checking that correction against all requirements. If the original candidate complies, return pass=true, issues=[], correctedAnswer="".`, 'utf8');
+        cwd = reviewerTempDirectory;
+      } catch (error) {
+        if (reviewerTempDirectory) {
+          try { fs.rmSync(reviewerTempDirectory, { recursive: true, force: true }); } catch (_) { }
+        }
+        return { success: false, error: `Could not prepare an isolated OpenCode reviewer: ${error?.message || error}` };
+      }
+    }
     const args = ['run', '--format', 'json'];
+    if (isReviewMode) args.push('--agent', 'ngr-reviewer');
     if (model) args.push('--model', model);
     if (sessionId) args.push('--session', sessionId);
     args.push(prompt);
 
     return new Promise((resolve) => {
-      const child = spawn('opencode', args, {
-        cwd,
-        env: getOpenCodeEnv(),
-        stdio: ['ignore', 'pipe', 'pipe']
-      });
+      const cleanupReviewerDirectory = () => {
+        if (!reviewerTempDirectory) return;
+        try { fs.rmSync(reviewerTempDirectory, { recursive: true, force: true }); } catch (_) { }
+        reviewerTempDirectory = '';
+      };
+      let child;
+      try {
+        child = spawn('opencode', args, {
+          cwd,
+          env: getOpenCodeEnv(),
+          stdio: ['ignore', 'pipe', 'pipe']
+        });
+      } catch (error) {
+        cleanupReviewerDirectory();
+        resolve({ success: false, error: error?.message || 'Could not start OpenCode.' });
+        return;
+      }
       openCodeActiveProcesses.set(requestKey, child);
       let stdout = '';
       let stderr = '';
@@ -7008,10 +7071,12 @@ app.whenReady().then(async () => {
       child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
       child.on('error', (error) => {
         if (openCodeActiveProcesses.get(requestKey) === child) openCodeActiveProcesses.delete(requestKey);
+        cleanupReviewerDirectory();
         resolve({ success: false, error: error.code === 'ENOENT' ? 'OpenCode is not available on PATH.' : error.message });
       });
       child.on('close', (code) => {
         if (openCodeActiveProcesses.get(requestKey) === child) openCodeActiveProcesses.delete(requestKey);
+        cleanupReviewerDirectory();
         const events = stdout.split(/\r?\n/).map((line) => {
           try { return JSON.parse(line); } catch (_) { return null; }
         }).filter(Boolean);
@@ -7121,13 +7186,14 @@ CRITICAL RULES (ZERO TOLERANCE):
   // ── 100% PARITY CHECKER ──────────────────────────────────────────────────
   // Pure Node.js string diff — no AI, no hallucination.
   // Returns exact breach location so the scanner can pin-point it.
-  ipcMain.handle('compare-r-wrapper', async (event, userCode) => {
+  ipcMain.handle('compare-r-wrapper', async (event, userCode, wrapperType = 'biostat') => {
     try {
-      const workingPath = path.join(__dirname, 'analysis_wrapper.R');
-      const goldenPath = path.join(__dirname, 'analysis_wrapper.R.golden');
+      const config = getWrapperConfig(wrapperType);
+      const workingPath = config.path;
+      const goldenPath = config.goldenPath;
 
       if (!fs.existsSync(workingPath)) {
-        return { success: false, error: 'Master reference file not found: analysis_wrapper.R' };
+        return { success: false, error: `Master reference file not found: ${config.label}` };
       }
 
       // ── GOLDEN COPY ─────────────────────────────────────────────────────
@@ -7211,15 +7277,16 @@ CRITICAL RULES (ZERO TOLERANCE):
   // ── RESET GOLDEN REFERENCE ────────────────────────────────────────────────
   // Lets the user re-lock the current analysis_wrapper.R as the new golden
   // reference (e.g. after an intentional authorised update).
-  ipcMain.handle('reset-golden', async () => {
+  ipcMain.handle('reset-golden', async (event, wrapperType = 'biostat') => {
     try {
-      const workingPath = path.join(__dirname, 'analysis_wrapper.R');
-      const goldenPath = path.join(__dirname, 'analysis_wrapper.R.golden');
+      const config = getWrapperConfig(wrapperType);
+      const workingPath = config.path;
+      const goldenPath = config.goldenPath;
       if (!fs.existsSync(workingPath)) {
-        return { success: false, error: 'analysis_wrapper.R not found' };
+        return { success: false, error: `${config.label} not found` };
       }
       fs.copyFileSync(workingPath, goldenPath);
-      console.log('[reset-golden] Golden reference updated from current analysis_wrapper.R');
+      console.log(`[reset-golden] Golden reference updated from current ${config.label}`);
       return { success: true, message: 'Golden reference re-locked.' };
     } catch (error) {
       console.error('[reset-golden] Error:', error);
@@ -7227,7 +7294,7 @@ CRITICAL RULES (ZERO TOLERANCE):
     }
   });
 
-  ipcMain.handle('lint-r-code', async (event, code, breachLine, model) => {
+  ipcMain.handle('lint-r-code', async (event, code, breachLine, model, wrapperType = 'biostat') => {
     try {
       const ready = await ensureActiveAiEndpointReady();
       if (!ready) throw new Error('Local Ollama is not running or not ready');
@@ -7240,8 +7307,8 @@ CRITICAL RULES (ZERO TOLERANCE):
       // ── Surgical Reference Extraction (Line-Aware) ──────────────────────
       // Instead of fuzzy matching, we use the exact line index provided
       // by the parity scanner. This ensures a 1:1 context comparison.
-      const goldenPath = path.join(__dirname, 'analysis_wrapper.R.golden');
-      const masterPath = fs.existsSync(goldenPath) ? goldenPath : path.join(__dirname, 'analysis_wrapper.R');
+      const config = getWrapperConfig(wrapperType);
+      const masterPath = fs.existsSync(config.goldenPath) ? config.goldenPath : config.path;
 
       const masterLines = fs.existsSync(masterPath)
         ? fs.readFileSync(masterPath, 'utf8').split('\n')
@@ -7604,19 +7671,21 @@ if (isTRUE(res$ok)) {
     }
   });
 
-  ipcMain.handle('apply-r-code-fix', async (event, newContent) => {
+  ipcMain.handle('apply-r-code-fix', async (event, newContent, wrapperType = 'biostat') => {
+    const config = getWrapperConfig(wrapperType);
     try {
       const syntaxCheck = validateRScriptContent(newContent || '');
       if (!syntaxCheck.ok) {
-        return { success: false, error: formatSyntaxFailure(syntaxCheck, 'AI-fixed analysis_wrapper.R') };
+        return { success: false, error: formatSyntaxFailure(syntaxCheck, `AI-fixed ${config.label}`) };
       }
 
-      if (fs.existsSync(analysisWrapperPath)) {
-        fs.copyFileSync(analysisWrapperPath, analysisWrapperBackupPath);
+      if (fs.existsSync(config.path)) {
+        fs.copyFileSync(config.path, config.backupPath);
       }
-      writeFileAtomicUtf8(analysisWrapperPath, newContent || '');
-      fs.copyFileSync(analysisWrapperPath, analysisWrapperSafePath);
-      stopREditorWorker('analysis wrapper updated');
+      writeFileAtomicUtf8(config.path, newContent || '');
+      fs.copyFileSync(config.path, config.safePath);
+      analysisWrapperHealthCache[config.type] = { ok: true, fingerprint: getWrapperFingerprint(config.path) };
+      if (config.type === 'biostat') stopREditorWorker('analysis wrapper updated');
       return { success: true, message: 'Fix applied successfully. Backup created.' };
     } catch (error) {
       console.error('Apply Fix Error:', error);
@@ -7624,18 +7693,19 @@ if (isTRUE(res$ok)) {
     }
   });
 
-  ipcMain.handle('restore-r-code-backup', async (event) => {
+  ipcMain.handle('restore-r-code-backup', async (event, wrapperType = 'biostat') => {
+    const config = getWrapperConfig(wrapperType);
     try {
-      if (!fs.existsSync(analysisWrapperBackupPath) && !fs.existsSync(analysisWrapperSafePath)) {
+      if (!fs.existsSync(config.backupPath) && !fs.existsSync(config.safePath)) {
         return { success: false, error: 'No backup found.' };
       }
 
-      let restoreSource = analysisWrapperBackupPath;
-      let backupCheck = fs.existsSync(analysisWrapperBackupPath) ? checkRScriptSyntax(analysisWrapperBackupPath) : { ok: false };
+      let restoreSource = config.backupPath;
+      let backupCheck = fs.existsSync(config.backupPath) ? checkRScriptSyntax(config.backupPath) : { ok: false };
       if (!backupCheck.ok) {
-        const safeCheck = fs.existsSync(analysisWrapperSafePath) ? checkRScriptSyntax(analysisWrapperSafePath) : { ok: false };
+        const safeCheck = fs.existsSync(config.safePath) ? checkRScriptSyntax(config.safePath) : { ok: false };
         if (safeCheck.ok) {
-          restoreSource = analysisWrapperSafePath;
+          restoreSource = config.safePath;
         } else {
           return {
             success: false,
@@ -7645,9 +7715,10 @@ if (isTRUE(res$ok)) {
       }
 
       const restoreContent = fs.readFileSync(restoreSource, 'utf8');
-      writeFileAtomicUtf8(analysisWrapperPath, restoreContent);
-      fs.copyFileSync(analysisWrapperPath, analysisWrapperSafePath);
-      stopREditorWorker('analysis wrapper restored');
+      writeFileAtomicUtf8(config.path, restoreContent);
+      fs.copyFileSync(config.path, config.safePath);
+      analysisWrapperHealthCache[config.type] = { ok: true, fingerprint: getWrapperFingerprint(config.path) };
+      if (config.type === 'biostat') stopREditorWorker('analysis wrapper restored');
       return { success: true, message: `Restored from ${path.basename(restoreSource)} successfully.` };
     } catch (error) {
       console.error('Restore Backup Error:', error);
@@ -7878,7 +7949,11 @@ if (isTRUE(res$ok)) {
     }
   });
 
+  const activeLocalAiRequests = new Map();
   ipcMain.handle('generate-local-r-code', async (event, payload = {}) => {
+    const requestKey = String(payload?.requestKey || '').trim();
+    const requestController = new AbortController();
+    if (requestKey) activeLocalAiRequests.set(requestKey, requestController);
     try {
       const ready = await ensureActiveAiEndpointReady();
       if (!ready) throw new Error('Local Ollama is not running or not ready');
@@ -7892,8 +7967,9 @@ if (isTRUE(res$ok)) {
       const editorAgentId = language === 'sql'
         ? 'sql-editor-agent'
         : (language === 'python' ? 'python-editor-agent' : (requestedAgentId === 'deseq2-agent' ? 'deseq2-agent' : 'r-editor-agent'));
+      const suppliedEditorAgentInstructions = String(payload?.editorAgentInstructions || '').trim();
       const editorAgentInstructions = mode === 'editor'
-        ? getAgentInstructions(editorAgentId)
+        ? (suppliedEditorAgentInstructions || getAgentInstructions(editorAgentId))
         : '';
       const instruction = String(payload?.instruction || '').trim();
       if (!instruction) {
@@ -7978,14 +8054,15 @@ if (isTRUE(res$ok)) {
       const expectsPatchBlocks = mode === 'editor' && applyMode === 'patch';
       const isReplaceMode = mode === 'editor' && applyMode === 'replace';
       const isAppendMode = mode === 'editor' && applyMode === 'append';
+      const strictAgentInstructionRule = 'The included editor-agent instructions are mandatory. Do not skip or weaken any applicable requirement. Where the instructions leave implementation choices open, an equivalent method or reasonable improvisation is allowed if the requested final result and every stated constraint remain satisfied. Preserve explicitly required steps, order, and output format. The app output contract is mandatory too. If the user request, agent instructions, and output contract cannot all be satisfied, do not silently ignore a requirement or claim full compliance; state the specific conflict.';
       const groundedExecutionClause = language === 'sql'
         ? (mode === 'editor'
-          ? `Follow the SQL Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${databaseTableInstruction}\n${datasetFileCodegenInstruction}`
+          ? `${strictAgentInstructionRule}\nFollow the SQL Editor Agent instructions below:\n${editorAgentInstructions}\n${databaseTableInstruction}\n${datasetFileCodegenInstruction}`
           : `Write expert SQL for the active database connection, including schema design, DDL, queries, or data changes as requested. The Data Explorer grid access mode does not restrict Advanced mode SQL; the connected database account enforces its own permissions. Use supplied schema context when available and do not claim a statement ran. ${databaseTableInstruction}`)
         : (language === 'r' && mode === 'editor'
-          ? `Follow the ${editorAgentId === 'deseq2-agent' ? 'DESeq2 Specialist' : 'R Editor Agent'} instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
+          ? `${strictAgentInstructionRule}\nFollow the ${editorAgentId === 'deseq2-agent' ? 'DESeq2 Specialist' : 'R Editor Agent'} instructions below:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
           : (language === 'python' && mode === 'editor'
-            ? `Follow the Python Editor Agent instructions below. If an instruction conflicts with output_contract, output_contract takes priority:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
+            ? `${strictAgentInstructionRule}\nFollow the Python Editor Agent instructions below:\n${editorAgentInstructions}\n${datasetFileCodegenInstruction}`
             : `Execute the user request directly with minimal necessary ${languageName} code changes. Scope lock: answer only within the exact context of the current question/request. Do not add extra features, side tasks, or narrative text. Use CURRENT_EDITOR_CODE, TARGET_BLOCK, RELATED_BLOCKS, RECENT_HISTORY, DATASET_CONTEXT_META, DATASET_SCHEMA, and DATASET_PREVIEW_ROWS as grounding truth. Keep names and dependencies consistent with context; do not invent datasets, files, APIs, or column names unless explicitly requested. ${databaseTableInstruction} Support bulk and single-cell RNA-seq, ATAC-seq, multiome, ChIP-seq, methylation, spatial, proteomics, metagenomics, and related omics workflows. Follow the workflow in strict order: clarify the goal and scope, inspect inputs and metadata, state prerequisites and the ordered plan, execute one step, validate its output, then continue. Never skip or silently reorder steps. Stop at the first missing input, failed validation, unavailable package, incompatible matrix, or ambiguous design and explain the blocker. Separate QC, normalization, integration, dimensionality reduction, clustering, annotation, differential testing, enrichment, and visualization. Preserve sparse matrices, check package availability and versions, track parameters and random seeds when relevant, and never claim biological results without evidence.`));
       const claudeCodeAgentClause = isClaudeCodeAgent
         ? `Agent profile is Claude Code ${languageName} Expert: reason like a senior code agent, prefer safe minimal edits, preserve naming consistency, and keep scripts runnable end-to-end.`
@@ -8144,6 +8221,7 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
           const response = await fetch(apiUrl, {
             method: 'POST',
             headers: buildOllamaHeaders({ includeJson: true }),
+            signal: requestController.signal,
             body: JSON.stringify(body)
           });
 
@@ -8200,6 +8278,7 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
             const fallbackResponse = await fetch(apiUrl, {
               method: 'POST',
               headers: buildOllamaHeaders({ includeJson: true }),
+              signal: requestController.signal,
               body: JSON.stringify({ ...body, stream: false })
             });
             if (!fallbackResponse.ok) {
@@ -8219,6 +8298,7 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
           const status = Number(error?.status || 0);
           const retryableNetworkError = /fetch failed|network|econnrefused|socket|timed out|aborted/i.test(message);
           const retryableStatus = status >= 500 || status === 429;
+          if (requestController.signal.aborted) throw error;
           if (!isLocalOllama() || (!retryableNetworkError && !retryableStatus)) {
             throw error;
           }
@@ -8345,7 +8425,19 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
     } catch (error) {
       console.error('Local R Code Generation Error:', error);
       return { success: false, error: error.message };
+    } finally {
+      if (requestKey && activeLocalAiRequests.get(requestKey) === requestController) {
+        activeLocalAiRequests.delete(requestKey);
+      }
     }
+  });
+  ipcMain.handle('cancel-local-ai-request', (_event, requestKey = '') => {
+    const key = String(requestKey || '').trim();
+    const controller = activeLocalAiRequests.get(key);
+    if (!controller) return { success: false, error: 'No matching local AI request is running.' };
+    controller.abort();
+    activeLocalAiRequests.delete(key);
+    return { success: true };
   });
 
   // ── General-purpose terminal command execution ──────────────────
@@ -9716,6 +9808,7 @@ Use all provided context to give accurate, grounded responses.`;
   };
 
   const CODEX_SQL_EXPERT_SYSTEM_PROMPT = 'You are Codex, an expert SQL database assistant inside the NGR Statistical Analysis App. Generate clean, valid SQL matching the connected database dialect and supplied schema. Do not emit R or Python code, do not modify workspace files, and do not claim a query ran unless executed by the app.';
+  const CODEX_REVIEW_SYSTEM_PROMPT = `You are a code reviewer for the NGR Statistical Analysis App. Review only the candidate and context supplied in the user prompt. Check the code, requested behavior, applicable editor-agent instructions, selected subagent instructions, data/workbook context, and output contract. Do not open files, run commands, execute code, or edit the workspace. Do not add general commentary. Follow the review prompt's JSON contract exactly. If you change the candidate, return the complete corrected answer and set pass=true only after checking that correction against all requirements. If the original candidate complies, return pass=true, issues=[], correctedAnswer="".`;
 
   const buildCodexPrompt = (payload) => {
     const rawLang = String(payload?.language || 'r').trim().toLowerCase();
@@ -9836,10 +9929,13 @@ ${String(payload?.instruction || '').trim()}`;
         : null;
       const isDataAgentRequest = payload?.mode === 'data-agent';
       const isFreeMode = payload?.mode === 'free';
+      const isReviewMode = payload?.mode === 'review';
       const isSqlLanguage = String(payload?.language || '').trim().toLowerCase() === 'sql';
       const requestPrompt = String(payload?.prompt || '').trim() || buildCodexPrompt(payload);
       const baseInstructions = isFreeMode
         ? 'You are a general-purpose AI assistant. Respond naturally to the user\'s actual request without assuming R, Python, data science, datasets, or editor changes. If code is requested, provide it conversationally and do not modify files.'
+        : isReviewMode
+        ? CODEX_REVIEW_SYSTEM_PROMPT
         : isDataAgentRequest
         ? 'You are a data manipulation agent inside a statistical analysis application. Follow the DATA_ACTION contract in the provided prompt exactly. Do not edit files or run commands. Preserve the dataset context and return concise natural language plus valid DATA_ACTION blocks when an operation is requested.'
         : (isSqlLanguage ? CODEX_SQL_EXPERT_SYSTEM_PROMPT : CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT);

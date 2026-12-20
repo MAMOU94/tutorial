@@ -1657,7 +1657,7 @@ export default function DataExplorerAIAgent({
 
       {/* Provider config dropdown – anchored to top of panel */}
       {configOpen && (
-        <div className="de-ai-provider-panel absolute inset-x-0 top-0 bottom-0 z-[90] flex h-full w-full max-h-none flex-col overflow-hidden border-b border-zinc-700/80 bg-[#161616] shadow-2xl">
+        <div className="de-ai-provider-panel absolute inset-x-0 top-0 bottom-0 z-[90] flex h-full w-full max-h-none flex-col overflow-hidden border-b border-[#242424] bg-[#161616]">
           <div className="de-ai-source-bar">
             <div className="de-ai-src-toggle" role="tablist" aria-label="AI Assistant source">
               {PROVIDER_GROUPS.map(({ id, label }) => {
@@ -1681,7 +1681,7 @@ export default function DataExplorerAIAgent({
 
           {/* API Provider Sub-Tabs when API group is active */}
           {activeProviderGroup === 'api' && (
-            <div className="flex items-center gap-1 border-b border-zinc-800/90 bg-[#121212] px-2.5 py-1.5 overflow-x-auto custom-scrollbar shrink-0">
+            <div className="flex items-center gap-0.5 border-b border-[#242424] bg-[#141414] px-2.5 py-1.5 overflow-x-auto custom-scrollbar shrink-0">
               {API_SUB_PROVIDERS.map(({ id, label }) => {
                 const isSelected = providerId === id;
                 return (
@@ -1689,10 +1689,10 @@ export default function DataExplorerAIAgent({
                     key={id}
                     type="button"
                     onClick={() => selectProvider(id)}
-                    className={`inline-flex items-center rounded-md px-2 py-0.5 text-[9px] font-semibold transition-all cursor-pointer ${
+                    className={`inline-flex items-center rounded-[4px] px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
                       isSelected
-                        ? 'border border-zinc-600 bg-zinc-800 text-zinc-100 shadow-sm'
-                        : 'border border-transparent text-zinc-400 hover:bg-zinc-800/40 hover:text-zinc-200'
+                        ? 'bg-[#262626] text-[#f0f0f0]'
+                        : 'text-[#8c8c8c] hover:bg-[#222222] hover:text-[#ececec]'
                     }`}
                   >
                     <span>{label}</span>
@@ -2091,23 +2091,23 @@ export default function DataExplorerAIAgent({
         </div>
       </div>
 
-      {/* ── Input Area – exact Advanced Mode ── */}
+      {/* ── Input Area – Cursor Dark Composer ── */}
       <div
-        className="border-t px-3.5 py-3 flex-shrink-0"
-        style={{ background: '#131313', borderColor: '#222' }}
+        className="border-t px-3 py-3 flex-shrink-0"
+        style={{ background: '#141414', borderColor: '#242424' }}
       >
         <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={handleImageSelection} />
 
         {/* Attachment preview */}
         {imageAttachment && (
-          <div className="flex flex-wrap gap-1.5 border-b border-zinc-800/60 px-1 pb-2 pt-1 mb-2">
-            <div className="inline-flex max-w-[220px] items-center gap-1.5 rounded-lg border border-zinc-700/70 bg-zinc-900/70 px-1.5 py-1 text-[10px] text-zinc-300">
+          <div className="flex flex-wrap gap-1.5 border-b border-[#242424] px-1 pb-2 pt-1 mb-2">
+            <div className="inline-flex max-w-[220px] items-center gap-1.5 rounded-[5px] border border-[#2a2a2a] bg-[#1a1a1a] px-1.5 py-1 text-[10px] text-[#d4d4d4]">
               <img src={imageAttachment.dataUrl} alt="" className="h-7 w-7 rounded object-cover" />
               <span className="truncate">{imageAttachment.name}</span>
               <button
                 type="button"
                 onClick={() => setImageAttachment(null)}
-                className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+                className="rounded p-0.5 text-[#737373] hover:bg-[#262626] hover:text-[#ececec]"
                 title="Remove"
               >
                 ×
@@ -2116,11 +2116,11 @@ export default function DataExplorerAIAgent({
           </div>
         )}
 
-        {/* Textarea card – rounded-2xl */}
+        {/* Textarea card */}
         <div
-          className="relative rounded-2xl overflow-hidden transition-all duration-150"
-          style={{ background: '#1c1c1c', border: '1px solid #2e2e2e' }}
-          onFocusCapture={(e) => { e.currentTarget.style.borderColor = '#484848'; }}
+          className="relative rounded-[10px] overflow-hidden transition-colors duration-150"
+          style={{ background: '#202020', border: '1px solid #2e2e2e' }}
+          onFocusCapture={(e) => { e.currentTarget.style.borderColor = '#444444'; }}
           onBlurCapture={(e) => { e.currentTarget.style.borderColor = '#2e2e2e'; }}
         >
           <textarea
@@ -2151,40 +2151,40 @@ export default function DataExplorerAIAgent({
           />
 
           {/* Bottom action row */}
-          <div className="flex items-center justify-between px-3 pb-2 pt-1 border-t border-zinc-800/60">
-            <div className="min-w-0 flex items-center gap-2">
+          <div className="flex items-center justify-between gap-2 px-2.5 pb-2 pt-1">
+            <div className="min-w-0 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setConfigOpen((prev) => !prev)}
+                className="truncate text-[11px] font-medium rounded-full px-2.5 py-0.5 text-[#d4d4d4] bg-[#2a2a2a] hover:bg-[#333333] transition-colors cursor-pointer inline-flex items-center gap-1"
+                title={`Provider: ${activeProviderLabel} · Model: ${activeModelLabel || 'None'} — click to change`}
+              >
+                <span className="truncate">{activeModelLabel || 'No model'}</span>
+                <ChevronDown size={10} className="text-[#858585] shrink-0" />
+              </button>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => imageInputRef.current?.click()}
                 disabled={isStreaming}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium text-zinc-400 transition-all hover:bg-zinc-800/80 hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-[24px] w-[24px] items-center justify-center rounded-[4px] text-[#8c8c8c] transition-colors hover:bg-[#2c2c2c] hover:text-[#ececec] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
                 title="Attach a photo of a table"
+                aria-label="Attach a photo of a table"
               >
-                <Paperclip size={11} />
-                Attach
+                <Paperclip size={13} />
               </button>
-              <button
-                type="button"
-                onClick={() => setConfigOpen((prev) => !prev)}
-                className="truncate text-[10px] font-medium tracking-wide rounded-md px-2 py-0.5 text-zinc-400 bg-zinc-800/80 border border-zinc-700/50 hover:border-zinc-500 hover:text-zinc-200 transition-all cursor-pointer inline-flex items-center gap-1"
-                title={`Provider: ${activeProviderLabel} · Model: ${activeModelLabel || 'None'} — click to change`}
-              >
-                <span>{activeModelLabel || 'No model'}</span>
-                <ChevronDown size={9} className="text-zinc-500 shrink-0" />
-              </button>
-            </div>
-            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={isStreaming ? handleStop : handleSend}
                 disabled={!isStreaming && ((!input.trim() && !imageAttachment) || !activeModelLabel)}
-                className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-semibold transition-all hover:opacity-90 active:scale-95 cursor-pointer"
+                className="inline-flex h-[24px] items-center gap-1 rounded-[5px] px-2.5 text-[11px] font-medium transition-colors cursor-pointer"
                 style={
                   isStreaming
-                    ? { background: '#2a1010', color: '#f87171', border: '1px solid #4a1a1a' }
+                    ? { background: '#2a1212', color: '#f87171' }
                     : (!input.trim() && !imageAttachment) || !activeModelLabel
-                    ? { background: '#242424', color: '#555', cursor: 'not-allowed', border: '1px solid #2e2e2e' }
-                    : { background: '#383838', color: '#f0f0f0', border: '1px solid #484848' }
+                    ? { background: 'transparent', color: '#555555', cursor: 'not-allowed' }
+                    : { background: '#e5e5e5', color: '#141414' }
                 }
                 title={isStreaming ? 'Stop the current request' : 'Send message (Enter)'}
               >
@@ -2218,7 +2218,7 @@ export default function DataExplorerAIAgent({
         }
         .de-ai-agent-floating { width: 100%; min-height: 0; }
 
-        /* ── Provider config panel styles ── */
+        /* ── Provider config panel styles (Cursor Dark) ── */
         .de-ai-agent .de-ai-source-bar {
           display: flex;
           flex: 0 0 auto;
@@ -2226,10 +2226,10 @@ export default function DataExplorerAIAgent({
           width: 100%;
           min-width: 0;
           padding: 6px 8px;
-          border-bottom: 1px solid #252528;
+          border-bottom: 1px solid #242424;
           position: relative;
           z-index: 1;
-          background: #161616;
+          background: #141414;
         }
         .de-ai-agent .de-ai-source-label { display: none; }
         .de-ai-agent .de-ai-src-toggle {
@@ -2240,13 +2240,13 @@ export default function DataExplorerAIAgent({
           justify-content: space-between;
           width: 100%;
           min-width: 0;
-          min-height: 28px;
+          min-height: 26px;
           overflow: hidden;
-          gap: 3px;
-          padding: 2.5px;
-          border: 1px solid rgba(63,63,70,.8);
-          border-radius: 8px;
-          background: #141414;
+          gap: 2px;
+          padding: 2px;
+          border: 1px solid #242424;
+          border-radius: 5px;
+          background: #181818;
         }
         .de-ai-agent .de-ai-src-btn {
           display: inline-flex;
@@ -2255,28 +2255,28 @@ export default function DataExplorerAIAgent({
           align-items: center;
           justify-content: center;
           padding: 3px 4px;
-          border-radius: 5px;
+          border-radius: 3px;
           border: 1px solid transparent;
-          font-size: 9px;
-          font-weight: 600;
-          letter-spacing: 0.02em;
+          font-size: 9.5px;
+          font-weight: 500;
+          letter-spacing: 0.01em;
           cursor: pointer;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-          transition: all .15s ease;
+          transition: background-color .15s ease, color .15s ease;
           background: transparent;
-          color: #a1a1aa;
+          color: #8c8c8c;
         }
         .de-ai-agent .de-ai-src-btn.active {
-          border-color: #52525b;
-          background: #27272a;
-          color: #ffffff;
-          box-shadow: 0 1px 3px rgba(0,0,0,.35);
+          border-color: transparent;
+          background: #262626;
+          color: #f0f0f0;
+          box-shadow: none;
         }
         .de-ai-agent .de-ai-src-btn:hover {
-          background: #202024;
-          color: #f4f4f5;
+          background: #222222;
+          color: #ececec;
         }
         .de-ai-agent .de-ai-provider-panel { animation: de-ai-provider-slide-down .15s ease-out; }
         @keyframes de-ai-provider-slide-down {
