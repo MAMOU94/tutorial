@@ -90,6 +90,8 @@ plot_colors <- parse_json_list(plot_colors)
 plot_labels <- parse_json_list(plot_labels_json)
 labels_by_plot <- to_plain_list(plot_labels$labels_by_plot)
 target_plot <- tolower(trimws(as.character(plot_labels$target_plot %||% "")))
+target_plot_index <- suppressWarnings(as.integer(plot_labels$target_plot_index %||% 1L))
+if (is.na(target_plot_index) || target_plot_index < 1L) target_plot_index <- 1L
 # Return editor settings only for the plot currently being rendered.
 label_config <- function(key) {
   normalized <- tolower(trimws(key))
@@ -182,6 +184,9 @@ tryCatch({
   # Reject unsupported modes and require both the count matrix and sample metadata inputs.
   if (!analysis_mode %in% c("omics_deseq2", "omics_deseq2_color_only")) stop("Omics wrapper accepts only the DESeq2 analysis mode.")
   if (!nzchar(count_file) || !nzchar(metadata_file)) stop("Choose both a count matrix input and a sample metadata input in Omics mode.")
+  if (analysis_mode == "omics_deseq2_color_only" && !target_plot %in% c("deseq2_volcano_plot", "deseq2_heatmap_plot")) {
+    stop("Select a DESeq2 volcano plot or heatmap before applying an editor change.")
+  }
 
   # Load plotting, table-reading, heatmap, and DESeq2 dependencies before analyzing the files.
   emit_progress(8, "DESeq2", "Check count and metadata inputs")
@@ -323,6 +328,15 @@ tryCatch({
   }
   volcano_gene_groups <- make_ranked_plot_groups(upregulated_for_plots, downregulated_for_plots, volcano_plot_count, heatmap_up_count, heatmap_down_count)
   heatmap_gene_groups <- make_ranked_plot_groups(upregulated_for_plots, downregulated_for_plots, heatmap_plot_count, heatmap_up_count, heatmap_down_count)
+  render_volcano_plots <- analysis_mode != "omics_deseq2_color_only" || target_plot == "deseq2_volcano_plot"
+  render_heatmaps <- analysis_mode != "omics_deseq2_color_only" || target_plot == "deseq2_heatmap_plot"
+  volcano_plot_indices <- if (render_volcano_plots) seq_along(volcano_gene_groups) else integer(0)
+  heatmap_plot_indices <- if (render_heatmaps) seq_along(heatmap_gene_groups) else integer(0)
+  if (analysis_mode == "omics_deseq2_color_only") {
+    target_groups <- if (target_plot == "deseq2_volcano_plot") volcano_gene_groups else heatmap_gene_groups
+    if (target_plot_index > length(target_groups)) stop("The selected DESeq2 plot group is no longer available. Run DESeq2 again to refresh its plot list.")
+    if (target_plot == "deseq2_volcano_plot") volcano_plot_indices <- target_plot_index else heatmap_plot_indices <- target_plot_index
+  }
 
   # Render a volcano plot from tested genes, with editor-controlled labels, thresholds, and legend settings.
   palette <- resolve_palette(plot_colors$default %||% "set3", 12)
@@ -339,7 +353,7 @@ tryCatch({
   }
   show_volcano_labels <- element_enabled(volcano_cfg, "show_gene_labels", TRUE)
   show_volcano_thresholds <- element_enabled(volcano_cfg, "show_threshold_lines", TRUE)
-  for (plot_index in seq_along(volcano_gene_groups)) {
+  for (plot_index in volcano_plot_indices) {
     plot_genes <- volcano_gene_groups[[plot_index]]
     plot_genes$neg_log10_padj <- -log10(pmax(plot_genes$padj, .Machine$double.xmin))
     volcano_plot_path <- sub("\\.png$", sprintf("_volcano_%02d.png", plot_index), output_image, ignore.case = TRUE)
@@ -363,10 +377,10 @@ tryCatch({
   }
 
   # Build a heatmap from the requested top significant genes using normalized counts and sample conditions.
-  emit_progress(80, "DESeq2", "Create significant gene heatmap")
+  if (render_heatmaps) emit_progress(80, "DESeq2", "Create significant gene heatmap")
   heatmap_paths <- character(0)
   heatmap_legend_fallback <- FALSE
-  for (plot_index in seq_along(heatmap_gene_groups)) {
+  for (plot_index in heatmap_plot_indices) {
     heatmap_genes <- heatmap_gene_groups[[plot_index]]
     heatmap_path <- sub("\\.png$", sprintf("_heatmap_%02d.png", plot_index), output_image, ignore.case = TRUE)
     if (nrow(heatmap_genes)) {
@@ -494,8 +508,12 @@ tryCatch({
     plot_path = if (length(volcano_plot_paths)) volcano_plot_paths[[1]] else NULL,
     volcano_plot_path = if (length(volcano_plot_paths)) volcano_plot_paths[[1]] else NULL,
     volcano_plot_paths = as.list(volcano_plot_paths),
+    volcano_plot_total = length(volcano_gene_groups),
     heatmap_path = if (length(heatmap_paths)) heatmap_paths[[1]] else NULL,
     heatmap_paths = as.list(heatmap_paths),
+    heatmap_plot_total = length(heatmap_gene_groups),
+    plot_refresh_target = if (analysis_mode == "omics_deseq2_color_only") target_plot else "",
+    plot_refresh_index = if (analysis_mode == "omics_deseq2_color_only") target_plot_index else NULL,
     heatmap_generated = length(heatmap_paths) > 0,
     heatmap_legend_fallback = heatmap_legend_fallback
   )

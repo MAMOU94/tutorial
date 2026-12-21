@@ -9890,8 +9890,10 @@ function App() {
     const targetLabelState = sourceLabelStates?.[safeTargetPlotKey]
       || sourceLabelStates?.[cachePlotKey]
       || DEFAULT_PLOT_EDITOR_STATE;
+    const targetPlotGroupIndex = Number(String(selectedImage?.title || '').match(/\bgroup\s+(\d+)\s+of\s+\d+/i)?.[1]) || 1;
     const plotLabelsJson = JSON.stringify({
       target_plot: cachePlotKey,
+      target_plot_index: targetPlotGroupIndex,
       labels_by_plot: { [cachePlotKey]: toPlotLabelPayload(targetLabelState) }
     });
     const forceFullAnalysis = Boolean(
@@ -34180,16 +34182,26 @@ except Exception as _ngr_error:
               ? response.result.volcano_plot_images : [response.result?.volcano_plot_image];
             const heatmapImages = Array.isArray(response.result?.heatmap_images) && response.result.heatmap_images.length
               ? response.result.heatmap_images : [response.result?.heatmap_image];
+            const refreshTarget = String(response.result?.plot_refresh_target || '');
+            const refreshIndex = Number(response.result?.plot_refresh_index) || 1;
+            const volcanoTotal = Number(response.result?.volcano_plot_total) || volcanoImages.length;
+            const heatmapTotal = Number(response.result?.heatmap_plot_total) || heatmapImages.length;
             const plots = Object.fromEntries([
-              ...volcanoImages.map((image, index) => [`volcano-${index + 1}`, `Volcano plot · significance group ${index + 1} of ${volcanoImages.length}`, image]),
-              ...heatmapImages.map((image, index) => [`heatmap-${index + 1}`, `Significant gene heatmap · group ${index + 1} of ${heatmapImages.length}`, image])
+              ...volcanoImages.map((image, index) => {
+                const group = refreshTarget === 'deseq2_volcano_plot' ? refreshIndex : index + 1;
+                return [`volcano-${group}`, `Volcano plot · significance group ${group} of ${volcanoTotal}`, image];
+              }),
+              ...heatmapImages.map((image, index) => {
+                const group = refreshTarget === 'deseq2_heatmap_plot' ? refreshIndex : index + 1;
+                return [`heatmap-${group}`, `Significant gene heatmap · group ${group} of ${heatmapTotal}`, image];
+              })
             ].flatMap(([id, title, image]) => {
               const dataUrl = asImageDataUrl(image);
               return dataUrl ? [[id, { id, title, image: dataUrl }]] : [];
             }));
             setDeseq2Results({
               tables,
-              plots,
+              plots: refreshTarget ? { ...(deseq2Results?.plots || {}), ...plots } : plots,
               error: Object.keys(tables).length ? '' : 'The DESeq2 wrapper returned no result tables.',
               loading: false
             });
@@ -46204,31 +46216,25 @@ except Exception as _ngr_error:
                     ))}
                     <section className="lg:col-span-2 rounded-lg border border-[#292929] bg-[#111] p-3">
                       <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#a3a3a3]">Significant gene plots</div>
-                      <div className="mb-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {[
-                          ['Number of volcano plots', rnaSeqVolcanoPlotCount, setRnaSeqVolcanoPlotCount],
-                          ['Number of heatmaps', rnaSeqHeatmapPlotCount, setRnaSeqHeatmapPlotCount]
-                        ].map(([label, value, setter]) => (
-                          <label key={label} className="space-y-1.5">
-                            <span className="block text-[10px] font-semibold text-[#858585]">{label}</span>
-                            <input type="number" min="1" max="10" step="1" value={value}
-                              onChange={(event) => { const count = Number(event.target.value); setter(Number.isFinite(count) ? Math.max(1, Math.min(10, Math.floor(count))) : 1); }}
-                              className="w-full rounded-md border border-[#333] bg-[#171717] px-3 py-2 text-xs font-semibold text-[#e5e5e5] outline-none focus:border-cyan-500"
-                              aria-label={label} />
-                          </label>
-                        ))}
-                      </div>
                       <div className="mb-2 text-[10px] font-semibold text-[#777]">Each plot takes the next ranked genes from each direction. These per-plot counts apply to volcano plots and heatmaps.</div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                         {[
-                          ['Upregulated genes per plot', rnaSeqHeatmapUpCount, setRnaSeqHeatmapUpCount],
-                          ['Downregulated genes per plot', rnaSeqHeatmapDownCount, setRnaSeqHeatmapDownCount]
-                        ].map(([label, value, setter]) => (
-                          <label key={label} className="space-y-1.5">
-                            <span className="block text-[10px] font-semibold text-[#858585]">{label}</span>
-                            <input type="number" min="0" max="10000" step="1" value={value}
-                              onChange={(event) => { const count = Number(event.target.value); setter(Number.isFinite(count) ? Math.max(0, Math.min(10000, Math.floor(count))) : 0); }}
-                              className="w-full rounded-md border border-[#333] bg-[#171717] px-3 py-2 text-xs font-semibold text-[#e5e5e5] outline-none focus:border-cyan-500"
+                          ['Number of volcano plots', rnaSeqVolcanoPlotCount, setRnaSeqVolcanoPlotCount, 1, 10],
+                          ['Number of heatmaps', rnaSeqHeatmapPlotCount, setRnaSeqHeatmapPlotCount, 1, 10],
+                          ['Upregulated genes per plot', rnaSeqHeatmapUpCount, setRnaSeqHeatmapUpCount, 0, 10000],
+                          ['Downregulated genes per plot', rnaSeqHeatmapDownCount, setRnaSeqHeatmapDownCount, 0, 10000]
+                        ].map(([label, value, setter, minVal, maxVal]) => (
+                          <label key={label} className="space-y-1">
+                            <span className="block text-[9px] font-semibold text-[#858585]">{label}</span>
+                            <input type="number" min={minVal} max={maxVal} step="1" value={value}
+                              onChange={(event) => {
+                                const count = Number(event.target.value);
+                                const clamped = Number.isFinite(count)
+                                  ? Math.max(minVal, Math.min(maxVal, Math.floor(count)))
+                                  : minVal === 0 ? 0 : 1;
+                                setter(clamped);
+                              }}
+                              className="w-full rounded-md border border-[#333] bg-[#171717] px-2 py-1.5 text-xs font-semibold text-[#e5e5e5] outline-none focus:border-cyan-500"
                               aria-label={label} />
                           </label>
                         ))}
