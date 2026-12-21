@@ -262,19 +262,21 @@ tryCatch({
   downregulated <- results_table[results_table$classification == "Downregulated", , drop = FALSE]
   upregulated_for_plots <- upregulated[order(upregulated$padj), , drop = FALSE]
   downregulated_for_plots <- downregulated[order(downregulated$padj), , drop = FALSE]
-  # Heatmaps include every significant up/down gene and split the ranked rows across requested panels.
-  heatmap_genes <- rbind(upregulated_for_plots, downregulated_for_plots)
-  heatmap_genes <- heatmap_genes[order(heatmap_genes$padj), , drop = FALSE]
-  # Rank significant genes once, then divide them into consecutive significance tiers for each requested plot family.
-  volcano_genes <- results_table[results_table$classification != "Not significant", , drop = FALSE]
-  volcano_genes <- volcano_genes[order(volcano_genes$padj), , drop = FALSE]
-  split_ranked_genes <- function(genes, count) {
-    if (!nrow(genes)) return(list())
-    split(genes, cut(seq_len(nrow(genes)), breaks = min(count, nrow(genes)), labels = FALSE))
+  # Take the next requested number of up/down genes for each plot, keeping each direction ranked by adjusted p-value.
+  make_ranked_plot_groups <- function(up, down, plot_count, up_per_plot, down_per_plot) {
+    take_slice <- function(table, index, per_plot) {
+      if (per_plot <= 0L || !nrow(table)) return(table[0, , drop = FALSE])
+      first <- (index - 1L) * per_plot + 1L
+      if (first > nrow(table)) return(table[0, , drop = FALSE])
+      table[first:min(nrow(table), first + per_plot - 1L), , drop = FALSE]
+    }
+    lapply(seq_len(plot_count), function(index) {
+      selected <- rbind(take_slice(up, index, up_per_plot), take_slice(down, index, down_per_plot))
+      selected[order(selected$padj, na.last = TRUE), , drop = FALSE]
+    })
   }
-  volcano_gene_groups <- split_ranked_genes(volcano_genes, volcano_plot_count)
-  if (!nrow(volcano_genes)) volcano_gene_groups <- list(volcano_genes)
-  heatmap_gene_groups <- split_ranked_genes(heatmap_genes, heatmap_plot_count)
+  volcano_gene_groups <- make_ranked_plot_groups(upregulated_for_plots, downregulated_for_plots, volcano_plot_count, heatmap_up_count, heatmap_down_count)
+  heatmap_gene_groups <- make_ranked_plot_groups(upregulated_for_plots, downregulated_for_plots, heatmap_plot_count, heatmap_up_count, heatmap_down_count)
   # Save the complete, upregulated, and downregulated result tables beside the count input.
   output_directory <- dirname(normalizePath(count_file, winslash = "/", mustWork = TRUE))
   utils::write.csv(results_table, file.path(output_directory, "DESeq2_all_results.csv"), row.names = FALSE, na = "")

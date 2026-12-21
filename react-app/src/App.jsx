@@ -13693,6 +13693,8 @@ function App() {
   const [rnaSeqMetadataSheet, setRnaSeqMetadataSheet] = useState('');
   const [rnaSeqVolcanoPlotCount, setRnaSeqVolcanoPlotCount] = useState(1);
   const [rnaSeqHeatmapPlotCount, setRnaSeqHeatmapPlotCount] = useState(1);
+  const [rnaSeqHeatmapUpCount, setRnaSeqHeatmapUpCount] = useState(15);
+  const [rnaSeqHeatmapDownCount, setRnaSeqHeatmapDownCount] = useState(15);
   const [deseq2Results, setDeseq2Results] = useState({ tables: {}, plots: {}, error: '', loading: false });
   useEffect(() => {
     const demSheets = normalizeSheetNames([...datasetSheets, activeSheetName]);
@@ -33975,7 +33977,9 @@ except Exception as _ngr_error:
               countFilePath: '',
               metadataFilePath: '',
               volcanoPlotCount: rnaSeqVolcanoPlotCount,
-              heatmapPlotCount: rnaSeqHeatmapPlotCount
+              heatmapPlotCount: rnaSeqHeatmapPlotCount,
+              heatmapUpCount: rnaSeqHeatmapUpCount,
+              heatmapDownCount: rnaSeqHeatmapDownCount
             }
             : null
         );
@@ -46214,7 +46218,21 @@ except Exception as _ngr_error:
                           </label>
                         ))}
                       </div>
-                      <p className="text-[10px] font-semibold text-[#777]">All significant upregulated and downregulated genes are ranked by adjusted p-value and divided across the selected plots.</p>
+                      <div className="mb-2 text-[10px] font-semibold text-[#777]">Each plot takes the next ranked genes from each direction. These per-plot counts apply to volcano plots and heatmaps.</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {[
+                          ['Upregulated genes per plot', rnaSeqHeatmapUpCount, setRnaSeqHeatmapUpCount],
+                          ['Downregulated genes per plot', rnaSeqHeatmapDownCount, setRnaSeqHeatmapDownCount]
+                        ].map(([label, value, setter]) => (
+                          <label key={label} className="space-y-1.5">
+                            <span className="block text-[10px] font-semibold text-[#858585]">{label}</span>
+                            <input type="number" min="0" max="10000" step="1" value={value}
+                              onChange={(event) => { const count = Number(event.target.value); setter(Number.isFinite(count) ? Math.max(0, Math.min(10000, Math.floor(count))) : 0); }}
+                              className="w-full rounded-md border border-[#333] bg-[#171717] px-3 py-2 text-xs font-semibold text-[#e5e5e5] outline-none focus:border-cyan-500"
+                              aria-label={label} />
+                          </label>
+                        ))}
+                      </div>
                     </section>
                     {!rnaSeqDemFilePath && (
                       <p className="lg:col-span-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
