@@ -3370,21 +3370,23 @@
   }
 
   .plot-editor-image-wrapper {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     justify-content: center;
+    width: min(88%, 1200px);
+    height: min(84%, 820px);
     min-width: 0;
     min-height: 0;
-    max-width: 100%;
-    max-height: 100%;
+    flex: 0 1 1200px;
+    overflow: hidden;
   }
 
   .plot-editor-image {
     display: block;
-    width: auto;
-    height: auto;
-    max-width: 92%;
-    max-height: 92%;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
     object-fit: contain;
     box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.7);
   }
