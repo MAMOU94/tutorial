@@ -65,10 +65,10 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
       rightClickSelectsWord: true,
       allowProposedApi: true,
       theme: {
-        background: '#0a0a0a',
-        foreground: '#e6edf3',
-        cursor: '#4ade80',
-        cursorAccent: '#0a0a0a',
+        background: '#181818',
+        foreground: '#d4d4d4',
+        cursor: '#d4d4d4',
+        cursorAccent: '#181818',
         selectionBackground: '#264f78',
         selectionForeground: '#ffffff',
         selectionInactiveBackground: '#1e3852',
@@ -439,7 +439,7 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
   }), [initialDirectory, keepSessionOnUnmount, sessionId, terminalCommand]);
 
   return (
-    <div className={`flex flex-col w-full h-full bg-[#0a0a0a] overflow-hidden transition-opacity duration-200 ${isVisible ? 'opacity-100' : 'opacity-0'}`}>
+    <div className={`flex flex-col w-full h-full bg-[#181818] overflow-hidden transition-opacity duration-200 ${isVisible ? 'opacity-100' : 'opacity-0'}`}>
       <style>{`
         .xterm {
           height: 100%;
@@ -449,7 +449,7 @@ const Terminal = forwardRef(({ isVisible, onCodeDetected, initialDirectory, term
           width: 5px;
         }
         .xterm-viewport::-webkit-scrollbar-track {
-          background: #0a0a0a;
+          background: #181818;
         }
         .xterm-viewport::-webkit-scrollbar-thumb {
           background: #2d2d2d;

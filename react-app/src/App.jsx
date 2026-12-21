@@ -13680,6 +13680,10 @@ function App() {
     sql: createLanguageWorkspace('sql')
   }));
   const [rEditorCliMode, setREditorCliMode] = useState(false);
+  const [cliTerminalTabs, setCliTerminalTabs] = useState([{ id: 'cli-shell', label: 'Terminal 1' }]);
+  const [activeCliTerminalId, setActiveCliTerminalId] = useState('cli-shell');
+  const cliTerminalTabSequenceRef = useRef(1);
+  const cliTerminalRefs = useRef({});
   const [isOrchestrationMenuOpen, setIsOrchestrationMenuOpen] = useState(false);
   const [isReviewerModelsPaneOpen, setIsReviewerModelsPaneOpen] = useState(false);
   const [orchestrationModelsPanePosition, setOrchestrationModelsPanePosition] = useState(null);
@@ -15450,7 +15454,6 @@ function App() {
   const [cliContextError, setCliContextError] = useState('');
   const datasetSheetsRef = useRef([]);
   const xtermComponentRef = useRef(null);
-  const cliTerminalComponentRef = useRef(null);
 
   const handleOpenFileReader = useCallback(async (absolutePath = '') => {
     if (!window.electronAPI?.openFileReader) {
@@ -18899,21 +18902,6 @@ ${historyContext || '(none)'}`;
       </div>
     );
   };
-
-  const renderREditorCliControl = () => (
-    <button
-      type="button"
-      onClick={() => setREditorCliMode((previous) => !previous)}
-      aria-pressed={rEditorCliMode}
-      className={`inline-flex h-[24px] shrink-0 items-center gap-1 rounded-[4px] px-2 text-[11.5px] font-normal transition-colors cursor-pointer ${rEditorCliMode
-        ? 'bg-[#262626] text-[#f0f0f0]'
-        : 'bg-transparent hover:bg-[#222222] text-[#a3a3a3] hover:text-[#ececec]'
-        }`}
-      title={rEditorCliMode ? 'Hide CLI terminal' : 'Open CLI terminal'}
-    >
-      Terminal
-    </button>
-  );
 
   const renderLocalAIHint = () => null;
 
@@ -24884,8 +24872,8 @@ except Exception as _ngr_error:
     setRConsoleSuggestions([]);
     setRConsoleSuggestionIndex(0);
     setRConsoleSuggestionToken(null);
-    if (showCliTerminal && cliTerminalComponentRef.current) {
-      cliTerminalComponentRef.current.clearTerminal({ restartSession: false });
+    if (showCliTerminal && cliTerminalRefs.current[activeCliTerminalId]) {
+      cliTerminalRefs.current[activeCliTerminalId].clearTerminal({ restartSession: false });
     } else if (showConsoleTerminal && xtermComponentRef.current) {
       xtermComponentRef.current.clearTerminal({
         restartCommand: !showCliTerminal,
@@ -24893,6 +24881,30 @@ except Exception as _ngr_error:
       });
     } else {
       requestAnimationFrame(() => consoleInputRef.current?.focus());
+    }
+  };
+
+  const openNewCliTerminal = () => {
+    const nextNumber = cliTerminalTabSequenceRef.current + 1;
+    cliTerminalTabSequenceRef.current = nextNumber;
+    const nextId = `cli-shell-${nextNumber}`;
+    setCliTerminalTabs((tabs) => [...tabs, { id: nextId, label: `Terminal ${nextNumber}` }]);
+    setActiveCliTerminalId(nextId);
+    setIsLateralPanelOpen(false);
+    setIsPlotsOverlayOpen(false);
+    setREditorCliMode(true);
+  };
+
+  const closeCliTerminalTab = (event, tabId) => {
+    event.stopPropagation();
+    if (cliTerminalTabs.length <= 1) return;
+    const closingIndex = cliTerminalTabs.findIndex((tab) => tab.id === tabId);
+    const remainingTabs = cliTerminalTabs.filter((tab) => tab.id !== tabId);
+    window.electronAPI?.stopTerminalSession?.(tabId);
+    delete cliTerminalRefs.current[tabId];
+    setCliTerminalTabs(remainingTabs);
+    if (activeCliTerminalId === tabId) {
+      setActiveCliTerminalId(remainingTabs[Math.max(0, closingIndex - 1)]?.id || remainingTabs[0].id);
     }
   };
 
@@ -38707,8 +38719,8 @@ except Exception as _ngr_error:
   );
   const lateralPanelItems = [
     { key: 'files', label: 'Files', icon: FolderOpen },
-    { key: 'wrapper', label: 'R Wrapper', icon: FileText },
-    { key: 'console', label: 'Advanced Mode', icon: Terminal },
+    { key: 'console', label: 'Advanced Mode', icon: Code },
+    { key: 'terminal', label: 'Terminal', icon: Terminal },
     { key: 'plots', label: 'Plots', icon: BarChart3 },
     { key: 'plot_editor', label: 'Plot Editor', icon: null },
     { key: 'research', label: 'Research', icon: Search },
@@ -38721,9 +38733,9 @@ except Exception as _ngr_error:
   const ActiveLateralIcon = activeLateralPanelMeta.icon;
   const isConsoleLateralPanelOpen = isLateralPanelOpen && activeLateralPanel === 'console';
   const chooseRWrapper = (nextType) => {
+    setIsRWrapperMenuOpen(false);
     if (nextType === rWrapperType && showWrapperEditor) return;
     if (showWrapperEditor && isRWrapperDirty && !window.confirm('Discard unsaved changes before switching R wrappers?')) return;
-    setIsRWrapperMenuOpen(false);
     setIsLateralPanelOpen(false);
     setIsPlotsOverlayOpen(false);
     setRWrapperType(nextType);
@@ -40039,41 +40051,6 @@ except Exception as _ngr_error:
       );
     }
 
-    if (panelKey === 'wrapper') {
-      return (
-        <div className="space-y-2 rounded-lg border border-[#262626] bg-[#141414] p-2">
-          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#858585]">Choose an R wrapper</div>
-          {[
-            { type: 'biostat', label: 'Biostat R Wrapper' },
-            { type: 'omics', label: 'Omics R Wrapper' }
-          ].map((option) => (
-            <button
-              key={option.type}
-              type="button"
-              onClick={() => chooseRWrapper(option.type)}
-              className={`flex w-full items-center gap-2 rounded-md border px-3 py-2.5 text-left text-xs font-medium transition-colors ${rWrapperType === option.type && showWrapperEditor
-                ? 'border-[#3b82f6]/50 bg-[#1b2b42] text-[#dbeafe]'
-                : 'border-transparent bg-[#1b1b1b] text-[#c4c4c4] hover:border-[#333333] hover:bg-[#222222] hover:text-white'
-                }`}
-            >
-              <FileText size={14} className="shrink-0 text-[#9ca3af]" />
-              <span className="flex-1">{option.label}</span>
-              {rWrapperType === option.type && showWrapperEditor && <span className="text-[10px] text-[#93c5fd]">Open</span>}
-            </button>
-          ))}
-          {showWrapperEditor && (
-            <button
-              type="button"
-              onClick={() => setShowWrapperEditor(false)}
-              className="w-full rounded-md border border-[#333333] bg-[#141414] px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#a3a3a3] transition-colors hover:bg-[#222222] hover:text-white"
-            >
-              Hide R Wrapper
-            </button>
-          )}
-        </div>
-      );
-    }
-
     if (activeLateralPanel === 'console') {
       return (
         <div className="h-full min-h-0" style={{ background: '#181818' }}>
@@ -40152,7 +40129,6 @@ except Exception as _ngr_error:
                   </>
                 )}
                 {renderREditorAIControl()}
-                {renderREditorCliControl()}
               </div>
               <button
                 type="button"
@@ -46687,19 +46663,57 @@ except Exception as _ngr_error:
 
           <div className="h-4 w-px bg-[#242424] shrink-0 mx-1.5" />
 
-          <button
-            type="button"
-            onClick={() => setShowWrapperEditor((prev) => !prev)}
-            className={"h-8 px-2.5 rounded-[4px] border inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide transition-colors shrink-0 " + (
-              showWrapperEditor
-                ? mainBarActiveClass
-                : mainBarIdleClass
+          <div className="relative shrink-0" ref={rWrapperMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsRWrapperMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={isRWrapperMenuOpen}
+              className={`h-8 px-2.5 rounded-[4px] border inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide transition-colors ${isRWrapperMenuOpen || showWrapperEditor ? mainBarActiveClass : mainBarIdleClass}`}
+              title="Choose an R wrapper"
+            >
+              <FileText size={12} />
+              R Wrapper
+              <ChevronDown size={10} className={`text-[#858585] transition-transform ${isRWrapperMenuOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {isRWrapperMenuOpen && (
+              <div role="menu" aria-label="R wrappers" className="absolute left-0 top-full z-[260] mt-1 w-56 overflow-hidden rounded-[8px] border border-[#262626] bg-[#161616] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
+                <div className="px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#858585]">Choose an R wrapper</div>
+                {[
+                  { type: 'biostat', label: 'Biostat R Wrapper' },
+                  { type: 'omics', label: 'Omics R Wrapper' }
+                ].map((option) => {
+                  const isSelected = rWrapperType === option.type;
+                  return (
+                    <button
+                      key={option.type}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isSelected}
+                      onClick={() => chooseRWrapper(option.type)}
+                      className={`flex w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[11px] transition-colors ${isSelected ? 'bg-[#262626] text-[#f0f0f0]' : 'text-[#c4c4c4] hover:bg-[#222222] hover:text-[#f0f0f0]'}`}
+                    >
+                      <FileText size={13} className="shrink-0 text-[#9ca3af]" />
+                      <span className="flex-1">{option.label}</span>
+                      {isSelected && <Check size={12} className="text-[#d4d4d4]" />}
+                    </button>
+                  );
+                })}
+                <div className="my-1 border-t border-[#262626]" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowWrapperEditor((open) => !open);
+                    setIsRWrapperMenuOpen(false);
+                  }}
+                  className="w-full rounded-[4px] px-2.5 py-2 text-left text-[11px] text-[#a3a3a3] transition-colors hover:bg-[#222222] hover:text-[#f0f0f0]"
+                >
+                  {showWrapperEditor ? 'Hide R Wrapper' : 'Open R Wrapper'}
+                </button>
+              </div>
             )}
-            title="Open or close R wrapper editor"
-          >
-            <FileText size={12} />
-            R Wraper
-          </button>
+          </div>
 
           <button
             type="button"
@@ -46910,26 +46924,64 @@ except Exception as _ngr_error:
       <section
         aria-label="CLI shell panel"
         aria-hidden={!showCliTerminal}
-        className={`fixed left-14 right-0 top-12 z-[215] h-[min(42vh,380px)] overflow-hidden border-b border-[#383838] bg-[#0a0a0a] shadow-2xl transition-[transform,opacity] duration-300 ease-out ${showCliTerminal
-          ? 'translate-y-0 opacity-100 pointer-events-auto'
-          : '-translate-y-full opacity-0 pointer-events-none'
+        className={`fixed left-14 right-2 md:right-3 top-12 z-[150] h-[min(42vh,380px)] overflow-hidden rounded-none border border-[#222222] bg-[#121212] shadow-2xl transform-gpu will-change-transform transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${showCliTerminal
+          ? 'translate-x-0 opacity-100 pointer-events-auto'
+          : '-translate-x-full opacity-0 pointer-events-none'
           }`}
       >
         <div className="flex h-full min-h-0 flex-col">
-          <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#262626] bg-[#111] px-3">
-            <div className="flex min-w-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-300">
-              <Terminal size={12} className="text-zinc-400" />
-              <span>CLI Shell</span>
-              {(cliContextPath || cliContextError) && (
-                <span className={`max-w-[240px] truncate font-mono normal-case tracking-normal ${cliContextError ? 'text-rose-400' : 'text-zinc-500'}`} title={cliContextError || cliContextPath}>
-                  {cliContextError || cliContextPath}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1">
+          <div className="flex h-9 shrink-0 items-stretch border-b border-[#242424] bg-[#141414]">
+            <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto custom-scrollbar">
+              {cliTerminalTabs.map((tab) => {
+                const isActiveTab = tab.id === activeCliTerminalId;
+                return (
+                  <div key={tab.id} className={`group flex h-full shrink-0 items-center border-r border-[#242424] ${isActiveTab ? 'bg-[#181818]' : 'bg-[#141414] hover:bg-[#1b1b1b]'}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveCliTerminalId(tab.id);
+                        setREditorCliMode(true);
+                      }}
+                      className={`inline-flex h-full items-center gap-2 px-3 text-[11px] transition-colors ${isActiveTab ? 'text-[#d4d4d4]' : 'text-[#858585] hover:text-[#c4c4c4]'}`}
+                      aria-pressed={isActiveTab}
+                      title={cliContextError || cliContextPath || tab.label}
+                    >
+                      <Terminal size={12} className={isActiveTab ? 'text-zinc-300' : 'text-zinc-500'} />
+                      {tab.label}
+                    </button>
+                    {cliTerminalTabs.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(event) => closeCliTerminalTab(event, tab.id)}
+                        className="mr-1 rounded-[3px] p-1 text-[#666666] opacity-0 transition-colors hover:bg-[#2a2a2a] hover:text-[#d4d4d4] group-hover:opacity-100 focus-visible:opacity-100"
+                        aria-label={`Close ${tab.label}`}
+                        title={`Close ${tab.label}`}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
               <button
                 type="button"
-                onClick={() => cliTerminalComponentRef.current?.clearTerminal({ restartSession: false })}
+                onClick={openNewCliTerminal}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center self-center rounded-[4px] text-[#858585] transition-colors hover:bg-[#242424] hover:text-[#d4d4d4]"
+                aria-label="Open new terminal"
+                title="Open new terminal"
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+            {(cliContextPath || cliContextError) && (
+              <span className={`hidden max-w-[190px] shrink-0 self-center truncate px-2 font-mono text-[10px] normal-case ${cliContextError ? 'text-rose-400' : 'text-zinc-500'} lg:block`} title={cliContextError || cliContextPath}>
+                {cliContextError || cliContextPath}
+              </span>
+            )}
+            <div className="flex shrink-0 items-center gap-1 px-2">
+              <button
+                type="button"
+                onClick={() => cliTerminalRefs.current[activeCliTerminalId]?.clearTerminal({ restartSession: false })}
                 className="rounded-md px-2 py-1 text-[10px] text-zinc-400 hover:bg-[#242424] hover:text-zinc-100"
                 title="Clear shell display"
               >
@@ -46947,15 +46999,22 @@ except Exception as _ngr_error:
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
-            <TerminalComponent
-              ref={cliTerminalComponentRef}
-              isVisible={showCliTerminal}
-              initialDirectory={getREditorWorkingDirectory()}
-              terminalCommand=""
-              keepSessionOnUnmount
-              sessionId="cli-shell"
-              onCodeDetected={handleCliCodeDetected}
-            />
+            {cliTerminalTabs.map((tab) => (
+              <div key={tab.id} className={`h-full min-h-0 overflow-hidden ${tab.id === activeCliTerminalId ? 'block' : 'hidden'}`}>
+                <TerminalComponent
+                  ref={(instance) => {
+                    if (instance) cliTerminalRefs.current[tab.id] = instance;
+                    else delete cliTerminalRefs.current[tab.id];
+                  }}
+                  isVisible={showCliTerminal && tab.id === activeCliTerminalId}
+                  initialDirectory={getREditorWorkingDirectory()}
+                  terminalCommand=""
+                  keepSessionOnUnmount
+                  sessionId={tab.id}
+                  onCodeDetected={handleCliCodeDetected}
+                />
+              </div>
+            ))}
           </div>
         </div>
       </section>
@@ -47035,21 +47094,27 @@ except Exception as _ngr_error:
               ? isPlotsOverlayOpen
               : item.key === 'plot_editor'
                 ? Boolean(selectedImage && !selectedImage.galleryEmbedded)
+              : item.key === 'terminal'
+                ? showCliTerminal
               : isLateralPanelOpen && activeLateralPanel === item.key;
             return (
-              <div key={item.key} ref={item.key === 'wrapper' ? rWrapperMenuRef : undefined} className="relative">
+              <div key={item.key} className="relative">
                 <button
                   type="button"
-                  onClick={() => item.key === 'wrapper'
-                    ? setIsRWrapperMenuOpen((open) => !open)
-                    : handleLateralPanelToggle(item.key)}
-                  className={`lateral-bar-action relative h-10 w-10 rounded-[6px] inline-flex items-center justify-center border transition-colors ${item.key === 'wrapper'
-                    ? ((isRWrapperMenuOpen || showWrapperEditor) ? mainBarActiveClass : mainBarIdleClass)
-                    : (isActive ? mainBarActiveClass : mainBarIdleClass)
-                    }`}
+                  onClick={() => {
+                    if (item.key === 'terminal') {
+                      setIsLateralPanelOpen(false);
+                      setIsPlotsOverlayOpen(false);
+                      setREditorCliMode((previous) => !previous);
+                    } else {
+                      handleLateralPanelToggle(item.key);
+                    }
+                  }}
+                  className={`lateral-bar-action relative h-10 w-10 rounded-[6px] inline-flex items-center justify-center border transition-colors ${isActive ? mainBarActiveClass : mainBarIdleClass}`}
                   aria-label={item.label}
-                  aria-expanded={item.key === 'wrapper' ? isRWrapperMenuOpen : undefined}
-                  title={item.label}
+                  aria-expanded={item.key === 'terminal' ? showCliTerminal : undefined}
+                  aria-pressed={item.key === 'terminal' ? showCliTerminal : undefined}
+                  title={item.key === 'terminal' ? (showCliTerminal ? 'Hide CLI terminal' : 'Open CLI terminal') : item.label}
                 >
                   {item.key === 'plot_editor'
                     ? renderPlotEditorIcon(18)
@@ -47068,29 +47133,6 @@ except Exception as _ngr_error:
                     </span>
                   )}
                 </button>
-                {item.key === 'wrapper' && isRWrapperMenuOpen && (
-                  <div className="absolute left-full top-0 z-[190] ml-2 w-56 rounded-lg border border-[#303030] bg-[#171717] p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
-                    <div className="px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#858585]">Choose an R wrapper</div>
-                    {[
-                      { type: 'biostat', label: 'Biostat R Wrapper' },
-                      { type: 'omics', label: 'Omics R Wrapper' }
-                    ].map((option) => (
-                      <button
-                        key={option.type}
-                        type="button"
-                        onClick={() => chooseRWrapper(option.type)}
-                        className={`flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left text-xs font-medium transition-colors ${rWrapperType === option.type && showWrapperEditor
-                          ? 'bg-[#1b2b42] text-[#dbeafe]'
-                          : 'text-[#c4c4c4] hover:bg-[#252525] hover:text-white'
-                          }`}
-                      >
-                        <FileText size={14} className="shrink-0 text-[#9ca3af]" />
-                        <span className="flex-1">{option.label}</span>
-                        {rWrapperType === option.type && showWrapperEditor && <span className="text-[10px] text-[#93c5fd]">Open</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
             );
           })}
@@ -47346,7 +47388,6 @@ except Exception as _ngr_error:
                       </>
                     )}
                     {renderREditorAIControl()}
-                    {renderREditorCliControl()}
                   </div>
                   <div className="flex items-center gap-2">
                     <button
