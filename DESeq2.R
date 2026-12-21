@@ -380,6 +380,22 @@ tryCatch({
   if (render_heatmaps) emit_progress(80, "DESeq2", "Create significant gene heatmap")
   heatmap_paths <- character(0)
   heatmap_legend_fallback <- FALSE
+  heatmap_condition_values <- as.character(metadata[[condition_column]])
+  heatmap_condition_levels <- unique(heatmap_condition_values)
+  heatmap_condition_colors <- stats::setNames(
+    grDevices::hcl.colors(max(3L, length(heatmap_condition_levels)), "Set 2")[seq_along(heatmap_condition_levels)],
+    heatmap_condition_levels
+  )
+  if (length(heatmap_condition_levels) == 2L) {
+    control_level <- heatmap_condition_levels[grepl("control|ctrl", heatmap_condition_levels, ignore.case = TRUE)][1]
+    treated_level <- heatmap_condition_levels[grepl("treated|treatment|case", heatmap_condition_levels, ignore.case = TRUE)][1]
+    if (!is.na(control_level)) heatmap_condition_colors[[control_level]] <- "#00C9CC"
+    if (!is.na(treated_level)) heatmap_condition_colors[[treated_level]] <- "#FA8F88"
+    remaining <- setdiff(heatmap_condition_levels, c(control_level, treated_level))
+    if (length(remaining)) heatmap_condition_colors[[remaining[[1]]]] <- "#FA8F88"
+  }
+  heatmap_condition_colors_used <- heatmap_condition_colors
+  heatmap_expression_colors_used <- c(low = "#313695", high = "#A50026")
   for (plot_index in heatmap_plot_indices) {
     heatmap_genes <- heatmap_gene_groups[[plot_index]]
     heatmap_path <- sub("\\.png$", sprintf("_heatmap_%02d.png", plot_index), output_image, ignore.case = TRUE)
@@ -398,19 +414,7 @@ tryCatch({
       names(condition_values) <- as.character(metadata[[sample_id_column]])
       annotation_col <- data.frame(Condition = condition_values[colnames(heatmap_matrix)])
       rownames(annotation_col) <- colnames(heatmap_matrix)
-      condition_levels <- unique(annotation_col$Condition)
-      condition_colors <- stats::setNames(
-        grDevices::hcl.colors(max(3L, length(condition_levels)), "Set 2")[seq_along(condition_levels)],
-        condition_levels
-      )
-      if (length(condition_levels) == 2L) {
-        control_level <- condition_levels[grepl("control|ctrl", condition_levels, ignore.case = TRUE)][1]
-        treated_level <- condition_levels[grepl("treated|treatment|case", condition_levels, ignore.case = TRUE)][1]
-        if (!is.na(control_level)) condition_colors[[control_level]] <- "#00C9CC"
-        if (!is.na(treated_level)) condition_colors[[treated_level]] <- "#FA8F88"
-        remaining <- setdiff(condition_levels, c(control_level, treated_level))
-        if (length(remaining)) condition_colors[[remaining[[1]]]] <- "#FA8F88"
-      }
+      condition_colors <- heatmap_condition_colors
       heatmap_title <- paste("Significance group", plot_index, "of", length(heatmap_gene_groups), ":", group_of_interest, "vs", reference_group)
       if (!is.null(heatmap_cfg$title) && nzchar(trimws(as.character(heatmap_cfg$title[[1]])))) {
         heatmap_title <- as.character(heatmap_cfg$title[[1]])
@@ -422,6 +426,20 @@ tryCatch({
         grDevices::colorRampPalette(rev(RColorBrewer::brewer.pal(7, "RdYlBu")))(100)
       } else {
         grDevices::colorRampPalette(c(heatmap_palette[[length(heatmap_palette)]], "white", heatmap_palette[[1]]))(101)
+      }
+      heatmap_expression_colors <- c(low = heatmap_colors[[1]], high = heatmap_colors[[length(heatmap_colors)]])
+      heatmap_legend_items <- to_plain_list(to_plain_list(heatmap_cfg$legend)$items)
+      for (item in heatmap_legend_items) {
+        key <- as.character(item$key %||% "")
+        color <- as.character(item$color %||% "")
+        if (!valid_color(color)) next
+        if (key %in% names(condition_colors)) condition_colors[[key]] <- color
+        if (key %in% c("expression_low", "expression_high")) heatmap_expression_colors[[sub("expression_", "", key)]] <- color
+      }
+      heatmap_condition_colors_used <- condition_colors
+      heatmap_expression_colors_used <- heatmap_expression_colors
+      if (!identical(heatmap_expression_colors[["low"]], heatmap_colors[[1]]) || !identical(heatmap_expression_colors[["high"]], heatmap_colors[[length(heatmap_colors)]])) {
+        heatmap_colors <- grDevices::colorRampPalette(c(heatmap_expression_colors[["low"]], "white", heatmap_expression_colors[["high"]]))(length(heatmap_colors))
       }
       heatmap_result <- pheatmap::pheatmap(
         heatmap_matrix,
@@ -488,6 +506,10 @@ tryCatch({
 
   # Convert data frames to the row/column JSON shape consumed by the results panel.
   serialize_table <- function(value) list(columns = names(value), rows = lapply(seq_len(nrow(value)), function(index) as.list(value[index, , drop = FALSE])))
+  volcano_legend_items <- stats::setNames(
+    lapply(names(volcano_colors), function(key) list(key = key, label = key, color = volcano_colors[[key]], markType = "point", symbol = "circle")),
+    names(volcano_colors)
+  )
   # Return comparison metadata, all result tables, and generated plot paths to the UI.
   result <- list(
     mode = "omics_deseq2",
@@ -508,9 +530,12 @@ tryCatch({
     plot_path = if (length(volcano_plot_paths)) volcano_plot_paths[[1]] else NULL,
     volcano_plot_path = if (length(volcano_plot_paths)) volcano_plot_paths[[1]] else NULL,
     volcano_plot_paths = as.list(volcano_plot_paths),
+    volcano_legend_items = volcano_legend_items,
     volcano_plot_total = length(volcano_gene_groups),
     heatmap_path = if (length(heatmap_paths)) heatmap_paths[[1]] else NULL,
     heatmap_paths = as.list(heatmap_paths),
+    heatmap_condition_colors = as.list(heatmap_condition_colors_used),
+    heatmap_expression_colors = as.list(heatmap_expression_colors_used),
     heatmap_plot_total = length(heatmap_gene_groups),
     plot_refresh_target = if (analysis_mode == "omics_deseq2_color_only") target_plot else "",
     plot_refresh_index = if (analysis_mode == "omics_deseq2_color_only") target_plot_index else NULL,

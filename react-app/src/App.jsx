@@ -41632,6 +41632,11 @@ except Exception as _ngr_error:
     twoGroupHasPairedOverlay,
     plotLabelStateByKey,
     result?.mode,
+    result?.reference_group,
+    result?.group_of_interest,
+    result?.volcano_legend_items,
+    result?.heatmap_condition_colors,
+    result?.heatmap_expression_colors,
     result?.test_type,
     result?.factor1,
     result?.factor2,
@@ -41892,6 +41897,44 @@ except Exception as _ngr_error:
           markType: 'point', symbol: 'circle', color: threeGroupPublicationColors?.labelColor || '#0f172a'
         });
       }
+    } else if (safePlotKey === 'deseq2_volcano_plot') {
+      const volcanoItems = result?.volcano_legend_items && typeof result.volcano_legend_items === 'object'
+        ? result.volcano_legend_items
+        : {};
+      ['Upregulated', 'Downregulated', 'Not significant'].forEach((label, index) => {
+        const detected = volcanoItems[label] || volcanoItems[label.toLowerCase()] || {};
+        const fallbackColors = ['#8DD3C7', '#FFFFB3', '#BEBADA'];
+        addItem(label, label, '', {
+          markType: 'point',
+          symbol: 'circle',
+          color: isValidHexColor(detected.color) ? detected.color : fallbackColors[index]
+        });
+      });
+    } else if (safePlotKey === 'deseq2_heatmap_plot') {
+      const heatmapConditionColors = result?.heatmap_condition_colors && typeof result.heatmap_condition_colors === 'object'
+        ? result.heatmap_condition_colors
+        : {};
+      const conditionLevels = [result?.reference_group, result?.group_of_interest]
+        .map((value) => String(value || '').trim())
+        .filter(Boolean);
+      const conditionFallbacks = ['#00C9CC', '#FA8F88'];
+      conditionLevels.forEach((label, index) => {
+        const detectedColor = heatmapConditionColors[label];
+        addItem(label, label, '', {
+          markType: 'fill',
+          symbol: 'square',
+          color: isValidHexColor(detectedColor) ? detectedColor : conditionFallbacks[index % conditionFallbacks.length]
+        });
+      });
+      const expressionColors = result?.heatmap_expression_colors || {};
+      addItem('expression_low', 'Low expression', '', {
+        markType: 'fill', symbol: 'square',
+        color: isValidHexColor(expressionColors.low) ? expressionColors.low : '#313695'
+      });
+      addItem('expression_high', 'High expression', '', {
+        markType: 'fill', symbol: 'square',
+        color: isValidHexColor(expressionColors.high) ? expressionColors.high : '#A50026'
+      });
     } else if (safePlotKey === 'analysis_plot') {
       const mvElementConfig = plotLabelStateByKey?.[safePlotKey]?.elements || {};
       const mvEnabled = (key, fallback = false) => (
