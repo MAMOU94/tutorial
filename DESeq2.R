@@ -345,11 +345,17 @@ tryCatch({
   volcano_data <- results_table[!is.na(results_table$padj) & !is.na(results_table$log2FoldChange), , drop = FALSE]
   volcano_data$neg_log10_padj <- -log10(pmax(volcano_data$padj, .Machine$double.xmin))
   volcano_colors <- c(Upregulated = palette[[1]], Downregulated = palette[[2]], `Not significant` = palette[[3]])
+  volcano_shapes <- c(Upregulated = 16, Downregulated = 16, `Not significant` = 16)
   legend_items <- to_plain_list(to_plain_list(volcano_cfg$legend)$items)
   for (item in legend_items) {
-    key <- as.character(item$key %||% "")
+    key <- as.character(item$analysis_key %||% item$key %||% "")
     color <- as.character(item$color %||% "")
     if (key %in% names(volcano_colors) && valid_color(color)) volcano_colors[[key]] <- color
+    symbol <- tolower(trimws(as.character(item$symbol %||% "circle")))
+    mark_type <- tolower(trimws(as.character(item$mark_type %||% item$markType %||% "point")))
+    if (key %in% names(volcano_shapes) && mark_type == "point") {
+      volcano_shapes[[key]] <- switch(symbol, square = 15, diamond = 18, triangle = 17, plus = 3, cross = 4, circle = 16, 16)
+    }
   }
   show_volcano_labels <- element_enabled(volcano_cfg, "show_gene_labels", TRUE)
   show_volcano_thresholds <- element_enabled(volcano_cfg, "show_threshold_lines", TRUE)
@@ -357,10 +363,11 @@ tryCatch({
     plot_genes <- volcano_gene_groups[[plot_index]]
     plot_genes$neg_log10_padj <- -log10(pmax(plot_genes$padj, .Machine$double.xmin))
     volcano_plot_path <- sub("\\.png$", sprintf("_volcano_%02d.png", plot_index), output_image, ignore.case = TRUE)
-    volcano <- ggplot2::ggplot(volcano_data, ggplot2::aes(log2FoldChange, neg_log10_padj, color = classification)) +
+    volcano <- ggplot2::ggplot(volcano_data, ggplot2::aes(log2FoldChange, neg_log10_padj, color = classification, shape = classification)) +
       ggplot2::geom_point(alpha = 0.72, size = 1.5) +
       ggplot2::geom_point(data = plot_genes, size = 2.3, alpha = 1) +
       ggplot2::scale_color_manual(values = volcano_colors) +
+      ggplot2::scale_shape_manual(values = volcano_shapes, guide = "none") +
       ggplot2::labs(title = paste(group_of_interest, "vs", reference_group, "— significance group", plot_index, "of", length(volcano_gene_groups)), x = "Log2 fold change", y = expression(-log[10]("adjusted p-value")), color = "Classification") +
       ggplot2::theme_minimal()
     if (show_volcano_thresholds) volcano <- volcano + ggplot2::geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "grey45") + ggplot2::geom_hline(yintercept = -log10(alpha_val), linetype = "dashed", color = "grey45")
@@ -507,7 +514,10 @@ tryCatch({
   # Convert data frames to the row/column JSON shape consumed by the results panel.
   serialize_table <- function(value) list(columns = names(value), rows = lapply(seq_len(nrow(value)), function(index) as.list(value[index, , drop = FALSE])))
   volcano_legend_items <- stats::setNames(
-    lapply(names(volcano_colors), function(key) list(key = key, label = key, color = volcano_colors[[key]], markType = "point", symbol = "circle")),
+    lapply(names(volcano_colors), function(key) {
+      symbol <- names(which(c(circle = 16, square = 15, diamond = 18, triangle = 17, plus = 3, cross = 4) == volcano_shapes[[key]]))
+      list(key = key, label = key, color = volcano_colors[[key]], markType = "point", symbol = if (length(symbol)) symbol[[1]] else "circle")
+    }),
     names(volcano_colors)
   )
   # Return comparison metadata, all result tables, and generated plot paths to the UI.
