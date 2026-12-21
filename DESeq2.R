@@ -196,6 +196,33 @@ tryCatch({
   if (!requireNamespace("DESeq2", quietly = TRUE)) stop("DESeq2 is not installed for the active R version.")
   if (!requireNamespace("RColorBrewer", quietly = TRUE)) try(install_cran_package("RColorBrewer"), silent = TRUE)
   if (!requireNamespace("viridisLite", quietly = TRUE)) try(install_cran_package("viridisLite"), silent = TRUE)
+  output_directory <- dirname(normalizePath(count_file, winslash = "/", mustWork = TRUE))
+  plot_cache_path <- file.path(output_directory, ".DESeq2_plot_cache.rds")
+  input_signature <- list(
+    count_file = normalizePath(count_file, winslash = "/", mustWork = TRUE),
+    metadata_file = normalizePath(metadata_file, winslash = "/", mustWork = TRUE),
+    count_sheet = count_sheet,
+    metadata_sheet = metadata_sheet,
+    count_md5 = unname(tools::md5sum(count_file)),
+    metadata_md5 = unname(tools::md5sum(metadata_file))
+  )
+  if (analysis_mode == "omics_deseq2_color_only") {
+    emit_progress(30, "DESeq2", "Reuse cached differential expression results")
+    if (!file.exists(plot_cache_path)) stop("No completed DESeq2 result cache is available. Run DESeq2 once before editing its plots.")
+    cached_analysis <- readRDS(plot_cache_path)
+    if (!identical(cached_analysis$input_signature, input_signature)) {
+      stop("The DESeq2 plot cache does not match the currently selected count and metadata inputs. Run DESeq2 again before editing plots.")
+    }
+    dds <- cached_analysis$dds
+    metadata <- cached_analysis$metadata
+    sample_id_column <- cached_analysis$sample_id_column
+    condition_column <- cached_analysis$condition_column
+    reference_group <- cached_analysis$reference_group
+    group_of_interest <- cached_analysis$group_of_interest
+    results_table <- cached_analysis$results_table
+    upregulated <- cached_analysis$upregulated
+    downregulated <- cached_analysis$downregulated
+  } else {
   emit_progress(20, "DESeq2", "Read count matrix and metadata")
   # Read the selected count and metadata tables and validate their minimum dimensions.
   counts_data <- read_omics_table(count_file, count_sheet, "count matrix")
@@ -260,6 +287,25 @@ tryCatch({
   results_table <- results_table[order(results_table$padj, na.last = TRUE), , drop = FALSE]
   upregulated <- results_table[results_table$classification == "Upregulated", , drop = FALSE]
   downregulated <- results_table[results_table$classification == "Downregulated", , drop = FALSE]
+  # Save reusable model results for plot-editor refreshes, plus the complete CSV result tables.
+  saveRDS(list(
+    input_signature = input_signature,
+    dds = dds,
+    metadata = metadata,
+    sample_id_column = sample_id_column,
+    condition_column = condition_column,
+    reference_group = reference_group,
+    group_of_interest = group_of_interest,
+    results_table = results_table,
+    upregulated = upregulated,
+    downregulated = downregulated
+  ), plot_cache_path)
+  utils::write.csv(results_table, file.path(output_directory, "DESeq2_all_results.csv"), row.names = FALSE, na = "")
+  utils::write.csv(upregulated, file.path(output_directory, "DESeq2_upregulated_genes.csv"), row.names = FALSE, na = "")
+  utils::write.csv(downregulated, file.path(output_directory, "DESeq2_downregulated_genes.csv"), row.names = FALSE, na = "")
+  utils::write.csv(results_table, file.path(output_directory, "deseq2_treated_vs_control.csv"), row.names = FALSE, na = "")
+  }
+
   upregulated_for_plots <- upregulated[order(upregulated$padj), , drop = FALSE]
   downregulated_for_plots <- downregulated[order(downregulated$padj), , drop = FALSE]
   # Take the next requested number of up/down genes for each plot, keeping each direction ranked by adjusted p-value.
@@ -277,12 +323,6 @@ tryCatch({
   }
   volcano_gene_groups <- make_ranked_plot_groups(upregulated_for_plots, downregulated_for_plots, volcano_plot_count, heatmap_up_count, heatmap_down_count)
   heatmap_gene_groups <- make_ranked_plot_groups(upregulated_for_plots, downregulated_for_plots, heatmap_plot_count, heatmap_up_count, heatmap_down_count)
-  # Save the complete, upregulated, and downregulated result tables beside the count input.
-  output_directory <- dirname(normalizePath(count_file, winslash = "/", mustWork = TRUE))
-  utils::write.csv(results_table, file.path(output_directory, "DESeq2_all_results.csv"), row.names = FALSE, na = "")
-  utils::write.csv(upregulated, file.path(output_directory, "DESeq2_upregulated_genes.csv"), row.names = FALSE, na = "")
-  utils::write.csv(downregulated, file.path(output_directory, "DESeq2_downregulated_genes.csv"), row.names = FALSE, na = "")
-  utils::write.csv(results_table, file.path(output_directory, "deseq2_treated_vs_control.csv"), row.names = FALSE, na = "")
 
   # Render a volcano plot from tested genes, with editor-controlled labels, thresholds, and legend settings.
   palette <- resolve_palette(plot_colors$default %||% "set3", 12)
