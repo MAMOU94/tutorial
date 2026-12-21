@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     regression_standardize_predictors,
     rna_seq_input_sheets
   ),
+  refreshRPlot: (payload) => ipcRenderer.invoke('refresh-r-plot', payload),
   runDplyrTidyrTransform: (rows, pipeline) =>
     ipcRenderer.invoke('run-dplyr-tidyr-transform', rows, pipeline),
   saveDatasetCsv: (payload) => ipcRenderer.invoke('save-dataset-csv', payload),

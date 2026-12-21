@@ -1,7 +1,9 @@
 # Dedicated Omics analysis wrapper. This script runs bulk RNA-seq DESeq2 only.
+# Keep R diagnostics visible and use the standard CRAN repository for package setup.
 options(show.error.messages = TRUE)
 options(repos = c(CRAN = "https://cloud.r-project.org"))
 
+# Read the positional arguments supplied by the Omics analysis UI. Each index matches the analysis runner contract.
 args <- commandArgs(trailingOnly = TRUE)
 input_file <- if (length(args) >= 1) args[[1]] else ""
 output_image <- if (length(args) >= 2) args[[2]] else tempfile(fileext = ".png")
@@ -14,6 +16,7 @@ count_sheet <- if (length(args) >= 25) as.character(args[[25]]) else ""
 metadata_sheet <- if (length(args) >= 26) as.character(args[[26]]) else ""
 count_file <- if (length(args) >= 27 && nzchar(trimws(args[[27]]))) args[[27]] else input_file
 metadata_file <- if (length(args) >= 28 && nzchar(trimws(args[[28]]))) args[[28]] else input_file
+# Clamp the requested up/down gene counts to valid non-negative integers for plot selection.
 parse_gene_count <- function(index, default = 15L) {
   value <- if (length(args) >= index) suppressWarnings(as.numeric(args[[index]])) else default
   if (!is.finite(value) || value < 0) return(as.integer(default))
@@ -21,13 +24,17 @@ parse_gene_count <- function(index, default = 15L) {
 }
 heatmap_up_count <- parse_gene_count(29, 15L)
 heatmap_down_count <- parse_gene_count(30, 15L)
+volcano_plot_count <- max(1L, min(10L, parse_gene_count(31, 1L)))
+heatmap_plot_count <- max(1L, min(10L, parse_gene_count(32, 1L)))
 
+# Send structured progress to stderr so the UI can report each analysis stage without polluting JSON output.
 emit_progress <- function(percent, pass, step, detail = "") {
   clean <- function(value) gsub("[[:cntrl:]|]+", " ", as.character(value %||% ""))
   cat(sprintf("PROGRESS|%d|%s|%s|%s\n", as.integer(percent), clean(pass), clean(step), clean(detail)), file = stderr())
 }
 `%||%` <- function(value, fallback) if (is.null(value) || !length(value)) fallback else value
 
+# Use a package library compatible with the active R major/minor version.
 active_r_minor <- paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = ".")
 r_user_library <- {
   configured <- strsplit(Sys.getenv("R_LIBS_USER", unset = ""), .Platform$path.sep, fixed = TRUE)[[1]]
@@ -39,6 +46,7 @@ r_user_library <- {
   candidate
 }
 
+# Install a missing CRAN dependency into the active user library, then fail clearly if it is still unavailable.
 install_cran_package <- function(package) {
   if (requireNamespace(package, quietly = TRUE)) return(invisible(TRUE))
   install.packages(package, lib = r_user_library, repos = getOption("repos"), quiet = TRUE)
@@ -46,17 +54,20 @@ install_cran_package <- function(package) {
   invisible(TRUE)
 }
 
+# Normalize JSON-derived values to lists so optional plot settings can be read safely.
 to_plain_list <- function(value) {
   if (is.null(value)) return(list())
   if (is.list(value)) return(value)
   if (!is.null(names(value))) return(as.list(value))
   list()
 }
+# Decode plot color and label JSON while treating malformed optional settings as empty configuration.
 parse_json_list <- function(value) {
   if (!requireNamespace("jsonlite", quietly = TRUE)) install_cran_package("jsonlite")
   tryCatch(jsonlite::fromJSON(value, simplifyVector = FALSE), error = function(e) list())
 }
 
+# Read count or metadata input from a selected Excel sheet or a delimited text file.
 read_omics_table <- function(file_path, sheet_name, table_label) {
   if (!file.exists(file_path)) stop(sprintf("The selected %s file could not be found: %s", table_label, file_path))
   extension <- tolower(tools::file_ext(file_path))
@@ -74,15 +85,18 @@ read_omics_table <- function(file_path, sheet_name, table_label) {
   stop(sprintf("Unsupported %s file type '.%s'. Use Excel, CSV, TSV, or TXT.", table_label, extension))
 }
 
+# Load optional plot-editor settings and limit label overrides to the requested plot.
 plot_colors <- parse_json_list(plot_colors)
 plot_labels <- parse_json_list(plot_labels_json)
 labels_by_plot <- to_plain_list(plot_labels$labels_by_plot)
 target_plot <- tolower(trimws(as.character(plot_labels$target_plot %||% "")))
+# Return editor settings only for the plot currently being rendered.
 label_config <- function(key) {
   normalized <- tolower(trimws(key))
   if (nzchar(target_plot) && normalized != target_plot) return(list())
   to_plain_list(labels_by_plot[[normalized]])
 }
+# Interpret boolean visibility options from either the nested elements map or legacy fields.
 element_enabled <- function(config, name, default = TRUE) {
   elements <- to_plain_list(config$elements)
   value <- elements[[name]] %||% config[[name]]
@@ -90,12 +104,14 @@ element_enabled <- function(config, name, default = TRUE) {
   if (is.logical(value)) return(isTRUE(value[[1]]))
   tolower(trimws(as.character(value[[1]]))) %in% c("true", "t", "1", "yes", "y", "on")
 }
+# Validate user-provided plot colors before passing them to a graphics function.
 valid_color <- function(value) {
   candidate <- trimws(as.character(value %||% "")[[1]])
   if (!nzchar(candidate)) return(FALSE)
   tryCatch({ grDevices::col2rgb(candidate); TRUE }, error = function(e) FALSE)
 }
 
+# Resolve a named palette with installed palette packages and fall back to built-in R colors.
 resolve_palette <- function(name, n = 12L) {
   palette_name <- tolower(trimws(as.character(name %||% "set3")[[1]]))
   if (requireNamespace("RColorBrewer", quietly = TRUE)) {
@@ -115,6 +131,7 @@ resolve_palette <- function(name, n = 12L) {
   grDevices::hcl.colors(n, palette = "Set 2")
 }
 
+# Apply requested title, axis, legend, color, and text settings to a ggplot object.
 apply_editor_state <- function(plot, key) {
   config <- label_config(key)
   label_value <- function(name, fallback) {
@@ -160,10 +177,13 @@ apply_editor_state <- function(plot, key) {
   plot + do.call(ggplot2::theme, theme_args)
 }
 
+# Run the complete DESeq2 workflow inside one error boundary so the UI always receives a JSON result.
 tryCatch({
+  # Reject unsupported modes and require both the count matrix and sample metadata inputs.
   if (!analysis_mode %in% c("omics_deseq2", "omics_deseq2_color_only")) stop("Omics wrapper accepts only the DESeq2 analysis mode.")
   if (!nzchar(count_file) || !nzchar(metadata_file)) stop("Choose both a count matrix input and a sample metadata input in Omics mode.")
 
+  # Load plotting, table-reading, heatmap, and DESeq2 dependencies before analyzing the files.
   emit_progress(8, "DESeq2", "Check count and metadata inputs")
   install_cran_package("jsonlite")
   install_cran_package("readxl")
@@ -177,11 +197,13 @@ tryCatch({
   if (!requireNamespace("RColorBrewer", quietly = TRUE)) try(install_cran_package("RColorBrewer"), silent = TRUE)
   if (!requireNamespace("viridisLite", quietly = TRUE)) try(install_cran_package("viridisLite"), silent = TRUE)
   emit_progress(20, "DESeq2", "Read count matrix and metadata")
+  # Read the selected count and metadata tables and validate their minimum dimensions.
   counts_data <- read_omics_table(count_file, count_sheet, "count matrix")
   metadata <- read_omics_table(metadata_file, metadata_sheet, "sample metadata")
   if (ncol(counts_data) < 2 || nrow(counts_data) < 1) stop("The count matrix needs a gene ID column and at least one sample column.")
   if (nrow(metadata) < 2 || ncol(metadata) < 2) stop("The metadata sheet needs sample IDs and a condition column for at least two samples.")
 
+  # Build a genes-by-samples integer matrix; DESeq2 cannot use normalized or fractional counts as input.
   gene_ids <- trimws(as.character(counts_data[[1]]))
   sample_names <- trimws(names(counts_data)[-1])
   if (anyNA(gene_ids) || any(!nzchar(gene_ids)) || anyDuplicated(gene_ids)) stop("Gene identifiers in the first count matrix column must be present and unique.")
@@ -192,6 +214,7 @@ tryCatch({
   if (any(!is.finite(count_matrix)) || any(count_matrix < 0) || any(count_matrix != floor(count_matrix))) stop("DESeq2 requires finite, non-negative integer raw counts in every sample column.")
   storage.mode(count_matrix) <- "integer"
 
+  # Identify sample-ID and condition columns by common names, then align metadata to count columns.
   normalize_key <- function(value) tolower(gsub("[^a-z0-9]", "", trimws(as.character(value))))
   metadata_keys <- vapply(names(metadata), normalize_key, character(1))
   sample_candidates <- which(metadata_keys %in% c("sampleid", "sample", "sampleidentifier", "samplename", "id"))
@@ -221,6 +244,7 @@ tryCatch({
   metadata[[condition_index]] <- factor(conditions, levels = c(reference_group, group_of_interest))
   rownames(metadata) <- sample_names
 
+  # Fit the two-group DESeq2 model, test the requested contrast, and classify genes by adjusted p-value and fold change.
   emit_progress(45, "DESeq2", "Fit differential expression model")
   dds <- DESeq2::DESeqDataSetFromMatrix(countData = count_matrix, colData = metadata, design = stats::reformulate(condition_column))
   dds <- dds[rowSums(DESeq2::counts(dds)) >= 10, , drop = FALSE]
@@ -238,19 +262,29 @@ tryCatch({
   downregulated <- results_table[results_table$classification == "Downregulated", , drop = FALSE]
   upregulated_for_plots <- upregulated[order(upregulated$padj), , drop = FALSE]
   downregulated_for_plots <- downregulated[order(downregulated$padj), , drop = FALSE]
-  heatmap_genes <- rbind(
-    head(upregulated_for_plots, heatmap_up_count),
-    head(downregulated_for_plots, heatmap_down_count)
-  )
+  # Heatmaps include every significant up/down gene and split the ranked rows across requested panels.
+  heatmap_genes <- rbind(upregulated_for_plots, downregulated_for_plots)
   heatmap_genes <- heatmap_genes[order(heatmap_genes$padj), , drop = FALSE]
+  # Rank significant genes once, then divide them into consecutive significance tiers for each requested plot family.
+  volcano_genes <- results_table[results_table$classification != "Not significant", , drop = FALSE]
+  volcano_genes <- volcano_genes[order(volcano_genes$padj), , drop = FALSE]
+  split_ranked_genes <- function(genes, count) {
+    if (!nrow(genes)) return(list())
+    split(genes, cut(seq_len(nrow(genes)), breaks = min(count, nrow(genes)), labels = FALSE))
+  }
+  volcano_gene_groups <- split_ranked_genes(volcano_genes, volcano_plot_count)
+  if (!nrow(volcano_genes)) volcano_gene_groups <- list(volcano_genes)
+  heatmap_gene_groups <- split_ranked_genes(heatmap_genes, heatmap_plot_count)
+  # Save the complete, upregulated, and downregulated result tables beside the count input.
   output_directory <- dirname(normalizePath(count_file, winslash = "/", mustWork = TRUE))
   utils::write.csv(results_table, file.path(output_directory, "DESeq2_all_results.csv"), row.names = FALSE, na = "")
   utils::write.csv(upregulated, file.path(output_directory, "DESeq2_upregulated_genes.csv"), row.names = FALSE, na = "")
   utils::write.csv(downregulated, file.path(output_directory, "DESeq2_downregulated_genes.csv"), row.names = FALSE, na = "")
   utils::write.csv(results_table, file.path(output_directory, "deseq2_treated_vs_control.csv"), row.names = FALSE, na = "")
 
+  # Render a volcano plot from tested genes, with editor-controlled labels, thresholds, and legend settings.
   palette <- resolve_palette(plot_colors$default %||% "set3", 12)
-  volcano_plot_path <- sub("\\.png$", "_volcano.png", output_image, ignore.case = TRUE)
+  volcano_plot_paths <- character(0)
   volcano_cfg <- label_config("deseq2_volcano_plot")
   volcano_data <- results_table[!is.na(results_table$padj) & !is.na(results_table$log2FoldChange), , drop = FALSE]
   volcano_data$neg_log10_padj <- -log10(pmax(volcano_data$padj, .Machine$double.xmin))
@@ -263,30 +297,37 @@ tryCatch({
   }
   show_volcano_labels <- element_enabled(volcano_cfg, "show_gene_labels", TRUE)
   show_volcano_thresholds <- element_enabled(volcano_cfg, "show_threshold_lines", TRUE)
-  volcano <- ggplot2::ggplot(volcano_data, ggplot2::aes(log2FoldChange, neg_log10_padj, color = classification)) +
-    ggplot2::geom_point(alpha = 0.72, size = 1.5) +
-    ggplot2::scale_color_manual(values = volcano_colors) +
-    ggplot2::labs(title = paste(group_of_interest, "vs", reference_group), x = "Log2 fold change", y = expression(-log[10]("adjusted p-value")), color = "Classification") +
-    ggplot2::theme_minimal()
-  if (show_volcano_thresholds) volcano <- volcano + ggplot2::geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "grey45") + ggplot2::geom_hline(yintercept = -log10(alpha_val), linetype = "dashed", color = "grey45")
-  if (show_volcano_labels) {
-    # Use the same selected up/down genes for volcano labels and heatmap rows.
-    labels <- heatmap_genes
-    if (nrow(labels)) {
+  for (plot_index in seq_along(volcano_gene_groups)) {
+    plot_genes <- volcano_gene_groups[[plot_index]]
+    plot_genes$neg_log10_padj <- -log10(pmax(plot_genes$padj, .Machine$double.xmin))
+    volcano_plot_path <- sub("\\.png$", sprintf("_volcano_%02d.png", plot_index), output_image, ignore.case = TRUE)
+    volcano <- ggplot2::ggplot(volcano_data, ggplot2::aes(log2FoldChange, neg_log10_padj, color = classification)) +
+      ggplot2::geom_point(alpha = 0.72, size = 1.5) +
+      ggplot2::geom_point(data = plot_genes, size = 2.3, alpha = 1) +
+      ggplot2::scale_color_manual(values = volcano_colors) +
+      ggplot2::labs(title = paste(group_of_interest, "vs", reference_group, "— significance group", plot_index, "of", length(volcano_gene_groups)), x = "Log2 fold change", y = expression(-log[10]("adjusted p-value")), color = "Classification") +
+      ggplot2::theme_minimal()
+    if (show_volcano_thresholds) volcano <- volcano + ggplot2::geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "grey45") + ggplot2::geom_hline(yintercept = -log10(alpha_val), linetype = "dashed", color = "grey45")
+    if (show_volcano_labels && nrow(plot_genes)) {
+      labels <- plot_genes
       labels$neg_log10_padj <- -log10(pmax(labels$padj, .Machine$double.xmin))
       volcano <- volcano + ggplot2::geom_text(data = labels, ggplot2::aes(label = gene_id), size = 2.5, check_overlap = TRUE, vjust = -0.5, show.legend = FALSE)
     }
+    if (!element_enabled(volcano_cfg, "show_legend", TRUE)) volcano <- volcano + ggplot2::theme(legend.position = "none")
+    volcano <- apply_editor_state(volcano, "deseq2_volcano_plot")
+    ggplot2::ggsave(volcano_plot_path, volcano, width = 8, height = 6, dpi = 220, bg = "white")
+    try(ggplot2::ggsave(sub("\\.png$", ".svg", volcano_plot_path, ignore.case = TRUE), volcano, width = 8, height = 6, device = "svg", bg = "white"), silent = TRUE)
+    volcano_plot_paths <- c(volcano_plot_paths, volcano_plot_path)
   }
-  if (!element_enabled(volcano_cfg, "show_legend", TRUE)) volcano <- volcano + ggplot2::theme(legend.position = "none")
-  volcano <- apply_editor_state(volcano, "deseq2_volcano_plot")
-  ggplot2::ggsave(volcano_plot_path, volcano, width = 8, height = 6, dpi = 220, bg = "white")
-  volcano_svg <- sub("\\.png$", ".svg", volcano_plot_path, ignore.case = TRUE)
-  try(ggplot2::ggsave(volcano_svg, volcano, width = 8, height = 6, device = "svg", bg = "white"), silent = TRUE)
 
+  # Build a heatmap from the requested top significant genes using normalized counts and sample conditions.
   emit_progress(80, "DESeq2", "Create significant gene heatmap")
-  heatmap_path <- sub("\\.png$", "_heatmap.png", output_image, ignore.case = TRUE)
+  heatmap_paths <- character(0)
   heatmap_legend_fallback <- FALSE
-  if (nrow(heatmap_genes)) {
+  for (plot_index in seq_along(heatmap_gene_groups)) {
+    heatmap_genes <- heatmap_gene_groups[[plot_index]]
+    heatmap_path <- sub("\\.png$", sprintf("_heatmap_%02d.png", plot_index), output_image, ignore.case = TRUE)
+    if (nrow(heatmap_genes)) {
     # The panel counts determine the exact top genes shown here and labeled on the volcano plot.
     selected_ids <- heatmap_genes$gene_id
     normalized_counts <- DESeq2::counts(dds, normalized = TRUE)
@@ -295,7 +336,6 @@ tryCatch({
     heatmap_matrix <- heatmap_matrix[variable, , drop = FALSE]
   } else heatmap_matrix <- base::matrix(numeric(0), nrow = 0, ncol = 0)
   if (nrow(heatmap_matrix)) {
-    if (nrow(heatmap_matrix)) {
       heatmap_cfg <- label_config("deseq2_heatmap_plot")
       show_heatmap_legend <- element_enabled(heatmap_cfg, "show_legend", TRUE)
       condition_values <- as.character(metadata[[condition_column]])
@@ -315,7 +355,7 @@ tryCatch({
         remaining <- setdiff(condition_levels, c(control_level, treated_level))
         if (length(remaining)) condition_colors[[remaining[[1]]]] <- "#FA8F88"
       }
-      heatmap_title <- paste("Top significant genes:", group_of_interest, "vs", reference_group)
+      heatmap_title <- paste("Significance group", plot_index, "of", length(heatmap_gene_groups), ":", group_of_interest, "vs", reference_group)
       if (!is.null(heatmap_cfg$title) && nzchar(trimws(as.character(heatmap_cfg$title[[1]])))) {
         heatmap_title <- as.character(heatmap_cfg$title[[1]])
       }
@@ -386,10 +426,13 @@ tryCatch({
         ggplot2::ggsave(heatmap_path, heatmap, width = heatmap_width, height = heatmap_height, dpi = 220, bg = "white")
       }
       try(ggplot2::ggsave(sub("\\.png$", ".svg", heatmap_path, ignore.case = TRUE), heatmap, width = heatmap_width, height = heatmap_height, device = "svg", bg = "white"), silent = TRUE)
-    } else heatmap_path <- NULL
-  } else heatmap_path <- NULL
+      heatmap_paths <- c(heatmap_paths, heatmap_path)
+    }
+  }
 
+  # Convert data frames to the row/column JSON shape consumed by the results panel.
   serialize_table <- function(value) list(columns = names(value), rows = lapply(seq_len(nrow(value)), function(index) as.list(value[index, , drop = FALSE])))
+  # Return comparison metadata, all result tables, and generated plot paths to the UI.
   result <- list(
     mode = "omics_deseq2",
     test_type = "DESeq2 differential expression",
@@ -406,15 +449,19 @@ tryCatch({
     lfc_cutoff = 1,
     deSeq2_tables = list(all = serialize_table(results_table), upregulated = serialize_table(upregulated), downregulated = serialize_table(downregulated), treatedControl = serialize_table(results_table)),
     plot_generated = TRUE,
-    plot_path = volcano_plot_path,
-    volcano_plot_path = volcano_plot_path,
-    heatmap_path = heatmap_path,
-    heatmap_generated = !is.null(heatmap_path),
+    plot_path = if (length(volcano_plot_paths)) volcano_plot_paths[[1]] else NULL,
+    volcano_plot_path = if (length(volcano_plot_paths)) volcano_plot_paths[[1]] else NULL,
+    volcano_plot_paths = as.list(volcano_plot_paths),
+    heatmap_path = if (length(heatmap_paths)) heatmap_paths[[1]] else NULL,
+    heatmap_paths = as.list(heatmap_paths),
+    heatmap_generated = length(heatmap_paths) > 0,
     heatmap_legend_fallback = heatmap_legend_fallback
   )
   emit_progress(100, "DESeq2", "Results finalized")
   cat(jsonlite::toJSON(result, auto_unbox = TRUE, na = "null", nan = "null", inf = "null"))
 }, error = function(error) {
+  # Report failures using the same JSON channel as successful results.
+
   if (!requireNamespace("jsonlite", quietly = TRUE)) cat(sprintf('{"error":"%s"}', gsub('"', '\\"', conditionMessage(error))))
   else cat(jsonlite::toJSON(list(error = conditionMessage(error)), auto_unbox = TRUE))
 })

@@ -2717,9 +2717,41 @@ app.whenReady().then(async () => {
   const omicsWrapperPath = path.join(__dirname, 'DESeq2.R');
   const omicsWrapperBackupPath = `${omicsWrapperPath}.bak`;
   const omicsWrapperSafePath = `${omicsWrapperPath}.safe`;
-  const getWrapperConfig = (wrapperType = 'biostat') => wrapperType === 'omics'
-    ? { type: 'omics', path: omicsWrapperPath, backupPath: omicsWrapperBackupPath, safePath: omicsWrapperSafePath, goldenPath: `${omicsWrapperPath}.golden`, label: 'DESeq2.R' }
-    : { type: 'biostat', path: analysisWrapperPath, backupPath: analysisWrapperBackupPath, safePath: analysisWrapperSafePath, goldenPath: path.join(__dirname, 'analysis_wrapper.R.golden'), label: 'analysis_wrapper.R' };
+  const biostatProcessWrappers = {
+    biostat_descriptive: { fileName: 'descriptive.R', label: 'Descriptive R Wrapper' },
+    biostat_inferential: { fileName: 'inferential.R', label: 'Inferential R Wrapper' },
+    biostat_inferential_one_value: { fileName: 'inferential_one_value.R', label: 'One-value Comparison R Wrapper' },
+    biostat_regression: { fileName: 'regression.R', label: 'Regression R Wrapper' },
+    biostat_multivariate: { fileName: 'multivariate.R', label: 'Multivariate R Wrapper' },
+    biostat_predict_logistic: { fileName: 'predict_logistic.R', label: 'Logistic Prediction R Wrapper' }
+  };
+  const getWrapperConfig = (wrapperType = 'biostat') => {
+    if (wrapperType === 'omics') {
+      return { type: 'omics', path: omicsWrapperPath, backupPath: omicsWrapperBackupPath, safePath: omicsWrapperSafePath, goldenPath: `${omicsWrapperPath}.golden`, label: 'DESeq2.R' };
+    }
+    const processWrapper = biostatProcessWrappers[wrapperType];
+    if (processWrapper) {
+      const wrapperPath = path.join(__dirname, 'analysis_wrappers', 'biostat', processWrapper.fileName);
+      return {
+        type: wrapperType,
+        path: wrapperPath,
+        backupPath: `${wrapperPath}.bak`,
+        safePath: `${wrapperPath}.safe`,
+        goldenPath: `${wrapperPath}.golden`,
+        label: processWrapper.label
+      };
+    }
+    return { type: 'biostat', path: analysisWrapperPath, backupPath: analysisWrapperBackupPath, safePath: analysisWrapperSafePath, goldenPath: path.join(__dirname, 'analysis_wrapper.R.golden'), label: 'analysis_wrapper.R' };
+  };
+  const getBiostatProcessWrapperType = (analysisMode, inferentialWorkflow = 'group_comparison') => {
+    const mode = String(analysisMode || 'inferential').replace(/_color_only$/, '');
+    if (mode.startsWith('descriptive') || mode.startsWith('inferential_correlation_matrix')) return 'biostat_descriptive';
+    if (mode.startsWith('regression')) return 'biostat_regression';
+    if (mode.startsWith('multivariate')) return 'biostat_multivariate';
+    if (mode === 'predict_logistic') return 'biostat_predict_logistic';
+    if (mode === 'inferential_one_value' || (mode === 'inferential' && inferentialWorkflow === 'one_value_comparison')) return 'biostat_inferential_one_value';
+    return 'biostat_inferential';
+  };
   const rEditorWorkerScriptPath = path.join(__dirname, 'analysis_worker.R');
   const R_EDITOR_WORKER_IDLE_MS = 10 * 60 * 1000;
   const R_EDITOR_WORKER_READY_TIMEOUT_MS = 12000;
@@ -2737,10 +2769,9 @@ app.whenReady().then(async () => {
   const rEditorWorkerPending = new Map();
   let rEditorWorkerQueue = Promise.resolve();
   let rEditorWorkerIdleTimer = null;
-  const analysisWrapperHealthCache = {
-    biostat: { ok: false, fingerprint: '' },
-    omics: { ok: false, fingerprint: '' }
-  };
+  const analysisWrapperHealthCache = Object.fromEntries(
+    ['biostat', 'omics', ...Object.keys(biostatProcessWrappers)].map((type) => [type, { ok: false, fingerprint: '' }])
+  );
 
   const getWrapperFingerprint = (scriptPath) => {
     try {
@@ -2830,10 +2861,15 @@ app.whenReady().then(async () => {
 
     const primaryCheck = checkRScriptSyntax(config.path);
     if (primaryCheck.ok) {
+      const changedSinceLastCheck = Boolean(
+        healthCache.fingerprint
+        && currentFingerprint
+        && healthCache.fingerprint !== currentFingerprint
+      );
       // Keep a rolling known-good snapshot for automatic recovery.
       try { fs.copyFileSync(config.path, config.safePath); } catch (_) { }
       analysisWrapperHealthCache[config.type] = { ok: true, fingerprint: currentFingerprint || getWrapperFingerprint(config.path) };
-      return { ok: true, recovered: false, path: config.path };
+      return { ok: true, recovered: false, changed: changedSinceLastCheck, path: config.path };
     }
 
     const recoveryCandidates = [config.safePath, config.backupPath];
@@ -3075,7 +3111,7 @@ app.whenReady().then(async () => {
     return chained;
   };
 
-  const runAnalysisInREditorWorker = async (trailingArgs, sender) => {
+  const runAnalysisInREditorWorker = async (trailingArgs, sender, cacheToken = '', workerRequest = null) => {
     await ensureREditorWorker();
 
     if (!rEditorWorkerProcess || rEditorWorkerProcess.killed) {
@@ -3101,7 +3137,10 @@ app.whenReady().then(async () => {
       rEditorWorkerActiveSender = sender && !sender.isDestroyed() ? sender : null;
       clearREditorWorkerIdleTimer();
 
-      const payload = JSON.stringify({ type: 'run', id: requestId, args: safeArgs });
+      const requestPayload = workerRequest && typeof workerRequest === 'object'
+        ? { ...workerRequest, type: workerRequest.type || 'plot_refresh', cacheToken, id: requestId }
+        : { type: 'run', id: requestId, args: safeArgs, cacheToken };
+      const payload = JSON.stringify(requestPayload);
       rEditorWorkerProcess.stdin.write(`${payload}\n`, (err) => {
         if (err) {
           const pending = rEditorWorkerPending.get(requestId);
@@ -3611,9 +3650,13 @@ app.whenReady().then(async () => {
       rnaSeqInputSheets = null
     ) => {
       return new Promise((resolve, reject) => {
-        const wrapperType = typeof analysisMode === 'string' && analysisMode.startsWith('omics_deseq2') ? 'omics' : 'biostat';
+        const isOmicsAnalysis = typeof analysisMode === 'string' && analysisMode.startsWith('omics_deseq2');
+        const wrapperType = isOmicsAnalysis ? 'omics' : 'biostat';
+        const processWrapperType = isOmicsAnalysis ? 'omics' : getBiostatProcessWrapperType(analysisMode, inferentialWorkflow);
         const wrapperConfig = getWrapperConfig(wrapperType);
+        const processWrapperConfig = getWrapperConfig(processWrapperType);
         const wrapperPath = wrapperConfig.path;
+        const analysisCacheToken = wrapperType === 'biostat' ? crypto.randomUUID() : '';
         const outputImage = path.join(os.tmpdir(), `r_plot_${Date.now()}.png`);
 
         const wrapperHealth = ensureAnalysisWrapperUsable(wrapperType);
@@ -3624,10 +3667,28 @@ app.whenReady().then(async () => {
           });
           return;
         }
+        const processWrapperHealth = processWrapperType === wrapperType
+          ? wrapperHealth
+          : ensureAnalysisWrapperUsable(processWrapperType);
+        if (!processWrapperHealth.ok) {
+          resolve({
+            error: `${processWrapperConfig.label} is invalid and could not be recovered.`,
+            details: processWrapperHealth.reason || 'Unknown process wrapper failure.'
+          });
+          return;
+        }
         if (wrapperHealth.recovered) {
           if (wrapperType === 'biostat') stopREditorWorker('analysis wrapper auto-recovered');
           const recoveryMsg = `[R wrapper] Recovered invalid ${wrapperConfig.label} from ${wrapperHealth.source}\n`;
           try { event.sender.send('r-console-log', recoveryMsg); } catch (_) { }
+        }
+        if (processWrapperHealth.recovered && processWrapperType !== wrapperType) {
+          stopREditorWorker('process wrapper auto-recovered');
+          const recoveryMsg = `[R wrapper] Recovered invalid ${processWrapperConfig.label} from ${processWrapperHealth.source}\n`;
+          try { event.sender.send('r-console-log', recoveryMsg); } catch (_) { }
+        }
+        if (processWrapperHealth.changed && processWrapperType !== wrapperType) {
+          stopREditorWorker('process wrapper changed');
         }
 
         let actualFilePath = filePath;
@@ -3736,7 +3797,9 @@ app.whenReady().then(async () => {
           String(rnaSeqInputSheets?.countFilePath || ''),
           String(rnaSeqInputSheets?.metadataFilePath || ''),
           String(rnaSeqInputSheets?.heatmapUpCount ?? 15),
-          String(rnaSeqInputSheets?.heatmapDownCount ?? 15)
+          String(rnaSeqInputSheets?.heatmapDownCount ?? 15),
+          String(rnaSeqInputSheets?.volcanoPlotCount ?? 1),
+          String(rnaSeqInputSheets?.heatmapPlotCount ?? 1)
         ];
 
         let stdoutData = '';
@@ -3893,6 +3956,17 @@ app.whenReady().then(async () => {
             readAndClean('silhouette_plot_path', 'silhouette_plot_image');
             readAndClean('heatmap_path', 'heatmap_image');
             readAndClean('volcano_plot_path', 'volcano_plot_image');
+            const readPlotPaths = (paths, imageKey) => {
+              if (!Array.isArray(paths)) return;
+              result[imageKey] = paths.map((plotPath) => {
+                const image = readImageAsBase64(plotPath, imageKey);
+                const svg = readSvgAsDataUrl(plotPath, `${imageKey} SVG`);
+                if (svg) result[imageKey.replace(/_images$/, '_svgs')] = [...(result[imageKey.replace(/_images$/, '_svgs')] || []), svg];
+                return image;
+              }).filter(Boolean);
+            };
+            readPlotPaths(result.volcano_plot_paths, 'volcano_plot_images');
+            readPlotPaths(result.heatmap_paths, 'heatmap_images');
             readAndClean('interaction_plot_path', 'interaction_plot_image');
             readAndClean('sphericity_plot_path', 'sphericity_plot_image');
             readAndClean('residual_qq_plot_path', 'residual_qq_plot_image');
@@ -3999,7 +4073,7 @@ app.whenReady().then(async () => {
 
             cleanupTemporaryFilteredFile();
 
-            resolve({ result, image: imageBase64 });
+            resolve({ result, image: imageBase64, ...(analysisCacheToken ? { analysisCacheToken } : {}) });
 
           } catch (error) {
             console.error('Error parsing R output:', error, stdoutData);
@@ -4035,7 +4109,7 @@ app.whenReady().then(async () => {
         if (wrapperType === 'omics') {
           runOneShotRProcess();
         } else {
-          enqueueREditorWorkerTask(() => runAnalysisInREditorWorker(workerTrailingArgs, event.sender))
+          enqueueREditorWorkerTask(() => runAnalysisInREditorWorker(workerTrailingArgs, event.sender, analysisCacheToken))
           .then((workerResponse) => {
             const workerStdout = typeof workerResponse?.stdout === 'string' ? workerResponse.stdout : '';
             const workerStderr = typeof workerResponse?.stderr === 'string' ? workerResponse.stderr : '';
@@ -4061,6 +4135,43 @@ app.whenReady().then(async () => {
         }
       });
     });
+
+  ipcMain.handle('refresh-r-plot', async (event, payload = {}) => {
+    const cacheToken = String(payload?.analysisCacheToken || '').trim();
+    const targetPlotKey = String(payload?.targetPlotKey || '').trim().toLowerCase();
+    if (!cacheToken || !targetPlotKey) {
+      return { success: false, error: 'The selected plot has no reusable analysis cache.' };
+    }
+    const outputPath = path.join(os.tmpdir(), `r_plot_refresh_${Date.now()}_${Math.floor(Math.random() * 100000)}.png`);
+    const plotLabelsJson = typeof payload?.plotLabelsJson === 'string' ? payload.plotLabelsJson : '{}';
+    try {
+      const workerResponse = await enqueueREditorWorkerTask(() => runAnalysisInREditorWorker(
+        [],
+        event.sender,
+        cacheToken,
+        { type: 'plot_refresh', targetPlotKey, plotLabelsJson, outputPath }
+      ));
+      if (workerResponse?.stderr) event.sender.send('r-console-log', workerResponse.stderr);
+      if (workerResponse?.code !== 0) {
+        return { success: false, error: workerResponse?.stderr || 'No compatible cached plot is available.' };
+      }
+      if (!fs.existsSync(outputPath)) {
+        return { success: false, error: 'The cached plot refresh did not produce an image.' };
+      }
+      const image = `data:image/png;base64,${fs.readFileSync(outputPath).toString('base64')}`;
+      return {
+        success: true,
+        analysisCacheToken: cacheToken,
+        result: { image, plot_only_refresh: true, analysisCacheToken: cacheToken }
+      };
+    } catch (error) {
+      return { success: false, error: error?.message || 'Cached plot refresh failed.' };
+    } finally {
+      try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch (_) { }
+      const vectorPath = outputPath.replace(/\.png$/i, '.svg');
+      try { if (fs.existsSync(vectorPath)) fs.unlinkSync(vectorPath); } catch (_) { }
+    }
+  });
 
   ipcMain.handle('run-dplyr-tidyr-transform', async (event, rows, pipeline) => {
     return new Promise((resolve) => {
@@ -6499,7 +6610,7 @@ app.whenReady().then(async () => {
       writeFileAtomicUtf8(config.path, content || '');
       fs.copyFileSync(config.path, config.safePath);
       analysisWrapperHealthCache[config.type] = { ok: true, fingerprint: getWrapperFingerprint(config.path) };
-      if (config.type === 'biostat') stopREditorWorker('analysis wrapper updated');
+      if (config.type === 'biostat' || config.type.startsWith('biostat_')) stopREditorWorker('analysis wrapper updated');
       return { success: true, backupPath: config.backupPath };
     } catch (error) {
       console.error('Save R Wrapper Error:', error);
@@ -6786,11 +6897,34 @@ app.whenReady().then(async () => {
     };
   };
 
+  const fetchOpenCodeZenLabels = async () => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch('https://opencode.ai/zen/v1/models', { signal: controller.signal });
+      if (!response.ok) return {};
+      const payload = await response.json();
+      const entries = Array.isArray(payload?.data) ? payload.data : [];
+      const labels = {};
+      for (const entry of entries) {
+        const id = typeof entry?.id === 'string' ? entry.id.trim() : '';
+        const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+        if (id && name) labels[`opencode/${id}`] = name;
+      }
+      return labels;
+    } catch (_) {
+      return {};
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
+
   ipcMain.handle('get-opencode-models', async (event, requestedDirectory) => {
     const cwd = typeof requestedDirectory === 'string' && path.isAbsolute(requestedDirectory)
       && fs.existsSync(requestedDirectory) && fs.statSync(requestedDirectory).isDirectory()
       ? requestedDirectory
       : os.homedir();
+    const zenLabelsPromise = fetchOpenCodeZenLabels();
 
     return new Promise((resolve) => {
       execFile('opencode', ['models'], {
@@ -6798,15 +6932,23 @@ app.whenReady().then(async () => {
         env: getOpenCodeEnv(),
         timeout: 30000,
         maxBuffer: 1024 * 1024
-      }, (error, stdout = '', stderr = '') => {
+      }, async (error, stdout = '', stderr = '') => {
         const output = `${stdout}\n${stderr}`.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '');
-        const models = [...new Set(output.split(/\r?\n/)
+        const cliModels = [...new Set(output.split(/\r?\n/)
           .map((line) => line.trim())
           .filter((line) => /^[^/\s]+\/\S+$/.test(line)))];
-        if (models.length > 0) return resolve({ success: true, models });
+        const labels = await zenLabelsPromise;
+        if (cliModels.length > 0) {
+          const orderedModels = [
+            ...cliModels.filter((model) => model.startsWith('opencode/')),
+            ...cliModels.filter((model) => !model.startsWith('opencode/'))
+          ];
+          return resolve({ success: true, models: orderedModels, labels });
+        }
         resolve({
           success: false,
           models: [],
+          labels: {},
           error: error?.code === 'ENOENT'
             ? 'OpenCode is not available on PATH.'
             : (stderr || error?.message || 'OpenCode returned no models.').trim()
@@ -7687,7 +7829,7 @@ if (isTRUE(res$ok)) {
       writeFileAtomicUtf8(config.path, newContent || '');
       fs.copyFileSync(config.path, config.safePath);
       analysisWrapperHealthCache[config.type] = { ok: true, fingerprint: getWrapperFingerprint(config.path) };
-      if (config.type === 'biostat') stopREditorWorker('analysis wrapper updated');
+      if (config.type === 'biostat' || config.type.startsWith('biostat_')) stopREditorWorker('analysis wrapper updated');
       return { success: true, message: 'Fix applied successfully. Backup created.' };
     } catch (error) {
       console.error('Apply Fix Error:', error);
@@ -7720,7 +7862,7 @@ if (isTRUE(res$ok)) {
       writeFileAtomicUtf8(config.path, restoreContent);
       fs.copyFileSync(config.path, config.safePath);
       analysisWrapperHealthCache[config.type] = { ok: true, fingerprint: getWrapperFingerprint(config.path) };
-      if (config.type === 'biostat') stopREditorWorker('analysis wrapper restored');
+      if (config.type === 'biostat' || config.type.startsWith('biostat_')) stopREditorWorker('analysis wrapper restored');
       return { success: true, message: `Restored from ${path.basename(restoreSource)} successfully.` };
     } catch (error) {
       console.error('Restore Backup Error:', error);

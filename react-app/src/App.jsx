@@ -5830,21 +5830,16 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
 
 const RWrapperEditor = ({
   wrapperType = 'biostat',
+  wrapperLabel,
   onDirtyChange,
   aiModel,
-  aiModels,
-  onModelChange,
-  onRefreshModels,
-  isModelsLoading,
   aiModelsError,
   lastError,
   editorRef,
   editorTheme = vscodeDark,
-  isAyuDarkTheme = false,
 }) => {
   const [code, setCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const [isFixing, setIsFixing] = useState(false);
   const [status, setStatus] = useState('');
   const [fileError, setFileError] = useState('');
@@ -5853,29 +5848,13 @@ const RWrapperEditor = ({
   const [pendingOriginal, setPendingOriginal] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState({ current: 0, total: 0 });
-  const [docAgentStatus, setDocAgentStatus] = useState('idle');
-  const [docAgentMessage, setDocAgentMessage] = useState('');
-  const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [scanningRange, setScanningRange] = useState(null);
   const [editorScrollTop, setEditorScrollTop] = useState(0);
   const [measuredLineHeight, setMeasuredLineHeight] = useState(22.4);
   const [scanBreaches, setScanBreaches] = useState([]);
   const [currentBreachIndex, setCurrentBreachIndex] = useState(0);
-  const [findQuery, setFindQuery] = useState('');
-
-  const modelMenuRef = useRef(null);
   const internalEditorRef = useRef(null);
   const localEditorRef = editorRef || internalEditorRef;
-
-  useEffect(() => {
-    const handleOutsideClick = (event) => {
-      if (modelMenuRef.current && !modelMenuRef.current.contains(event.target)) {
-        setIsModelMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
 
   const loadWrapper = async (targetType = wrapperType) => {
     if (!window.electronAPI?.readRWrapper) return;
@@ -5897,25 +5876,6 @@ const RWrapperEditor = ({
     }
   };
 
-  const saveWrapper = async () => {
-    if (!window.electronAPI?.saveRWrapper) return;
-    setIsSaving(true);
-    setFileError('');
-    try {
-      const res = await window.electronAPI.saveRWrapper(code, wrapperType);
-      if (!res.success) {
-        setFileError(res.error || 'Failed to save R wrapper');
-        return;
-      }
-      setDirty(false);
-      setStatus('Saved');
-    } catch (err) {
-      setFileError(err.message || 'Failed to save R wrapper');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
   useEffect(() => {
     loadWrapper();
   }, [wrapperType]);
@@ -5923,86 +5883,6 @@ const RWrapperEditor = ({
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
-
-  // Listen for document agent status
-  useEffect(() => {
-    if (!window.electronAPI?.onDocAgentStatus) return;
-
-    // Get initial status
-    window.electronAPI.getDocAgentStatus().then(res => {
-      if (res.success) {
-        setDocAgentStatus(res.status);
-      }
-    });
-
-    const unsubscribe = window.electronAPI.onDocAgentStatus((data) => {
-      if (data.status) {
-        setDocAgentStatus(data.status);
-        setDocAgentMessage(data.message || '');
-      }
-    });
-
-    return unsubscribe;
-  }, []);
-
-  const handleInitializeAgent = async () => {
-    if (!window.electronAPI?.initializeDocAgent) return;
-    setDocAgentStatus('initializing');
-    try {
-      const res = await window.electronAPI.initializeDocAgent();
-      if (!res.success) {
-        setFileError(res.error || 'Failed to initialize agent');
-        setDocAgentStatus('error');
-      }
-    } catch (err) {
-      setFileError(err.message || 'Failed to initialize agent');
-      setDocAgentStatus('error');
-    }
-  };
-
-  const handleSuggest = () => {
-    const view = localEditorRef.current?.view;
-    if (view) startCompletion(view);
-  };
-
-  const findInWrapperFallback = (view, rawQuery) => {
-    const query = String(rawQuery || '').trim();
-    if (!query) return false;
-    const docText = view.state.doc.toString();
-    const docLower = docText.toLowerCase();
-    const queryLower = query.toLowerCase();
-    const selectionEnd = Number(view.state.selection?.main?.to || 0);
-
-    let matchStart = docLower.indexOf(queryLower, selectionEnd);
-    if (matchStart < 0) matchStart = docLower.indexOf(queryLower);
-    if (matchStart < 0) return false;
-
-    const matchEnd = matchStart + query.length;
-    view.dispatch({
-      selection: { anchor: matchStart, head: matchEnd },
-      scrollIntoView: true,
-    });
-    view.focus();
-    return true;
-  };
-
-  const handleFindSubmit = (event) => {
-    event.preventDefault();
-    const view = localEditorRef.current?.view;
-    const query = String(findQuery || '').trim();
-    if (!view) return;
-    if (!query) {
-      setFileError('Type a keyword to search.');
-      return;
-    }
-    const found = findInWrapperFallback(view, query);
-    if (found) {
-      setFileError('');
-      setStatus(`Found "${query}".`);
-    } else {
-      setFileError(`No match found for "${query}".`);
-    }
-  };
 
   // Listen for analysis results
   useEffect(() => {
@@ -6462,199 +6342,68 @@ const RWrapperEditor = ({
   };
 
   return (
-    <div id="r-wrapper-editor" className="analysis-config-shell glass-panel rounded-2xl p-5 md:p-6 space-y-5 animate-in fade-in duration-700 delay-150 border-white/10 shadow-2xl">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/5 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 shadow-sm">
-            <Activity size={18} />
+    <div id="r-wrapper-editor" className="space-y-5 border border-[#262626] bg-[#141414] p-5 md:p-6 text-[#d4d4d4] shadow-2xl">
+      <div className="flex flex-col gap-4 border-b border-[#262626] pb-4 md:flex-row md:items-center md:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center border border-[#303030] bg-[#1b1b1b] text-[#a3a3a3]">
+            <Activity size={17} />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-black uppercase tracking-[0.15em] text-white">{wrapperType === 'omics' ? 'Omics R Wrapper' : 'Biostat R Wrapper'}</h3>
-              <span className="px-1.5 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">Advanced</span>
-            </div>
-            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">Configuration & AI Orchestration</p>
+          <div className="min-w-0">
+            <h3 className="truncate text-sm font-semibold tracking-wide text-[#e5e5e5]">
+              {wrapperLabel || (wrapperType === 'omics' ? 'DESeq2 R Wrapper' : 'Biostat R Wrapper')}
+            </h3>
+            <p className="mt-1 text-[10px] tracking-wide text-[#858585]">Configuration and AI orchestration</p>
           </div>
         </div>
-
-        <div className="flex items-center gap-2">
-          <div className="relative group" ref={modelMenuRef}>
-            <button
-              onClick={() => setIsModelMenuOpen(!isModelMenuOpen)}
-              className="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-slate-900/60 border border-white/10 hover:border-cyan-500/30 transition-all text-left min-w-[160px]"
-            >
-              <div className="flex flex-col">
-                <span className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500 leading-none mb-1">AI Model</span>
-                <span className="text-[11px] font-black uppercase tracking-wider text-cyan-400">{aiModel}</span>
-              </div>
-              <ChevronDown size={14} className={`ml-auto text-slate-500 group-hover:text-cyan-400 transition-transform duration-200 ${isModelMenuOpen ? 'rotate-180' : ''}`} />
-            </button>
-
-            {isModelMenuOpen && (
-              <div className="absolute top-full left-0 mt-2 w-full glass-panel shadow-2xl rounded-xl border border-white/10 p-1 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-                <div className="max-h-[300px] overflow-y-auto custom-scrollbar">
-                  {(aiModels && aiModels.length > 0 ? aiModels : [aiModel]).map((m) => (
-                    <button
-                      key={m}
-                      onClick={() => {
-                        onModelChange(m);
-                        setIsModelMenuOpen(false);
-                      }}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-[11px] font-black uppercase tracking-wider transition-colors ${m === aiModel ? 'bg-cyan-500/20 text-cyan-400' : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                        }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={onRefreshModels}
-            disabled={isModelsLoading}
-            className="p-2.5 rounded-xl bg-slate-900/60 border border-white/10 text-slate-400 hover:text-cyan-400 hover:border-cyan-500/20 transition-all disabled:opacity-50 shadow-sm"
-            title="Refresh models"
+            type="button"
+            onClick={handleFix}
+            disabled={isFixing || pendingFix}
+            className="inline-flex h-8 items-center gap-2 border border-[#383838] bg-[#1b1b1b] px-3 text-[11px] font-medium text-[#d4d4d4] transition-colors hover:border-[#4a4a4a] hover:bg-[#242424] disabled:cursor-not-allowed disabled:opacity-50"
+            title="Scan code against the golden master"
           >
-            <RefreshCw size={14} className={isModelsLoading ? 'animate-spin' : ''} />
-          </button>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          onClick={handleSuggest}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 text-emerald-400 hover:bg-emerald-500/10 transition-all group"
-          title="Get AI code suggestions"
-        >
-          <span className="text-[10px] font-black uppercase tracking-wider flex items-center gap-2">
-            <Sparkles size={14} className="group-hover:scale-110 transition-transform" />
-            Suggest
-          </span>
-        </button>
-
-        <button
-          onClick={handleFix}
-          disabled={isFixing || pendingFix}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-amber-500/20 bg-amber-500/5 text-amber-400 hover:bg-amber-500/10 transition-all group disabled:opacity-50"
-          title="Fix code errors"
-        >
-          <span className="text-[10px] font-black uppercase tracking-wider flex items-center gap-2">
-            <Wrench size={14} className={`group-hover:scale-110 transition-transform ${isFixing ? 'animate-pulse' : ''}`} />
-            {isFixing ? 'Fixing...' : 'Fix Errors'}
-          </span>
-        </button>
-
-        <button
-          onClick={handleFix}
-          disabled={isFixing || pendingFix}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-blue-500/20 bg-blue-500/5 text-blue-400 hover:bg-blue-500/10 transition-all group disabled:opacity-50"
-          title="Neural Parity Scan: verify code against golden master reference"
-        >
-          <span className="text-[10px] font-black uppercase tracking-wider flex items-center gap-2">
-            <Zap size={14} className={`group-hover:scale-110 transition-transform ${isFixing ? 'animate-pulse' : ''}`} />
+            <Zap size={14} className={isFixing ? 'animate-pulse' : ''} />
             {isFixing ? 'Scanning...' : 'Scan'}
-          </span>
-        </button>
-
-        <button
-          onClick={() => { if (window.confirm('Update Baseline?\n\nThis will lock the current editor content as the new "Golden Master" reference for future parity scans.')) handleResetGolden(); }}
-          disabled={isFixing || pendingFix}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-indigo-500/20 bg-indigo-500/5 text-indigo-400 hover:bg-indigo-500/10 transition-all group disabled:opacity-50"
-          title="Lock Master: set current content as the new golden reference"
-        >
-          <span className="text-[10px] font-black uppercase tracking-wider flex items-center gap-2">
-            <ShieldCheck size={14} className="group-hover:scale-110 transition-transform" />
-            Lock Master
-          </span>
-        </button>
-
-        <button
-          onClick={loadWrapper}
-          disabled={isLoading}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-800/30 text-slate-300 hover:bg-slate-700/50 transition-all group disabled:opacity-50"
-          title="Reload from disk"
-        >
-          <span className="text-[10px] font-black uppercase tracking-wider flex items-center gap-2">
-            <RefreshCw size={14} className={`group-hover:scale-110 transition-transform ${isLoading ? 'animate-spin' : ''}`} />
-            Reload
-          </span>
-        </button>
-
-        <button
-          onClick={handleInitializeAgent}
-          disabled={docAgentStatus === 'initializing' || docAgentStatus === 'ready'}
-          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all group disabled:opacity-70 ${docAgentStatus === 'ready'
-            ? 'border-green-500/30 bg-green-500/10 text-green-400'
-            : 'border-indigo-500/20 bg-indigo-500/5 text-indigo-400 hover:bg-indigo-500/10'
-            }`}
-          title="Initialize AI Agent"
-        >
-          <span className="text-[10px] font-black uppercase tracking-wider flex items-center gap-2">
-            <Cpu size={14} className="group-hover:scale-110 transition-transform" />
-            {docAgentStatus === 'ready' ? 'Agent Ready' : 'Init Agent'}
-          </span>
-        </button>
-
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-          <form
-            onSubmit={handleFindSubmit}
-            className="r-wrapper-find-form inline-flex min-w-0 items-center gap-1.5 rounded-xl px-1.5 py-1"
-          >
-            <button
-              type="submit"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-cyan-400/55 bg-cyan-500/10 text-cyan-100 hover:bg-cyan-500/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/60"
-              title="Find in wrapper code"
-            >
-              <Search size={12} />
-            </button>
-            <input
-              type="text"
-              value={findQuery}
-              onChange={(event) => setFindQuery(event.target.value)}
-              placeholder="find code"
-              className="r-wrapper-find-input w-40 sm:w-44 min-w-0 px-2.5 py-1.5 rounded-lg appearance-none text-slate-100 placeholder:text-slate-400 text-[11px] font-semibold outline-none"
-              style={{
-                background: 'transparent',
-                backgroundImage: 'none',
-              }}
-              autoComplete="off"
-            />
-          </form>
+          </button>
           <button
-            onClick={saveWrapper}
-            disabled={isSaving || !dirty}
-            className={`inline-flex shrink-0 whitespace-nowrap items-center gap-2 px-4 py-1.5 rounded-xl border transition-all group relative overflow-hidden ${dirty
-              ? 'border-cyan-400/50 bg-cyan-600/90 text-white shadow-lg shadow-cyan-500/20 hover:bg-cyan-500'
-              : 'border-white/5 bg-white/5 text-slate-500'
-              } disabled:opacity-50`}
+            type="button"
+            onClick={() => { if (window.confirm('Update Baseline?\n\nThis will lock the current editor content as the new "Golden Master" reference for future parity scans.')) handleResetGolden(); }}
+            disabled={isFixing || pendingFix}
+            className="inline-flex h-8 items-center gap-2 border border-[#383838] bg-[#1b1b1b] px-3 text-[11px] font-medium text-[#d4d4d4] transition-colors hover:border-[#4a4a4a] hover:bg-[#242424] disabled:cursor-not-allowed disabled:opacity-50"
+            title="Lock current content as the golden master"
           >
-            <span className="text-[10px] font-black uppercase tracking-wider flex items-center gap-2 z-10">
-              <Save size={14} className="group-hover:scale-110 transition-transform z-10" />
-              Save Changes
-            </span>
-            {dirty && <div className="absolute inset-0 bg-gradient-to-tr from-white/10 to-transparent pointer-events-none" />}
+            <ShieldCheck size={14} />
+            Lock Master
+          </button>
+          <button
+            type="button"
+            onClick={loadWrapper}
+            disabled={isLoading}
+            className="inline-flex h-8 items-center gap-2 border border-[#383838] bg-[#1b1b1b] px-3 text-[11px] font-medium text-[#d4d4d4] transition-colors hover:border-[#4a4a4a] hover:bg-[#242424] disabled:cursor-not-allowed disabled:opacity-50"
+            title="Reload wrapper from disk"
+          >
+            <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
+            Reload
           </button>
         </div>
       </div>
-
       {(aiModelsError || fileError) && (
-        <div className="flex items-start gap-3 p-4 rounded-2xl border border-red-200/60 dark:border-red-800/50 bg-red-50/50 dark:bg-red-900/20 text-red-700 dark:text-red-300">
-          <AlertCircle size={18} className="shrink-0 mt-0.5" />
+        <div className="flex items-start gap-3 border border-[#4a3030] bg-[#211818] p-3 text-[#e2b4b4]">
+          <AlertCircle size={16} className="mt-0.5 shrink-0 text-[#cb8585]" />
           <div className="text-xs font-semibold">{aiModelsError || fileError}</div>
         </div>
       )}
 
       {pendingFix && (
-        <div className="rounded-3xl border border-fuchsia-300/70 dark:border-fuchsia-700/60 bg-fuchsia-50/70 dark:bg-fuchsia-900/20 p-5 space-y-4 animate-in slide-in-from-top-4 duration-500">
+        <div className="space-y-4 border border-[#303030] bg-[#181818] p-4 animate-in slide-in-from-top-4 duration-500">
           <div className="flex items-center justify-between flex-wrap gap-3">
-            <div className="flex items-center gap-3 text-fuchsia-900 dark:text-fuchsia-100">
-              <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-fuchsia-300/50">
-                <Sparkles size={18} />
+            <div className="flex items-center gap-3 text-[#d4d4d4]">
+              <div className="border border-[#343434] bg-[#202020] p-2 text-[#a3a3a3]">
+                <Sparkles size={16} />
               </div>
               <div>
-                <div className="text-[10px] font-black uppercase tracking-widest opacity-70">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-[#858585]">
                   {pendingFix.refLine !== undefined
                     ? `🔍 Breach ${(pendingFix.breachIndex ?? 0) + 1} of ${pendingFix.totalBreaches ?? 1}`
                     : 'Recommended AI Fix'}
@@ -6665,8 +6414,7 @@ const RWrapperEditor = ({
             <div className="flex gap-2 flex-wrap items-center">
               <button
                 onClick={() => applyPendingFix(pendingFix.aiText ? 'selection-ai' : 'selection')}
-                style={{ backgroundColor: '#386641' }}
-                className="px-3.5 py-1.5 rounded-lg text-white text-xs font-bold uppercase tracking-wider transition-opacity hover:opacity-90 flex items-center gap-1.5"
+                className="inline-flex items-center gap-1.5 border border-[#383838] bg-[#242424] px-3 py-1.5 text-xs font-medium text-[#d4d4d4] transition-colors hover:bg-[#303030]"
                 title="Apply correction to code"
               >
                 <Check size={13} strokeWidth={2.5} />
@@ -6674,8 +6422,7 @@ const RWrapperEditor = ({
               </button>
               <button
                 onClick={discardPendingFix}
-                style={{ backgroundColor: '#bc4749' }}
-                className="px-3.5 py-1.5 rounded-lg text-white text-xs font-bold uppercase tracking-wider transition-opacity hover:opacity-90 flex items-center gap-1.5"
+                className="inline-flex items-center gap-1.5 border border-[#383838] bg-[#1b1b1b] px-3 py-1.5 text-xs font-medium text-[#a3a3a3] transition-colors hover:bg-[#242424] hover:text-[#d4d4d4]"
                 title="Discard correction"
               >
                 <X size={13} strokeWidth={2.5} />
@@ -6685,16 +6432,16 @@ const RWrapperEditor = ({
           </div>
 
           {pendingFix.explanation && (
-            <p className="text-xs text-fuchsia-800/80 dark:text-fuchsia-200/80 italic pl-11">{pendingFix.explanation}</p>
+            <p className="pl-11 text-xs text-[#a3a3a3]">{pendingFix.explanation}</p>
           )}
 
           {/* Unified in-code diff: red area for deleted/edited, green area for added */}
           {pendingFix.refLine !== undefined && (
-            <div className="rounded-2xl overflow-hidden border border-slate-700/80 bg-[#0d1117] font-mono text-xs shadow-xl">
-              <div className="px-4 py-2 bg-[#161b22] border-b border-slate-800 flex items-center justify-between">
+            <div className="overflow-hidden border border-[#303030] bg-[#141414] font-mono text-xs">
+              <div className="flex items-center justify-between border-b border-[#303030] bg-[#1b1b1b] px-4 py-2">
                 <div className="flex items-center gap-2">
-                  <span className="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                  <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                  <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-[#a3a3a3]" />
+                  <span className="text-[11px] font-medium tracking-wide text-[#c4c4c4]">
                     Direct In-Code Diff · Line {pendingFix.range ? (scanBreaches[currentBreachIndex]?.line || '—') : '—'}
                   </span>
                 </div>
@@ -6708,7 +6455,7 @@ const RWrapperEditor = ({
                 </div>
               </div>
 
-              <div className="overflow-x-auto divide-y divide-slate-800/40 font-mono">
+              <div className="divide-y divide-[#292929] overflow-x-auto font-mono">
                 {/* Deleted / edited lines in RED area */}
                 {(pendingFix.userLine || '').split('\n').map((line, idx) => (
                   <div key={`del-${idx}`} className="flex items-stretch bg-rose-950/40 hover:bg-rose-950/60 border-l-4 border-rose-500 transition-colors">
@@ -6738,8 +6485,8 @@ const RWrapperEditor = ({
 
           {/* AI-generated fix preview (shown when no direct ref/user diff) */}
           {pendingFix.refLine === undefined && (
-            <div className="relative rounded-2xl overflow-hidden border border-fuchsia-200/50 dark:border-fuchsia-800/50">
-              <pre className="p-4 bg-white/50 dark:bg-slate-950/50 text-xs font-mono overflow-x-auto text-slate-800 dark:text-slate-200">
+            <div className="relative overflow-hidden border border-[#303030]">
+              <pre className="overflow-x-auto bg-[#181818] p-4 font-mono text-xs text-[#c4c4c4]">
                 {pendingFix.text}
               </pre>
             </div>
@@ -6751,20 +6498,20 @@ const RWrapperEditor = ({
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2">
-            <div className={`w-2 h-2 rounded-full ${dirty ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'}`} />
-            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+            <div className={`h-2 w-2 rounded-full ${dirty ? 'animate-pulse bg-[#a3a3a3]' : 'bg-[#5f8f6e]'}`} />
+            <span className="text-[10px] font-medium tracking-wide text-[#a3a3a3]">
               {status || (dirty ? 'Unsaved changes' : 'File synchronized')}
             </span>
 
           </div>
           {lastError && (
-            <span className="text-[10px] font-bold text-red-500/80 bg-red-50/5 px-2 py-0.5 rounded-lg border border-red-500/10 truncate max-w-[50%]">
+            <span className="max-w-[50%] truncate border border-[#4a3030] bg-[#211818] px-2 py-0.5 text-[10px] font-medium text-[#cb8585]">
               Error: {lastError}
             </span>
           )}
         </div>
 
-        <div className={`relative rounded-xl overflow-hidden ${isAyuDarkTheme ? 'bg-transparent' : 'border border-slate-200/80 dark:border-slate-800 shadow-xl bg-white dark:bg-[#0d1117]'} ${scanningRange ? 'neural-pulse-border' : ''}`}>
+        <div className={`relative overflow-hidden border border-[#262626] bg-[#181818] ${scanningRange ? 'neural-pulse-border' : ''}`}>
           {scanningRange && (
             <div
               className="neural-scan-highlight absolute z-[1000] left-0 right-0 pointer-events-none"
@@ -6848,10 +6595,10 @@ const RWrapperEditor = ({
             }}
           />
           {isLoading && (
-            <div className="absolute inset-0 bg-white/50 dark:bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center z-20">
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#141414]/85 backdrop-blur-[1px]">
               <div className="flex flex-col items-center gap-3">
-                <RefreshCw className="animate-spin text-cyan-500" size={32} />
-                <span className="text-xs font-black uppercase text-slate-500">Loading Wrapper...</span>
+                <RefreshCw className="animate-spin text-[#a3a3a3]" size={24} />
+                <span className="text-xs font-medium text-[#a3a3a3]">Loading wrapper…</span>
               </div>
             </div>
           )}
@@ -8168,6 +7915,10 @@ const R_EDITOR_NVIDIA_DEFAULT_HOST = 'https://integrate.api.nvidia.com/v1';
 const R_EDITOR_NVIDIA_DEFAULT_MODEL = 'meta/llama-3.1-70b-instruct';
 const R_EXPLORER_SYNC_MODE_STORAGE_KEY = 'my-stats.r-explorer.sync-mode';
 const R_EXPLORER_OVERWRITE_ACTIVE_SHEET_STORAGE_KEY = 'my-stats.r-explorer.overwrite-active-sheet';
+const CLI_SHELL_HEIGHT_STORAGE_KEY = 'my-stats.cli-shell.height';
+const CLI_SHELL_MIN_HEIGHT = 160;
+const CLI_SHELL_TOP_OFFSET = 48;
+const CLI_SHELL_BOTTOM_MARGIN = 24;
 const MAX_IMPORTED_VSCODE_THEMES = 48;
 const MAX_MODEL_MEMORY_ENTRIES = 60;
 const MAX_DATA_MEMORY_ENTRIES = 32;
@@ -8675,7 +8426,7 @@ const formatTimestamp = (dateOrNum) => {
   }
 };
 
-const removeCloudWordFromModelLabel = (model = '') => String(model || '').replace(/\bcloud\b/ig, '').replace(/\s+/g, ' ').trim();
+const removeCloudWordFromModelLabel = (model = '') => String(model || '').replace(/[:\-_\s]*\bcloud\b/ig, '').replace(/\s+/g, ' ').trim();
 
 const formatModelDisplayName = (model = '') => {
   const raw = String(model || '').trim();
@@ -10132,14 +9883,48 @@ function App() {
       safeRefreshOverrides?.applyToAllExploratoryMulti
       && safeTargetPlotKey.startsWith('exploratory_multi_')
     );
-    const refreshedResult = await runAnalysis({
-      ...safeRefreshOverrides,
-      ...(isDeseq2Editor ? { mode: 'omics_deseq2' } : {}),
-      colorOnly: true,
-      targetPlotKey: safeTargetPlotKey,
-      applyToAllExploratoryMulti,
-      labelStatesByPlot: overrideLabelStatesByPlot
+    const cachePlotKey = safeTargetPlotKey.startsWith('exploratory_multi_')
+      ? 'exploratory_chart_plot'
+      : safeTargetPlotKey;
+    const sourceLabelStates = overrideLabelStatesByPlot || plotLabelStateByKeyRef.current || {};
+    const targetLabelState = sourceLabelStates?.[safeTargetPlotKey]
+      || sourceLabelStates?.[cachePlotKey]
+      || DEFAULT_PLOT_EDITOR_STATE;
+    const plotLabelsJson = JSON.stringify({
+      target_plot: cachePlotKey,
+      labels_by_plot: { [cachePlotKey]: toPlotLabelPayload(targetLabelState) }
     });
+    const forceFullAnalysis = Boolean(
+      safeRefreshOverrides.forceFullAnalysis
+      || Object.keys(safeRefreshOverrides).some((key) => key !== 'applyToAllExploratoryMulti')
+      || applyToAllExploratoryMulti
+      || isDeseq2Editor
+    );
+    let refreshedResult = null;
+    if (
+      !forceFullAnalysis
+      && selectedImage?.analysisCacheToken
+      && typeof window.electronAPI?.refreshRPlot === 'function'
+    ) {
+      const fastRefresh = await window.electronAPI.refreshRPlot({
+        analysisCacheToken: selectedImage.analysisCacheToken,
+        targetPlotKey: cachePlotKey,
+        plotLabelsJson
+      });
+      if (fastRefresh?.success && fastRefresh.result && typeof fastRefresh.result === 'object') {
+        refreshedResult = fastRefresh.result;
+      }
+    }
+    if (!refreshedResult) {
+      refreshedResult = await runAnalysis({
+        ...safeRefreshOverrides,
+        ...(isDeseq2Editor ? { mode: 'omics_deseq2' } : {}),
+        colorOnly: true,
+        targetPlotKey: safeTargetPlotKey,
+        applyToAllExploratoryMulti,
+        labelStatesByPlot: overrideLabelStatesByPlot
+      });
+    }
     if (!refreshedResult || typeof refreshedResult !== 'object') {
       return { ok: false, message: 'Could not refresh plot preview.' };
     }
@@ -10164,8 +9949,18 @@ function App() {
     setSelectedImage((prev) => {
       if (!prev) return prev;
       if (expectedCurrentUrl && String(prev.url || '') !== expectedCurrentUrl) return prev;
-      if (prev.url === refreshedUrl) return prev;
-      return { ...prev, url: refreshedUrl };
+      const nextCacheToken = String(
+        refreshedResult?.analysisCacheToken
+        || refreshedResult?.analysis_cache_token
+        || prev.analysisCacheToken
+        || ''
+      );
+      if (prev.url === refreshedUrl && prev.analysisCacheToken === nextCacheToken) return prev;
+      return {
+        ...prev,
+        url: refreshedUrl,
+        analysisCacheToken: nextCacheToken
+      };
     });
 
     return { ok: true };
@@ -12744,6 +12539,7 @@ function App() {
       showLegendPalette: true,
       onApplyColors: async () => {
         await refreshActiveFullscreenPlot(null, {
+          forceFullAnalysis: true,
           applyToAllExploratoryMulti: activeFullscreenRefreshPlotKey.startsWith('exploratory_multi_')
         });
       },
@@ -13406,6 +13202,7 @@ function App() {
 
   // Real model detection state from host
   const [detectedProviderModels, setDetectedProviderModels] = useState({});
+  const [openCodeModelLabels, setOpenCodeModelLabels] = useState({});
   const [clineModelOptions, setClineModelOptions] = useState([]);
   const [modelDetectStatus, setModelDetectStatus] = useState({});
   const [modelFilterQuery, setModelFilterQuery] = useState('');
@@ -13459,6 +13256,9 @@ function App() {
         const res = await window.electronAPI?.getOpenCodeModels?.(getREditorWorkingDirectory());
         if (res?.success && Array.isArray(res.models) && res.models.length > 0) {
           setDetectedProviderModels((prev) => ({ ...prev, opencode: res.models }));
+          if (res.labels && typeof res.labels === 'object' && Object.keys(res.labels).length > 0) {
+            setOpenCodeModelLabels(res.labels);
+          }
           setModelDetectStatus((prev) => ({ ...prev, opencode: { loading: false, error: null, count: res.models.length } }));
           if (!preserveCurrentModel) setOpenCodeModel((current) => res.models.includes(current) ? current : res.models[0]);
         } else {
@@ -13680,6 +13480,10 @@ function App() {
     sql: createLanguageWorkspace('sql')
   }));
   const [rEditorCliMode, setREditorCliMode] = useState(false);
+  const [cliTerminalTabs, setCliTerminalTabs] = useState([{ id: 'cli-shell', label: 'Terminal 1' }]);
+  const [activeCliTerminalId, setActiveCliTerminalId] = useState('cli-shell');
+  const cliTerminalTabSequenceRef = useRef(1);
+  const cliTerminalRefs = useRef({});
   const [isOrchestrationMenuOpen, setIsOrchestrationMenuOpen] = useState(false);
   const [isReviewerModelsPaneOpen, setIsReviewerModelsPaneOpen] = useState(false);
   const [orchestrationModelsPanePosition, setOrchestrationModelsPanePosition] = useState(null);
@@ -13707,6 +13511,7 @@ function App() {
   const setClineConsoleCommand = (value) => updateLanguageWorkspace('clineConsoleCommand', value);
   const openCodeModel = activeLanguageWorkspace.openCodeModel || '';
   const setOpenCodeModel = (value) => updateLanguageWorkspace('openCodeModel', value);
+  const getOpenCodeModelLabel = (model) => (model && openCodeModelLabels[model]) || removeCloudWordFromModelLabel(model || '');
   const openCodeSessionId = activeLanguageWorkspace.openCodeSessionId || '';
   const setOpenCodeSessionId = (value) => updateLanguageWorkspace('openCodeSessionId', value);
   const rEditorAISource = activeLanguageWorkspace.aiSource;
@@ -13816,12 +13621,26 @@ function App() {
   const setREditorLocalModel = (value) => updateLanguageWorkspace('localModel', value);
 
   const [showWrapperEditor, setShowWrapperEditor] = useState(false);
-  const [rWrapperType, setRWrapperType] = useState('biostat');
+  const [rWrapperType, setRWrapperType] = useState('biostat_descriptive');
+  const biostatWrapperLabels = {
+    biostat_descriptive: 'Descriptive R Wrapper',
+    biostat_inferential: 'Inferential R Wrapper',
+    biostat_inferential_one_value: 'One-value Comparison R Wrapper',
+    biostat_regression: 'Regression R Wrapper',
+    biostat_multivariate: 'Multivariate R Wrapper',
+    biostat_predict_logistic: 'Logistic Prediction R Wrapper'
+  };
   const [isRWrapperDirty, setIsRWrapperDirty] = useState(false);
   const [isRWrapperMenuOpen, setIsRWrapperMenuOpen] = useState(false);
+  const [isBiostatWrapperSubmenuOpen, setIsBiostatWrapperSubmenuOpen] = useState(false);
+  const [isOmicsWrapperSubmenuOpen, setIsOmicsWrapperSubmenuOpen] = useState(false);
   const rWrapperMenuRef = useRef(null);
   useEffect(() => {
-    if (!isRWrapperMenuOpen) return undefined;
+    if (!isRWrapperMenuOpen) {
+      setIsBiostatWrapperSubmenuOpen(false);
+      setIsOmicsWrapperSubmenuOpen(false);
+      return undefined;
+    }
     const closeOnOutsideClick = (event) => {
       if (!rWrapperMenuRef.current?.contains(event.target)) setIsRWrapperMenuOpen(false);
     };
@@ -13872,8 +13691,8 @@ function App() {
   const [rnaSeqTool, setRnaSeqTool] = useState('bulk_rna_seq');
   const [rnaSeqCountSheet, setRnaSeqCountSheet] = useState('');
   const [rnaSeqMetadataSheet, setRnaSeqMetadataSheet] = useState('');
-  const [rnaSeqHeatmapUpCount, setRnaSeqHeatmapUpCount] = useState(15);
-  const [rnaSeqHeatmapDownCount, setRnaSeqHeatmapDownCount] = useState(15);
+  const [rnaSeqVolcanoPlotCount, setRnaSeqVolcanoPlotCount] = useState(1);
+  const [rnaSeqHeatmapPlotCount, setRnaSeqHeatmapPlotCount] = useState(1);
   const [deseq2Results, setDeseq2Results] = useState({ tables: {}, plots: {}, error: '', loading: false });
   useEffect(() => {
     const demSheets = normalizeSheetNames([...datasetSheets, activeSheetName]);
@@ -13988,6 +13807,85 @@ function App() {
     manualKmeansVerificationK
   };
 
+  const restorePlotAnalysisContext = useCallback((analysisContext) => {
+    if (!analysisContext || typeof analysisContext !== 'object') return;
+    const restoreString = (setter, key) => {
+      if (Object.prototype.hasOwnProperty.call(analysisContext, key)) setter(String(analysisContext[key] ?? ''));
+    };
+    const restoreBoolean = (setter, key) => {
+      if (Object.prototype.hasOwnProperty.call(analysisContext, key)) setter(Boolean(analysisContext[key]));
+    };
+    const restoreArray = (setter, key) => {
+      if (Array.isArray(analysisContext[key])) setter(analysisContext[key]);
+    };
+    const replayColumns = Array.isArray(analysisContext.replayColumns)
+      ? analysisContext.replayColumns.map((column) => String(column || '').trim()).filter(Boolean)
+      : [];
+    const replayRows = Array.isArray(analysisContext.replayData)
+      ? analysisContext.replayData.filter((row) => row && typeof row === 'object')
+      : [];
+    if (replayColumns.length > 0 && replayRows.length > 0) {
+      setColumns(replayColumns);
+      setFullData(replayRows);
+      setSelectedColumns(replayColumns);
+      setSelectedRowsMode('all');
+      setSelectedRows([]);
+    }
+    restoreString(setAnalysisMode, 'analysisMode');
+    restoreString(setInferentialSubMode, 'inferentialSubMode');
+    restoreString(setDescriptiveSubMode, 'descriptiveSubMode');
+    restoreString(setExploratoryChartType, 'exploratoryChartType');
+    restoreString(setExploratoryChartSelectionMode, 'exploratoryChartSelectionMode');
+    restoreString(setExploratoryXVar, 'exploratoryXVar');
+    restoreString(setExploratoryYVar, 'exploratoryYVar');
+    restoreBoolean(setExploratoryMultiAnalyzeEnabled, 'exploratoryMultiAnalyzeEnabled');
+    restoreString(setExploratoryMultiRelationType, 'exploratoryMultiRelationType');
+    restoreString(setExploratoryUnivariateMultiScope, 'exploratoryUnivariateMultiScope');
+    restoreBoolean(setCorrelationUseAll, 'correlationUseAll');
+    restoreArray(setCorrelationSelectedVars, 'correlationSelectedVars');
+    restoreBoolean(setCorrelationForceBothMethods, 'correlationForceBothMethods');
+    restoreString(setGroupVar, 'groupVar');
+    restoreString(setGroupVar2, 'groupVar2');
+    restoreString(setResponseVar, 'responseVar');
+    restoreString(setChiSquareAdjustment, 'chiSquareAdjustment');
+    restoreString(setOneValueReference, 'oneValueReference');
+    restoreString(setOneValueProportions, 'oneValueProportions');
+    restoreString(setOneValueSuccessCategory, 'oneValueSuccessCategory');
+    restoreBoolean(setInferentialSignificantOnly, 'inferentialSignificantOnly');
+    restoreString(setScatterVarX, 'scatterVarX');
+    restoreString(setScatterVarY, 'scatterVarY');
+    restoreBoolean(setIsPaired, 'isPaired');
+    restoreString(setFactorialDesign, 'factorialDesign');
+    restoreString(setSubjectVar, 'subjectVar');
+    restoreString(setMachineLearningMethod, 'machineLearningMethod');
+    restoreString(setRegressionSubMode, 'regressionSubMode');
+    restoreString(setLinearRegressionVariant, 'linearRegressionVariant');
+    restoreArray(setPredictors, 'predictors');
+    restoreBoolean(setAutoSelectPredictors, 'autoSelectPredictors');
+    restoreString(setMultivariateSubMode, 'multivariateSubMode');
+    restoreArray(setCoinertiaYVariables, 'coinertiaYVariables');
+    restoreBoolean(setCaIncludeChiSquareEvidence, 'caIncludeChiSquareEvidence');
+    restoreBoolean(setCaMcaAutoBinNumeric, 'caMcaAutoBinNumeric');
+    if (Number.isFinite(Number(analysisContext.caMcaBinCount))) setCaMcaBinCount(Number(analysisContext.caMcaBinCount));
+    restoreArray(setCaMcaBinVariables, 'caMcaBinVariables');
+    if (Number.isFinite(Number(analysisContext.alpha))) setAlpha(Number(analysisContext.alpha));
+    if (Number.isFinite(Number(analysisContext.regressionTrainPercent))) setRegressionTrainPercent(Number(analysisContext.regressionTrainPercent));
+    if (Number.isFinite(Number(analysisContext.regressionClassificationThreshold))) setRegressionClassificationThreshold(Number(analysisContext.regressionClassificationThreshold));
+    restoreBoolean(setRegressionStandardizePredictors, 'regressionStandardizePredictors');
+    restoreString(setColorScheme, 'colorScheme');
+    restoreString(setColorSelectionMode, 'colorSelectionMode');
+    restoreBoolean(setPcaAutoClusteringEnabled, 'pcaAutoClusteringEnabled');
+    restoreString(setPcaAutoClusterMethod, 'pcaAutoClusterMethod');
+    restoreString(setPcaAutoClusterStage, 'pcaAutoClusterStage');
+    restoreString(setClusterOptimizationMethod, 'clusterOptimizationMethod');
+    restoreString(setMcaAutoClusterMethod, 'mcaAutoClusterMethod');
+    restoreString(setMcaAutoClusterStage, 'mcaAutoClusterStage');
+    restoreString(setMcaClusterOptimizationMethod, 'mcaClusterOptimizationMethod');
+    restoreString(setHclustLinkageMethod, 'hclustLinkageMethod');
+    restoreBoolean(setManualKmeansVerificationEnabled, 'manualKmeansVerificationEnabled');
+    restoreString(setManualKmeansVerificationK, 'manualKmeansVerificationK');
+  }, []);
+
   const openGalleryPlotEditor = useCallback((plot) => {
     if (!plot) {
       setSelectedImage(null);
@@ -13998,15 +13896,35 @@ function App() {
       String(entry?.id || '').trim() === String(plot?.analysisResultId || '').trim()
     ));
     if (matchingResult?.data) setResult(matchingResult.data);
+    const analysisContext = plot.analysisContext || matchingResult?.analysisContext;
+    if (analysisContext) restorePlotAnalysisContext(analysisContext);
     setSelectedImage({
       url: plot.base64 || plot.url,
       title: plot.title || 'Selected Plot',
       plotKey: plot.plotKey,
       editable: true,
       analysisResultId: plot.analysisResultId,
+      analysisContext,
+      analysisCacheToken: plot.analysisCacheToken || matchingResult?.analysisCacheToken || '',
       galleryEmbedded: false
     });
-  }, [analysisResults]);
+  }, [analysisResults, restorePlotAnalysisContext]);
+
+  useEffect(() => {
+    if (!selectedImage || selectedImage.analysisContext || selectedImage.isBlankPlotEditor) return;
+    const resultId = String(selectedImage.analysisResultId || '').trim();
+    const matchingResult = resultId
+      ? analysisResults.find((entry) => String(entry?.id || '').trim() === resultId)
+      : analysisResults.find((entry) => entry?.data === result);
+    const analysisContext = matchingResult?.analysisContext;
+    if (!analysisContext) return;
+    restorePlotAnalysisContext(analysisContext);
+    setSelectedImage((previous) => previous ? {
+      ...previous,
+      analysisContext,
+      analysisCacheToken: previous.analysisCacheToken || matchingResult?.analysisCacheToken || ''
+    } : previous);
+  }, [analysisResults, result, restorePlotAnalysisContext, selectedImage]);
 
   const handleGalleryPlotDownload = useCallback((plot) => {
     if (!plot) return;
@@ -14023,6 +13941,7 @@ function App() {
       title: String(plot.title || 'Plot'),
       plotKey,
       analysisResultId: String(plot.analysisResultId || matchingResult?.id || '').trim(),
+      analysisCacheToken: String(plot.analysisCacheToken || matchingResult?.analysisCacheToken || '').trim(),
       source: String(plot.source || 'gallery'),
       gallerySection: String(plot.gallerySection || 'biostat'),
       editorState: getPlotEditorState(plotKey),
@@ -14179,6 +14098,7 @@ function App() {
           title: String(packageData.title || 'Imported Plot'),
           plotKey,
           analysisResultId: String(packageData.analysisResultId || '').trim(),
+          analysisCacheToken: String(packageData.analysisCacheToken || '').trim(),
           source: 'editable-import',
           gallerySection: String(packageData.gallerySection || 'biostat'),
           analysisContext,
@@ -14333,6 +14253,10 @@ function App() {
                   ? 'omics'
                   : 'biostat',
               editable: Boolean(analysisResultId && plotKey),
+              ...(safeContext.analysisContext ? { analysisContext: safeContext.analysisContext } : {}),
+              ...(String(value?.analysisCacheToken || safeContext.analysisCacheToken || '').trim()
+                ? { analysisCacheToken: String(value?.analysisCacheToken || safeContext.analysisCacheToken || '').trim() }
+                : {}),
               ...(analysisResultId ? { analysisResultId } : {})
             });
           }
@@ -15450,7 +15374,83 @@ function App() {
   const [cliContextError, setCliContextError] = useState('');
   const datasetSheetsRef = useRef([]);
   const xtermComponentRef = useRef(null);
-  const cliTerminalComponentRef = useRef(null);
+  const cliShellRef = useRef(null);
+  const cliShellResizeRef = useRef(null);
+  const [cliShellHeight, setCliShellHeight] = useState(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(CLI_SHELL_HEIGHT_STORAGE_KEY));
+      return Number.isFinite(saved) && saved > 0 ? Math.round(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const getCliShellMaxHeight = () => Math.max(
+    CLI_SHELL_MIN_HEIGHT,
+    window.innerHeight - CLI_SHELL_TOP_OFFSET - CLI_SHELL_BOTTOM_MARGIN
+  );
+  const clampCliShellHeight = (height) => Math.max(
+    CLI_SHELL_MIN_HEIGHT,
+    Math.min(getCliShellMaxHeight(), Math.round(height))
+  );
+  const handleCliShellResizeStart = (event) => {
+    if (event.button !== 0) return;
+    const section = cliShellRef.current;
+    if (!section) return;
+    event.preventDefault();
+    cliShellResizeRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHeight: section.getBoundingClientRect().height
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+  };
+  const handleCliShellResizeMove = (event) => {
+    const drag = cliShellResizeRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    setCliShellHeight(clampCliShellHeight(drag.startHeight + (event.clientY - drag.startY)));
+  };
+  const stopCliShellResize = (event) => {
+    const drag = cliShellResizeRef.current;
+    if (!drag) return;
+    if (event && event.pointerId !== undefined && drag.pointerId !== event.pointerId) return;
+    cliShellResizeRef.current = null;
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  };
+  const handleCliShellResizeKeyDown = (event) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const section = cliShellRef.current;
+    const currentHeight = cliShellHeight ?? (section ? section.getBoundingClientRect().height : CLI_SHELL_MIN_HEIGHT);
+    const delta = event.key === 'ArrowDown' ? 24 : -24;
+    setCliShellHeight(clampCliShellHeight(currentHeight + delta));
+  };
+  const resetCliShellHeight = () => {
+    cliShellResizeRef.current = null;
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    setCliShellHeight(null);
+    try {
+      window.localStorage.removeItem(CLI_SHELL_HEIGHT_STORAGE_KEY);
+    } catch { /* ignore */ }
+  };
+
+  useEffect(() => {
+    if (cliShellHeight == null) return;
+    try {
+      window.localStorage.setItem(CLI_SHELL_HEIGHT_STORAGE_KEY, String(cliShellHeight));
+    } catch { /* ignore */ }
+  }, [cliShellHeight]);
+
+  useEffect(() => () => {
+    if (!cliShellResizeRef.current) return;
+    cliShellResizeRef.current = null;
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  }, []);
 
   const handleOpenFileReader = useCallback(async (absolutePath = '') => {
     if (!window.electronAPI?.openFileReader) {
@@ -15621,7 +15621,10 @@ function App() {
   }, [orchestrationMode]);
   useEffect(() => {
     const openCodePanelActive = isREditorOpenCodeSource || (orchestrationMode && rEditorPanelSource === 'opencode');
-    if (openCodePanelActive && isREditorAIConfigOpen) handleCheckOpenCodeAuth();
+    if (!openCodePanelActive || !isREditorAIConfigOpen) return undefined;
+    handleCheckOpenCodeAuth();
+    handleDetectModels('opencode');
+    return undefined;
   }, [isREditorOpenCodeSource, orchestrationMode, rEditorPanelSource, isREditorAIConfigOpen]);
   const [clineAuthError, setClineAuthError] = useState('');
   useEffect(() => {
@@ -17290,7 +17293,7 @@ ${historyContext || '(none)'}`;
     } else if (rEditorAISource === 'antigravity') {
       selectedLabel = `Antigravity${agentSuffix} · ${rEditorAntigravityModel || 'Choose model'}`;
     } else if (rEditorAISource === 'opencode') {
-      selectedLabel = `OpenCode · ${rEditorOpenCodeModel || 'Choose model'}`;
+      selectedLabel = `OpenCode · ${openCodeModel ? getOpenCodeModelLabel(openCodeModel) : 'Choose model'}`;
     } else if (rEditorAISource === 'cline') {
       selectedLabel = `Cline${agentSuffix} · ${rEditorClineModel || 'Choose model'}`;
     } else if (rEditorAISource === 'anthropic') {
@@ -18070,10 +18073,23 @@ ${historyContext || '(none)'}`;
                         <span className="text-[11.5px] font-medium text-[#8e8e93]">OpenCode</span>
                         {renderModelRefreshButton('OpenCode', () => handleDetectModels('opencode'), Boolean(modelDetectStatus.opencode?.loading))}
                       </div>
-                      {apiCfg.models.length > 0 && (
+                      <div className="relative mb-2 px-1">
+                        <Search size={11} className="absolute left-3.5 top-[7px] text-[#6e6e73]" />
+                        <input
+                          type="text"
+                          value={modelFilterQuery}
+                          onChange={(e) => setModelFilterQuery(e.target.value)}
+                          placeholder="Filter..."
+                          className="w-full rounded-[6px] pl-7 pr-2.5 py-1 text-[11.5px] text-[#e5e5e7] placeholder:text-[#6e6e73] outline-none"
+                          style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}
+                        />
+                      </div>
+                      {apiCfg.models.length > 0 ? (
                         <div className="advanced-model-list max-h-44 space-y-0.5 overflow-y-auto custom-scrollbar">
                           {apiCfg.models
-                            .filter((model) => !modelFilterQuery.trim() || model.toLowerCase().includes(modelFilterQuery.trim().toLowerCase()))
+                            .filter((model) => !modelFilterQuery.trim()
+                              || model.toLowerCase().includes(modelFilterQuery.trim().toLowerCase())
+                              || getOpenCodeModelLabel(model).toLowerCase().includes(modelFilterQuery.trim().toLowerCase()))
                             .map((model) => {
                               const isSelected = apiCfg.modelState === model;
                               return (
@@ -18084,11 +18100,15 @@ ${historyContext || '(none)'}`;
                                   onClick={() => apiCfg.setModel(model)}
                                   className={`flex w-full items-center justify-between rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors cursor-pointer ${isSelected ? 'text-[#f5f5f7] font-medium' : 'text-[#d1d1d6] hover:text-[#f5f5f7]'}`}
                                 >
-                                  <span className="truncate">{removeCloudWordFromModelLabel(model)}</span>
+                                  <span className="truncate" title={model}>{getOpenCodeModelLabel(model)}</span>
                                   {isSelected && <Check size={13} className="ml-2 shrink-0 text-[#e5e5e7]" />}
                                 </button>
                               );
                             })}
+                        </div>
+                      ) : (
+                        <div className="px-3 py-4 text-center text-[11.5px] text-[#8e8e93]">
+                          {modelDetectStatus.opencode?.loading ? 'Detecting models…' : 'No models'}
                         </div>
                       )}
                       {modelDetectStatus.opencode?.error && (
@@ -18796,7 +18816,7 @@ ${historyContext || '(none)'}`;
                                   }}
                                   className={`flex w-full cursor-pointer items-center justify-between rounded-[7px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${isSelected ? 'font-medium text-[#f5f5f7]' : 'text-[#d1d1d6] hover:text-[#f5f5f7]'}`}
                                 >
-                                  <span className="orchestration-model-name truncate">{removeCloudWordFromModelLabel(model)}</span>
+                                  <span className="orchestration-model-name truncate">{selectedReviewerProvider?.id === 'opencode' ? getOpenCodeModelLabel(model) : removeCloudWordFromModelLabel(model)}</span>
                                   {isSelected && <Check size={13} className="ml-2 shrink-0 text-[#e5e5e7]" />}
                                 </button>
                               );
@@ -18899,21 +18919,6 @@ ${historyContext || '(none)'}`;
       </div>
     );
   };
-
-  const renderREditorCliControl = () => (
-    <button
-      type="button"
-      onClick={() => setREditorCliMode((previous) => !previous)}
-      aria-pressed={rEditorCliMode}
-      className={`inline-flex h-[24px] shrink-0 items-center gap-1 rounded-[4px] px-2 text-[11.5px] font-normal transition-colors cursor-pointer ${rEditorCliMode
-        ? 'bg-[#262626] text-[#f0f0f0]'
-        : 'bg-transparent hover:bg-[#222222] text-[#a3a3a3] hover:text-[#ececec]'
-        }`}
-      title={rEditorCliMode ? 'Hide CLI terminal' : 'Open CLI terminal'}
-    >
-      Terminal
-    </button>
-  );
 
   const renderLocalAIHint = () => null;
 
@@ -24884,8 +24889,8 @@ except Exception as _ngr_error:
     setRConsoleSuggestions([]);
     setRConsoleSuggestionIndex(0);
     setRConsoleSuggestionToken(null);
-    if (showCliTerminal && cliTerminalComponentRef.current) {
-      cliTerminalComponentRef.current.clearTerminal({ restartSession: false });
+    if (showCliTerminal && cliTerminalRefs.current[activeCliTerminalId]) {
+      cliTerminalRefs.current[activeCliTerminalId].clearTerminal({ restartSession: false });
     } else if (showConsoleTerminal && xtermComponentRef.current) {
       xtermComponentRef.current.clearTerminal({
         restartCommand: !showCliTerminal,
@@ -24893,6 +24898,30 @@ except Exception as _ngr_error:
       });
     } else {
       requestAnimationFrame(() => consoleInputRef.current?.focus());
+    }
+  };
+
+  const openNewCliTerminal = () => {
+    const nextNumber = cliTerminalTabSequenceRef.current + 1;
+    cliTerminalTabSequenceRef.current = nextNumber;
+    const nextId = `cli-shell-${nextNumber}`;
+    setCliTerminalTabs((tabs) => [...tabs, { id: nextId, label: `Terminal ${nextNumber}` }]);
+    setActiveCliTerminalId(nextId);
+    setIsLateralPanelOpen(false);
+    setIsPlotsOverlayOpen(false);
+    setREditorCliMode(true);
+  };
+
+  const closeCliTerminalTab = (event, tabId) => {
+    event.stopPropagation();
+    if (cliTerminalTabs.length <= 1) return;
+    const closingIndex = cliTerminalTabs.findIndex((tab) => tab.id === tabId);
+    const remainingTabs = cliTerminalTabs.filter((tab) => tab.id !== tabId);
+    window.electronAPI?.stopTerminalSession?.(tabId);
+    delete cliTerminalRefs.current[tabId];
+    setCliTerminalTabs(remainingTabs);
+    if (activeCliTerminalId === tabId) {
+      setActiveCliTerminalId(remainingTabs[Math.max(0, closingIndex - 1)]?.id || remainingTabs[0].id);
     }
   };
 
@@ -33659,6 +33688,7 @@ except Exception as _ngr_error:
               relation_type: pairSpec.relationType,
               x_var: pairSpec.xVar,
               y_var: pairSpec.yVar,
+              analysisCacheToken: String(pairResponse.analysisCacheToken || '').trim(),
               data: {
                 ...pairResponse.result,
                 image: pairMainImage,
@@ -33667,7 +33697,8 @@ except Exception as _ngr_error:
                 spearman_heatmap_image: pairResponse.result?.spearman_heatmap_image,
                 linearity_plot_image: pairResponse.result?.linearity_plot_image || pairResponse.linearity_plot_image,
                 spearman_linearity_plot_image: pairResponse.result?.spearman_linearity_plot_image || pairResponse.result?.linearity_plot_image || pairResponse.linearity_plot_image,
-                mode: pairResponse.result.mode || 'descriptive'
+                mode: pairResponse.result.mode || 'descriptive',
+                analysisCacheToken: String(pairResponse.analysisCacheToken || '').trim()
               }
             };
           };
@@ -33862,7 +33893,9 @@ except Exception as _ngr_error:
             const multiWindowId = nextWindowId.current++;
             addAnalysisPlots(multiInlineResult, 'multi-analysis', {
               analysisResultId: multiWindowId,
-              primaryPlotKey: 'exploratory_chart_plot'
+              primaryPlotKey: 'exploratory_chart_plot',
+              analysisContext: editablePlotAnalysisContext,
+              analysisCacheToken: successfulRuns[successfulRuns.length - 1]?.analysisCacheToken || ''
             });
             setAnalysisResults((prev) => ([
               ...prev,
@@ -33870,6 +33903,8 @@ except Exception as _ngr_error:
                 id: multiWindowId,
                 title: `Exploratory Charts (Multi-Analyse: ${exploratoryMultiRelationLabel(multiRelationKey)})`,
                 data: multiInlineResult,
+                analysisContext: editablePlotAnalysisContext,
+                analysisCacheToken: successfulRuns[successfulRuns.length - 1]?.analysisCacheToken || '',
                 zIndex: 100 + multiWindowId,
                 minimized: false,
                 timestamp: Date.now()
@@ -33939,8 +33974,8 @@ except Exception as _ngr_error:
               metadataSheet: rnaSeqMetadataSheet,
               countFilePath: '',
               metadataFilePath: '',
-              heatmapUpCount: rnaSeqHeatmapUpCount,
-              heatmapDownCount: rnaSeqHeatmapDownCount
+              volcanoPlotCount: rnaSeqVolcanoPlotCount,
+              heatmapPlotCount: rnaSeqHeatmapPlotCount
             }
             : null
         );
@@ -34137,9 +34172,13 @@ except Exception as _ngr_error:
               if (!value) return '';
               return value.startsWith('data:image/') ? value : `data:image/png;base64,${value}`;
             };
+            const volcanoImages = Array.isArray(response.result?.volcano_plot_images) && response.result.volcano_plot_images.length
+              ? response.result.volcano_plot_images : [response.result?.volcano_plot_image];
+            const heatmapImages = Array.isArray(response.result?.heatmap_images) && response.result.heatmap_images.length
+              ? response.result.heatmap_images : [response.result?.heatmap_image];
             const plots = Object.fromEntries([
-              ['volcano', 'Volcano plot', response.result?.volcano_plot_image],
-              ['heatmap', 'Significant gene heatmap', response.result?.heatmap_image]
+              ...volcanoImages.map((image, index) => [`volcano-${index + 1}`, `Volcano plot · significance group ${index + 1} of ${volcanoImages.length}`, image]),
+              ...heatmapImages.map((image, index) => [`heatmap-${index + 1}`, `Significant gene heatmap · group ${index + 1} of ${heatmapImages.length}`, image])
             ].flatMap(([id, title, image]) => {
               const dataUrl = asImageDataUrl(image);
               return dataUrl ? [[id, { id, title, image: dataUrl }]] : [];
@@ -34166,6 +34205,7 @@ except Exception as _ngr_error:
               linearity_plot_image: response.result?.linearity_plot_image || response.linearity_plot_image,
               spearman_linearity_plot_image: response.result?.spearman_linearity_plot_image || response.result?.linearity_plot_image || response.linearity_plot_image,
               mode: resolvedResultMode,
+              analysisCacheToken: String(response.analysisCacheToken || '').trim(),
               regression_linear_variant: regressionVariantForResult,
               regression_display_label: resolvedResultMode.startsWith('regression')
                 ? getRegressionDisplayLabel(
@@ -34177,6 +34217,8 @@ except Exception as _ngr_error:
                 )
                 : null
             },
+            analysisContext: editablePlotAnalysisContext,
+            analysisCacheToken: String(response.analysisCacheToken || '').trim(),
             zIndex: 100 + newId, // Initial Z-Index
             timestamp: Date.now()
           };
@@ -34194,7 +34236,12 @@ except Exception as _ngr_error:
             addAnalysisPlots(
               { ...newResult.data, image: resolvedMainImage },
               'analysis',
-              { analysisResultId: newResult.id, primaryPlotKey }
+              {
+                analysisResultId: newResult.id,
+                primaryPlotKey,
+                analysisContext: editablePlotAnalysisContext,
+                analysisCacheToken: newResult.analysisCacheToken
+              }
             );
           }
 
@@ -38707,8 +38754,8 @@ except Exception as _ngr_error:
   );
   const lateralPanelItems = [
     { key: 'files', label: 'Files', icon: FolderOpen },
-    { key: 'wrapper', label: 'R Wrapper', icon: FileText },
-    { key: 'console', label: 'Advanced Mode', icon: Terminal },
+    { key: 'console', label: 'Advanced Mode', icon: Code },
+    { key: 'terminal', label: 'Terminal', icon: Terminal },
     { key: 'plots', label: 'Plots', icon: BarChart3 },
     { key: 'plot_editor', label: 'Plot Editor', icon: null },
     { key: 'research', label: 'Research', icon: Search },
@@ -38721,9 +38768,11 @@ except Exception as _ngr_error:
   const ActiveLateralIcon = activeLateralPanelMeta.icon;
   const isConsoleLateralPanelOpen = isLateralPanelOpen && activeLateralPanel === 'console';
   const chooseRWrapper = (nextType) => {
+    setIsRWrapperMenuOpen(false);
+    setIsBiostatWrapperSubmenuOpen(false);
+    setIsOmicsWrapperSubmenuOpen(false);
     if (nextType === rWrapperType && showWrapperEditor) return;
     if (showWrapperEditor && isRWrapperDirty && !window.confirm('Discard unsaved changes before switching R wrappers?')) return;
-    setIsRWrapperMenuOpen(false);
     setIsLateralPanelOpen(false);
     setIsPlotsOverlayOpen(false);
     setRWrapperType(nextType);
@@ -40039,41 +40088,6 @@ except Exception as _ngr_error:
       );
     }
 
-    if (panelKey === 'wrapper') {
-      return (
-        <div className="space-y-2 rounded-lg border border-[#262626] bg-[#141414] p-2">
-          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#858585]">Choose an R wrapper</div>
-          {[
-            { type: 'biostat', label: 'Biostat R Wrapper' },
-            { type: 'omics', label: 'Omics R Wrapper' }
-          ].map((option) => (
-            <button
-              key={option.type}
-              type="button"
-              onClick={() => chooseRWrapper(option.type)}
-              className={`flex w-full items-center gap-2 rounded-md border px-3 py-2.5 text-left text-xs font-medium transition-colors ${rWrapperType === option.type && showWrapperEditor
-                ? 'border-[#3b82f6]/50 bg-[#1b2b42] text-[#dbeafe]'
-                : 'border-transparent bg-[#1b1b1b] text-[#c4c4c4] hover:border-[#333333] hover:bg-[#222222] hover:text-white'
-                }`}
-            >
-              <FileText size={14} className="shrink-0 text-[#9ca3af]" />
-              <span className="flex-1">{option.label}</span>
-              {rWrapperType === option.type && showWrapperEditor && <span className="text-[10px] text-[#93c5fd]">Open</span>}
-            </button>
-          ))}
-          {showWrapperEditor && (
-            <button
-              type="button"
-              onClick={() => setShowWrapperEditor(false)}
-              className="w-full rounded-md border border-[#333333] bg-[#141414] px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#a3a3a3] transition-colors hover:bg-[#222222] hover:text-white"
-            >
-              Hide R Wrapper
-            </button>
-          )}
-        </div>
-      );
-    }
-
     if (activeLateralPanel === 'console') {
       return (
         <div className="h-full min-h-0" style={{ background: '#181818' }}>
@@ -40152,7 +40166,6 @@ except Exception as _ngr_error:
                   </>
                 )}
                 {renderREditorAIControl()}
-                {renderREditorCliControl()}
               </div>
               <button
                 type="button"
@@ -46186,39 +46199,22 @@ except Exception as _ngr_error:
                       </section>
                     ))}
                     <section className="lg:col-span-2 rounded-lg border border-[#292929] bg-[#111] p-3">
-                      <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#a3a3a3]">Significant genes in heatmap</div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <label className="space-y-1.5">
-                          <span className="block text-[10px] font-semibold text-[#858585]">Upregulated genes</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={rnaSeqHeatmapUpCount}
-                            onChange={(event) => {
-                              const value = Number(event.target.value);
-                              setRnaSeqHeatmapUpCount(Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0);
-                            }}
-                            className="w-full rounded-md border border-[#333] bg-[#171717] px-3 py-2 text-xs font-semibold text-[#e5e5e5] outline-none focus:border-cyan-500"
-                            aria-label="Number of significant upregulated genes for the heatmap"
-                          />
-                        </label>
-                        <label className="space-y-1.5">
-                          <span className="block text-[10px] font-semibold text-[#858585]">Downregulated genes</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={rnaSeqHeatmapDownCount}
-                            onChange={(event) => {
-                              const value = Number(event.target.value);
-                              setRnaSeqHeatmapDownCount(Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0);
-                            }}
-                            className="w-full rounded-md border border-[#333] bg-[#171717] px-3 py-2 text-xs font-semibold text-[#e5e5e5] outline-none focus:border-cyan-500"
-                            aria-label="Number of significant downregulated genes for the heatmap"
-                          />
-                        </label>
+                      <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#a3a3a3]">Significant gene plots</div>
+                      <div className="mb-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {[
+                          ['Number of volcano plots', rnaSeqVolcanoPlotCount, setRnaSeqVolcanoPlotCount],
+                          ['Number of heatmaps', rnaSeqHeatmapPlotCount, setRnaSeqHeatmapPlotCount]
+                        ].map(([label, value, setter]) => (
+                          <label key={label} className="space-y-1.5">
+                            <span className="block text-[10px] font-semibold text-[#858585]">{label}</span>
+                            <input type="number" min="1" max="10" step="1" value={value}
+                              onChange={(event) => { const count = Number(event.target.value); setter(Number.isFinite(count) ? Math.max(1, Math.min(10, Math.floor(count))) : 1); }}
+                              className="w-full rounded-md border border-[#333] bg-[#171717] px-3 py-2 text-xs font-semibold text-[#e5e5e5] outline-none focus:border-cyan-500"
+                              aria-label={label} />
+                          </label>
+                        ))}
                       </div>
+                      <p className="text-[10px] font-semibold text-[#777]">All significant upregulated and downregulated genes are ranked by adjusted p-value and divided across the selected plots.</p>
                     </section>
                     {!rnaSeqDemFilePath && (
                       <p className="lg:col-span-2 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
@@ -46687,19 +46683,94 @@ except Exception as _ngr_error:
 
           <div className="h-4 w-px bg-[#242424] shrink-0 mx-1.5" />
 
-          <button
-            type="button"
-            onClick={() => setShowWrapperEditor((prev) => !prev)}
-            className={"h-8 px-2.5 rounded-[4px] border inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide transition-colors shrink-0 " + (
-              showWrapperEditor
-                ? mainBarActiveClass
-                : mainBarIdleClass
+          <div className="relative shrink-0" ref={rWrapperMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsRWrapperMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={isRWrapperMenuOpen}
+              className={`h-8 px-2.5 rounded-[4px] border inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide transition-colors ${isRWrapperMenuOpen || showWrapperEditor ? mainBarActiveClass : mainBarIdleClass}`}
+              title="Choose an R wrapper"
+            >
+              <FileText size={12} />
+              R Wrapper
+              <ChevronDown size={10} className={`text-[#858585] transition-transform ${isRWrapperMenuOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {isRWrapperMenuOpen && (
+              <div
+                role="menu"
+                aria-label="R wrappers"
+                className="absolute left-0 top-full z-[260] mt-1 w-56 overflow-hidden rounded-[8px] border border-[#262626] bg-[#161616] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.55)]"
+              >
+                <div className="px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#858585]">Choose an R wrapper</div>
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-expanded={isBiostatWrapperSubmenuOpen}
+                  onClick={() => setIsBiostatWrapperSubmenuOpen((open) => !open)}
+                  className={`flex w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[11px] transition-colors ${rWrapperType.startsWith('biostat_') ? 'bg-[#262626] text-[#f0f0f0]' : 'text-[#c4c4c4] hover:bg-[#222222] hover:text-[#f0f0f0]'}`}
+                >
+                  <FileText size={13} className="shrink-0 text-[#9ca3af]" />
+                  <span className="flex-1">Biostat R Wrapper</span>
+                  <ChevronRight size={12} className={`text-[#858585] transition-transform ${isBiostatWrapperSubmenuOpen ? 'rotate-90' : ''}`} />
+                </button>
+                {isBiostatWrapperSubmenuOpen && (
+                  <div className="ml-4 border-l border-[#303030] pl-1">
+                    {Object.entries(biostatWrapperLabels).map(([wrapperType, label]) => (
+                      <button
+                        key={wrapperType}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={rWrapperType === wrapperType}
+                        onClick={() => chooseRWrapper(wrapperType)}
+                        className={`flex w-full items-center gap-2 rounded-[4px] px-2 py-2 text-left text-[11px] transition-colors ${rWrapperType === wrapperType ? 'bg-[#262626] text-[#f0f0f0]' : 'text-[#a3a3a3] hover:bg-[#222222] hover:text-[#f0f0f0]'}`}
+                      >
+                        <span className="flex-1">{label.replace(' R Wrapper', '')}</span>
+                        {rWrapperType === wrapperType && <Check size={12} className="text-[#d4d4d4]" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-expanded={isOmicsWrapperSubmenuOpen}
+                  onClick={() => setIsOmicsWrapperSubmenuOpen((open) => !open)}
+                  className={`flex w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[11px] transition-colors ${rWrapperType === 'omics' ? 'bg-[#262626] text-[#f0f0f0]' : 'text-[#c4c4c4] hover:bg-[#222222] hover:text-[#f0f0f0]'}`}
+                >
+                  <FileText size={13} className="shrink-0 text-[#9ca3af]" />
+                  <span className="flex-1">Omics R Wrapper</span>
+                  <ChevronRight size={12} className={`text-[#858585] transition-transform ${isOmicsWrapperSubmenuOpen ? 'rotate-90' : ''}`} />
+                </button>
+                {isOmicsWrapperSubmenuOpen && (
+                  <div className="ml-4 border-l border-[#303030] pl-1">
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={rWrapperType === 'omics'}
+                      onClick={() => chooseRWrapper('omics')}
+                      className={`flex w-full items-center gap-2 rounded-[4px] px-2 py-2 text-left text-[11px] transition-colors ${rWrapperType === 'omics' ? 'bg-[#262626] text-[#f0f0f0]' : 'text-[#a3a3a3] hover:bg-[#222222] hover:text-[#f0f0f0]'}`}
+                    >
+                      <span className="flex-1">DESeq2</span>
+                      {rWrapperType === 'omics' && <Check size={12} className="text-[#d4d4d4]" />}
+                    </button>
+                  </div>
+                )}
+                <div className="my-1 border-t border-[#262626]" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowWrapperEditor((open) => !open);
+                    setIsRWrapperMenuOpen(false);
+                  }}
+                  className="w-full rounded-[4px] px-2.5 py-2 text-left text-[11px] text-[#a3a3a3] transition-colors hover:bg-[#222222] hover:text-[#f0f0f0]"
+                >
+                  {showWrapperEditor ? 'Hide R Wrapper' : 'Open R Wrapper'}
+                </button>
+              </div>
             )}
-            title="Open or close R wrapper editor"
-          >
-            <FileText size={12} />
-            R Wraper
-          </button>
+          </div>
 
           <button
             type="button"
@@ -46908,28 +46979,74 @@ except Exception as _ngr_error:
       </header>
 
       <section
+        ref={cliShellRef}
         aria-label="CLI shell panel"
         aria-hidden={!showCliTerminal}
-        className={`fixed left-14 right-0 top-12 z-[215] h-[min(42vh,380px)] overflow-hidden border-b border-[#383838] bg-[#0a0a0a] shadow-2xl transition-[transform,opacity] duration-300 ease-out ${showCliTerminal
-          ? 'translate-y-0 opacity-100 pointer-events-auto'
-          : '-translate-y-full opacity-0 pointer-events-none'
+        style={{
+          ...(cliShellHeight != null ? { height: `${cliShellHeight}px` } : {}),
+          maxHeight: `calc(100vh - ${CLI_SHELL_TOP_OFFSET + CLI_SHELL_BOTTOM_MARGIN}px)`
+        }}
+        className={`fixed left-14 right-2 md:right-3 top-12 z-[150] h-[min(42vh,380px)] overflow-hidden rounded-none border border-[#222222] bg-[#121212] shadow-2xl transform-gpu will-change-transform transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${showCliTerminal
+          ? 'translate-x-0 opacity-100 pointer-events-auto'
+          : '-translate-x-full opacity-0 pointer-events-none'
           }`}
       >
         <div className="flex h-full min-h-0 flex-col">
-          <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#262626] bg-[#111] px-3">
-            <div className="flex min-w-0 items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-300">
-              <Terminal size={12} className="text-zinc-400" />
-              <span>CLI Shell</span>
-              {(cliContextPath || cliContextError) && (
-                <span className={`max-w-[240px] truncate font-mono normal-case tracking-normal ${cliContextError ? 'text-rose-400' : 'text-zinc-500'}`} title={cliContextError || cliContextPath}>
-                  {cliContextError || cliContextPath}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1">
+          <div className="flex h-9 shrink-0 items-stretch border-b border-[#242424] bg-[#141414]">
+            <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto custom-scrollbar">
+              {cliTerminalTabs.map((tab) => {
+                const isActiveTab = tab.id === activeCliTerminalId;
+                return (
+                  <div
+                    key={tab.id}
+                    className={`group flex h-full shrink-0 items-center border-r border-[#242424] ${isActiveTab ? 'bg-[#181818]' : 'bg-[#141414] hover:bg-[#1b1b1b]'}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveCliTerminalId(tab.id);
+                        setREditorCliMode(true);
+                      }}
+                      className={`inline-flex h-full items-center gap-2 px-3 text-[11px] transition-colors ${isActiveTab ? 'text-[#d4d4d4]' : 'text-[#858585] hover:text-[#c4c4c4]'}`}
+                      aria-pressed={isActiveTab}
+                      title={cliContextError || cliContextPath || tab.label}
+                    >
+                      <Terminal size={12} className={isActiveTab ? 'text-zinc-300' : 'text-zinc-500'} />
+                      {tab.label}
+                    </button>
+                    {cliTerminalTabs.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(event) => closeCliTerminalTab(event, tab.id)}
+                        className="mr-1 rounded-[3px] p-1 text-[#666666] opacity-0 transition-colors hover:bg-[#2a2a2a] hover:text-[#d4d4d4] group-hover:opacity-100 focus-visible:opacity-100"
+                        aria-label={`Close ${tab.label}`}
+                        title={`Close ${tab.label}`}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
               <button
                 type="button"
-                onClick={() => cliTerminalComponentRef.current?.clearTerminal({ restartSession: false })}
+                onClick={openNewCliTerminal}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center self-center rounded-[4px] text-[#858585] transition-colors hover:bg-[#242424] hover:text-[#d4d4d4]"
+                aria-label="Open new terminal"
+                title="Open new terminal"
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+            {(cliContextPath || cliContextError) && (
+              <span className={`hidden max-w-[190px] shrink-0 self-center truncate px-2 font-mono text-[10px] normal-case ${cliContextError ? 'text-rose-400' : 'text-zinc-500'} lg:block`} title={cliContextError || cliContextPath}>
+                {cliContextError || cliContextPath}
+              </span>
+            )}
+            <div className="flex shrink-0 items-center gap-1 px-2">
+              <button
+                type="button"
+                onClick={() => cliTerminalRefs.current[activeCliTerminalId]?.clearTerminal({ restartSession: false })}
                 className="rounded-md px-2 py-1 text-[10px] text-zinc-400 hover:bg-[#242424] hover:text-zinc-100"
                 title="Clear shell display"
               >
@@ -46947,15 +47064,42 @@ except Exception as _ngr_error:
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
-            <TerminalComponent
-              ref={cliTerminalComponentRef}
-              isVisible={showCliTerminal}
-              initialDirectory={getREditorWorkingDirectory()}
-              terminalCommand=""
-              keepSessionOnUnmount
-              sessionId="cli-shell"
-              onCodeDetected={handleCliCodeDetected}
-            />
+            {cliTerminalTabs.map((tab) => (
+              <div key={tab.id} className={`h-full min-h-0 overflow-hidden ${tab.id === activeCliTerminalId ? 'block' : 'hidden'}`}>
+                <TerminalComponent
+                  ref={(instance) => {
+                    if (instance) cliTerminalRefs.current[tab.id] = instance;
+                    else delete cliTerminalRefs.current[tab.id];
+                  }}
+                  isVisible={showCliTerminal && tab.id === activeCliTerminalId}
+                  initialDirectory={getREditorWorkingDirectory()}
+                  terminalCommand=""
+                  keepSessionOnUnmount
+                  sessionId={tab.id}
+                  onCodeDetected={handleCliCodeDetected}
+                />
+              </div>
+            ))}
+          </div>
+          <div
+            role="separator"
+            tabIndex={showCliTerminal ? 0 : -1}
+            aria-orientation="horizontal"
+            aria-label="Resize CLI shell height"
+            aria-valuemin={CLI_SHELL_MIN_HEIGHT}
+            aria-valuemax={getCliShellMaxHeight()}
+            aria-valuenow={cliShellHeight != null ? Math.min(cliShellHeight, getCliShellMaxHeight()) : undefined}
+            title="Drag to resize CLI shell height (double-click to reset)"
+            onPointerDown={handleCliShellResizeStart}
+            onPointerMove={handleCliShellResizeMove}
+            onPointerUp={stopCliShellResize}
+            onPointerCancel={stopCliShellResize}
+            onLostPointerCapture={stopCliShellResize}
+            onKeyDown={handleCliShellResizeKeyDown}
+            onDoubleClick={resetCliShellHeight}
+            className="group relative z-20 flex h-2 shrink-0 cursor-row-resize touch-none items-center justify-center border-t border-[#262626] bg-[#111] transition-colors hover:bg-[#1f1f1f] focus-visible:outline-none"
+          >
+            <span className="h-[2px] w-10 rounded-full bg-[#3f3f46] transition-colors group-hover:bg-zinc-400 group-focus-visible:bg-zinc-400" />
           </div>
         </div>
       </section>
@@ -47035,21 +47179,27 @@ except Exception as _ngr_error:
               ? isPlotsOverlayOpen
               : item.key === 'plot_editor'
                 ? Boolean(selectedImage && !selectedImage.galleryEmbedded)
+              : item.key === 'terminal'
+                ? showCliTerminal
               : isLateralPanelOpen && activeLateralPanel === item.key;
             return (
-              <div key={item.key} ref={item.key === 'wrapper' ? rWrapperMenuRef : undefined} className="relative">
+              <div key={item.key} className="relative">
                 <button
                   type="button"
-                  onClick={() => item.key === 'wrapper'
-                    ? setIsRWrapperMenuOpen((open) => !open)
-                    : handleLateralPanelToggle(item.key)}
-                  className={`lateral-bar-action relative h-10 w-10 rounded-[6px] inline-flex items-center justify-center border transition-colors ${item.key === 'wrapper'
-                    ? ((isRWrapperMenuOpen || showWrapperEditor) ? mainBarActiveClass : mainBarIdleClass)
-                    : (isActive ? mainBarActiveClass : mainBarIdleClass)
-                    }`}
+                  onClick={() => {
+                    if (item.key === 'terminal') {
+                      setIsLateralPanelOpen(false);
+                      setIsPlotsOverlayOpen(false);
+                      setREditorCliMode((previous) => !previous);
+                    } else {
+                      handleLateralPanelToggle(item.key);
+                    }
+                  }}
+                  className={`lateral-bar-action relative h-10 w-10 rounded-[6px] inline-flex items-center justify-center border transition-colors ${isActive ? mainBarActiveClass : mainBarIdleClass}`}
                   aria-label={item.label}
-                  aria-expanded={item.key === 'wrapper' ? isRWrapperMenuOpen : undefined}
-                  title={item.label}
+                  aria-expanded={item.key === 'terminal' ? showCliTerminal : undefined}
+                  aria-pressed={item.key === 'terminal' ? showCliTerminal : undefined}
+                  title={item.key === 'terminal' ? (showCliTerminal ? 'Hide CLI terminal' : 'Open CLI terminal') : item.label}
                 >
                   {item.key === 'plot_editor'
                     ? renderPlotEditorIcon(18)
@@ -47068,29 +47218,6 @@ except Exception as _ngr_error:
                     </span>
                   )}
                 </button>
-                {item.key === 'wrapper' && isRWrapperMenuOpen && (
-                  <div className="absolute left-full top-0 z-[190] ml-2 w-56 rounded-lg border border-[#303030] bg-[#171717] p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
-                    <div className="px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#858585]">Choose an R wrapper</div>
-                    {[
-                      { type: 'biostat', label: 'Biostat R Wrapper' },
-                      { type: 'omics', label: 'Omics R Wrapper' }
-                    ].map((option) => (
-                      <button
-                        key={option.type}
-                        type="button"
-                        onClick={() => chooseRWrapper(option.type)}
-                        className={`flex w-full items-center gap-2 rounded-md px-2.5 py-2.5 text-left text-xs font-medium transition-colors ${rWrapperType === option.type && showWrapperEditor
-                          ? 'bg-[#1b2b42] text-[#dbeafe]'
-                          : 'text-[#c4c4c4] hover:bg-[#252525] hover:text-white'
-                          }`}
-                      >
-                        <FileText size={14} className="shrink-0 text-[#9ca3af]" />
-                        <span className="flex-1">{option.label}</span>
-                        {rWrapperType === option.type && showWrapperEditor && <span className="text-[10px] text-[#93c5fd]">Open</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
             );
           })}
@@ -47248,17 +47375,13 @@ except Exception as _ngr_error:
           {showWrapperEditor && (
             <RWrapperEditor
               wrapperType={rWrapperType}
+              wrapperLabel={biostatWrapperLabels[rWrapperType] || (rWrapperType === 'omics' ? 'DESeq2 R Wrapper' : 'Biostat R Wrapper')}
               onDirtyChange={setIsRWrapperDirty}
               aiModel={aiModel}
-              aiModels={aiModels}
-              onModelChange={setAiModel}
-              onRefreshModels={loadAIModels}
-              isModelsLoading={isModelsLoading}
               aiModelsError={aiModelsError}
               lastError={error}
               editorRef={editorRef}
               editorTheme={activeCodeMirrorTheme}
-              isAyuDarkTheme={isAyuDarkTheme}
             />
           )}
 
@@ -47346,7 +47469,6 @@ except Exception as _ngr_error:
                       </>
                     )}
                     {renderREditorAIControl()}
-                    {renderREditorCliControl()}
                   </div>
                   <div className="flex items-center gap-2">
                     <button
