@@ -3510,7 +3510,7 @@
   }
 
   .plot-editor-legend-scroll {
-    overflow-y: scroll !important;
+    overflow-y: auto !important;
     overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-color: #2e2e2e #161616;
