@@ -1797,22 +1797,20 @@ apply_legend_item_style_to_plot <- function(plot, analysis_key, style, color = N
   plot
 }
 
-apply_legend_item_symbol_to_plot <- function(plot, analysis_key) {
+apply_legend_item_symbol_to_plot <- function(plot) {
   if (is.null(plot$layers)) return(plot)
   for (index in seq_along(plot$layers)) {
     layer <- plot$layers[[index]]
     if (!identical(class(layer$geom)[1], "GeomPoint")) next
     mapping <- if (is.null(layer$mapping) || length(layer$mapping) == 0) plot$mapping else layer$mapping
+    # Keep the symbol mapping tied to the same category aesthetic that drives
+    # the plot color. Layer data may be inherited, transformed, or a function,
+    # so checking for a concrete column here can silently skip split-wrapper
+    # plots even though ggplot2 can resolve the category mapping at draw time.
     group_mapping <- mapping$colour
     if (is.null(group_mapping)) group_mapping <- mapping$color
     if (is.null(group_mapping)) group_mapping <- mapping$fill
     if (is.null(group_mapping)) next
-    column <- tryCatch(rlang::as_label(group_mapping), error = function(e) "")
-    data <- layer$data
-    if (!is.data.frame(data)) data <- plot$data
-    if (!is.data.frame(data) || !column %in% names(data)) next
-    values <- as.character(data[[column]])
-    if (!analysis_key %in% values) next
     if (is.null(layer$mapping)) layer$mapping <- ggplot2::aes()
     layer$mapping$shape <- group_mapping
     plot$layers[[index]] <- layer
@@ -2425,11 +2423,11 @@ apply_custom_labels <- function(p, plot_key = "default") {
       plot_color <- if (!is.null(style) && isTRUE(style$color_override)) legend_item_values[key] else NA_character_
       p <- apply_legend_item_style_to_plot(p, analysis_key, style, plot_color)
     } else if (!is.null(style) && identical(style$mark_type, "point")) {
-      p <- apply_legend_item_symbol_to_plot(p, analysis_key)
       group_symbol_overrides[analysis_key] <- style$shape
     }
   }
   if (length(group_symbol_overrides) > 0) {
+    p <- apply_legend_item_symbol_to_plot(p)
     symbol_levels <- unique(c(
       get_scale_levels(source_shape_scale),
       get_scale_levels(source_colour_scale),
