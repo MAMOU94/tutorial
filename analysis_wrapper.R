@@ -1802,14 +1802,17 @@ apply_legend_item_symbol_to_plot <- function(plot) {
   for (index in seq_along(plot$layers)) {
     layer <- plot$layers[[index]]
     if (!identical(class(layer$geom)[1], "GeomPoint")) next
-    mapping <- if (is.null(layer$mapping) || length(layer$mapping) == 0) plot$mapping else layer$mapping
-    # Keep the symbol mapping tied to the same category aesthetic that drives
-    # the plot color. Layer data may be inherited, transformed, or a function,
-    # so checking for a concrete column here can silently skip split-wrapper
-    # plots even though ggplot2 can resolve the category mapping at draw time.
-    group_mapping <- mapping$colour
-    if (is.null(group_mapping)) group_mapping <- mapping$color
-    if (is.null(group_mapping)) group_mapping <- mapping$fill
+    layer_mapping <- layer$mapping
+    plot_mapping <- plot$mapping
+    # A layer can define its own x/y mappings and still inherit color grouping
+    # from the plot. Resolve each grouping aesthetic independently so that
+    # local mappings do not hide inherited color/fill mappings.
+    group_mapping <- layer_mapping$colour
+    if (is.null(group_mapping)) group_mapping <- layer_mapping$color
+    if (is.null(group_mapping)) group_mapping <- layer_mapping$fill
+    if (is.null(group_mapping)) group_mapping <- plot_mapping$colour
+    if (is.null(group_mapping)) group_mapping <- plot_mapping$color
+    if (is.null(group_mapping)) group_mapping <- plot_mapping$fill
     if (is.null(group_mapping)) next
     if (is.null(layer$mapping)) layer$mapping <- ggplot2::aes()
     layer$mapping$shape <- group_mapping

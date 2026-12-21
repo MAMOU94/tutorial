@@ -368,6 +368,7 @@ tryCatch({
       ggplot2::geom_point(data = plot_genes, size = 2.3, alpha = 1) +
       ggplot2::scale_color_manual(values = volcano_colors) +
       ggplot2::scale_shape_manual(values = volcano_shapes, guide = "none") +
+      ggplot2::guides(color = ggplot2::guide_legend(override.aes = list(shape = unname(volcano_shapes)))) +
       ggplot2::labs(title = paste(group_of_interest, "vs", reference_group, "— significance group", plot_index, "of", length(volcano_gene_groups)), x = "Log2 fold change", y = expression(-log[10]("adjusted p-value")), color = "Classification") +
       ggplot2::theme_minimal()
     if (show_volcano_thresholds) volcano <- volcano + ggplot2::geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "grey45") + ggplot2::geom_hline(yintercept = -log10(alpha_val), linetype = "dashed", color = "grey45")
