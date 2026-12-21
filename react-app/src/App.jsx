@@ -42276,6 +42276,11 @@ except Exception as _ngr_error:
     selectedDataRows,
     plotLabelStateByKey,
     result?.mode,
+    result?.reference_group,
+    result?.group_of_interest,
+    result?.volcano_legend_items,
+    result?.heatmap_condition_colors,
+    result?.heatmap_expression_colors,
     result?.test_type,
     result?.factor1,
     result?.factor2,
@@ -42367,6 +42372,7 @@ except Exception as _ngr_error:
         colorKey: String(entry.manualColorKey || entry.colorKey || existing?.colorKey || '').trim(),
         label: String(entry.label || safeKey),
         color: resolvedColor,
+        colorOverride: existing?.colorOverride === true,
         markType: existing?.markType || entry.markType,
         symbol: existing?.symbol || entry.symbol,
         lineType: existing?.lineType || entry.lineType,
@@ -42394,7 +42400,8 @@ except Exception as _ngr_error:
       if (safeEntry.id !== itemId) return safeEntry;
       return normalizeLegendItem({
         ...safeEntry,
-        color: String(nextColor || '').trim()
+        color: String(nextColor || '').trim(),
+        colorOverride: true
       }, index);
     });
     updateLegendPaletteForActiveContext({ items: nextItems });
