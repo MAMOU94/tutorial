@@ -17,7 +17,7 @@ import {
   UploadCloud, Palette, Upload, Info, FileQuestion, FileBarChart2, Code, FileCode, Eye, EyeOff, Play, PlusCircle, Globe, Terminal, MessageSquare, Brain, Type,
   SlidersHorizontal, BarChart3, BarChart2, ScatterChart, GitCompare, Grid2x2, Target,
   LayoutGrid, GitFork, GitBranch, Crosshair, Hash, Layers, Sliders, Database, FolderOpen, Folder, FolderClosed, FolderOpenDot, File as FileIcon,
-  FileArchive, FileAudio, FileImage, FileJson, FileSpreadsheet, FileType2, FileVideo,
+  FileArchive, FileAudio, FileImage, FileJson, FileSpreadsheet, FileType2, FileVideo, Container,
   Link2, Paperclip, Dna, Microscope, AlignJustify, CircuitBoard, FileSearch, AlertTriangle, Image as ImageIcon
 } from 'lucide-react';
 import TerminalComponent from './components/Terminal';
@@ -26,7 +26,10 @@ import PlotsGalleryPanel from './components/PlotsGalleryPanel';
 import PlotCompositionCanvas from './components/PlotCompositionCanvas';
 import EditorOpenedFilesBar from './components/EditorOpenedFilesBar';
 import DataExplorerAIAgent from './components/DataExplorerAIAgent.jsx';
+import useSnakemake from './hooks/useSnakemake';
 import useMicromamba from './hooks/useMicromamba';
+import GenomeBrowserPanel from './components/GenomeBrowserPanel';
+import VariantReviewPanel from './components/VariantReviewPanel';
 import CodeMirror from '@uiw/react-codemirror';
 import { r } from 'codemirror-lang-r';
 import { rLanguage } from 'codemirror-lang-r';
@@ -6435,9 +6438,9 @@ const RWrapperEditor = ({
             <p className="pl-11 text-xs text-[#a3a3a3]">{pendingFix.explanation}</p>
           )}
 
-          {/* Unified in-code diff: red area for deleted/edited, green area for added */}
+          {/* Unified in-code diff: red lines for deleted/edited, green lines for added, on a dark background */}
           {pendingFix.refLine !== undefined && (
-            <div className="overflow-hidden border border-[#303030] bg-[#141414] font-mono text-xs">
+            <div className="overflow-hidden border border-[#303030] bg-[#1a1a1a] font-mono text-xs">
               <div className="flex items-center justify-between border-b border-[#303030] bg-[#1b1b1b] px-4 py-2">
                 <div className="flex items-center gap-2">
                   <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-[#a3a3a3]" />
@@ -6458,8 +6461,8 @@ const RWrapperEditor = ({
               <div className="divide-y divide-[#292929] overflow-x-auto font-mono">
                 {/* Deleted / edited lines in RED area */}
                 {(pendingFix.userLine || '').split('\n').map((line, idx) => (
-                  <div key={`del-${idx}`} className="flex items-stretch bg-rose-950/40 hover:bg-rose-950/60 border-l-4 border-rose-500 transition-colors">
-                    <div className="w-10 shrink-0 select-none px-2 py-1.5 text-center text-xs text-rose-400 font-bold bg-rose-950/30 border-r border-rose-900/30">
+                  <div key={`del-${idx}`} className="flex items-stretch bg-transparent hover:bg-white/[0.04] border-l-4 border-rose-500 transition-colors">
+                    <div className="w-10 shrink-0 select-none px-2 py-1.5 text-center text-xs text-rose-400 font-bold bg-transparent border-r border-[#2a2a2a]">
                       -
                     </div>
                     <pre className="px-3 py-1.5 text-xs text-rose-200 font-mono flex-1 overflow-x-auto leading-relaxed">
@@ -6470,8 +6473,8 @@ const RWrapperEditor = ({
 
                 {/* Added / corrected lines in GREEN area */}
                 {((pendingFix.aiText || pendingFix.refLine || pendingFix.text) || '').split('\n').map((line, idx) => (
-                  <div key={`add-${idx}`} className="flex items-stretch bg-emerald-950/40 hover:bg-emerald-950/60 border-l-4 border-emerald-500 transition-colors">
-                    <div className="w-10 shrink-0 select-none px-2 py-1.5 text-center text-xs text-emerald-400 font-bold bg-emerald-950/30 border-r border-emerald-900/30">
+                  <div key={`add-${idx}`} className="flex items-stretch bg-transparent hover:bg-white/[0.04] border-l-4 border-emerald-500 transition-colors">
+                    <div className="w-10 shrink-0 select-none px-2 py-1.5 text-center text-xs text-emerald-400 font-bold bg-transparent border-r border-[#2a2a2a]">
                       +
                     </div>
                     <pre className="px-3 py-1.5 text-xs text-emerald-200 font-mono flex-1 overflow-x-auto leading-relaxed font-semibold">
@@ -7947,9 +7950,17 @@ const BUILTIN_THEME_OPTIONS = [
     id: 'ayu-dark',
     kind: 'builtin',
     label: 'Dark Theme',
-    description: 'A dark interface with bright colors and a dark background.',
+    description: 'A dark interface with crisp contrast and low-glare surfaces.',
     isDark: true,
-    preview: 'linear-gradient(135deg, #0b0e14 0%, #151a21 50%, #242936 100%)'
+    preview: 'linear-gradient(135deg, #141414 0%, #1c1c1c 50%, #262626 100%)'
+  },
+  {
+    id: 'cursor-light',
+    kind: 'builtin',
+    label: 'Light Theme',
+    description: 'A clean light interface with crisp dark typography and visible icons.',
+    isDark: false,
+    preview: 'linear-gradient(135deg, #ffffff 0%, #f3f3f5 50%, #e4e4e9 100%)'
   }
 ];
 
@@ -13717,6 +13728,9 @@ function App() {
   const [rConsoleWindow, setRConsoleWindow] = useState({ isOpen: false, minimized: false });
   const [isLateralPanelOpen, setIsLateralPanelOpen] = useState(false);
   const [activeLateralPanel, setActiveLateralPanel] = useState('ai');
+  const [hasOpenedGenomeBrowser, setHasOpenedGenomeBrowser] = useState(false);
+  const [hasOpenedVariantReview, setHasOpenedVariantReview] = useState(false);
+  const pendingVariantLocusRef = useRef('');
   const [isFqcAiOpen, setIsFqcAiOpen] = useState(false);
   const [fqcAiMode, setFqcAiMode] = useState('fastqc');
   const fqcAiClearRef = useRef(null);
@@ -15486,6 +15500,25 @@ function App() {
     } finally {
       setFileReaderLoading(false);
     }
+  }, []);
+
+  const handleOpenTextInFileReader = useCallback((name, content) => {
+    const text = String(content || '');
+    setFileReaderError('');
+    setFileReaderLoading(false);
+    setFileReaderDraftContent(text);
+    setFileReaderDocument({
+      name: String(name || 'Variant review.txt'),
+      filePath: String(name || 'Variant review.txt'),
+      extension: '.txt',
+      content: text,
+      viewerType: 'text'
+    });
+    setFileReaderEditing(false);
+    setFileReaderSaveStatus('');
+    setActiveLateralPanel('file_reader');
+    setIsLateralPanelOpen(true);
+    return { success: true };
   }, []);
 
   const handleSaveAgentInstructions = useCallback(async () => {
@@ -18962,14 +18995,14 @@ ${historyContext || '(none)'}`;
           </div>
         </div>
 
-        <div className={`mt-2 overflow-auto rounded-xl border border-[#262626] bg-[#101010] ${compact ? 'max-h-28' : 'max-h-44'}`}>
+        <div className={`mt-2 overflow-auto rounded-xl border border-[#262626] bg-[#181818] ${compact ? 'max-h-28' : 'max-h-44'}`}>
           {rIdePendingChange.diffLines.map((line, lineIndex) => {
             const isAdd = line.type === 'add';
             const isDel = line.type === 'del';
             const rowClass = isAdd
-              ? 'bg-emerald-500/15 text-emerald-200'
+              ? 'text-emerald-300'
               : isDel
-                ? 'bg-rose-500/15 text-rose-200'
+                ? 'text-rose-300'
                 : 'text-slate-300';
             return (
               <div
@@ -30906,6 +30939,7 @@ except Exception as _ngr_error:
     const useDark = Boolean(activeThemeOption?.isDark);
     root.classList.toggle('dark', useDark);
     root.classList.toggle('theme-ayu-dark', theme === 'ayu-dark');
+    root.classList.toggle('theme-light', theme === 'cursor-light');
     root.classList.remove('theme-vscode-darkblue');
     root.classList.remove('theme-vscode-imported');
     clearImportedThemeCssVariables(root);
@@ -30933,7 +30967,7 @@ except Exception as _ngr_error:
   }, [colorScheme]);
 
   const cycleTheme = () => {
-    setTheme('ayu-dark');
+    setTheme((currentTheme) => (currentTheme === 'cursor-light' ? 'ayu-dark' : 'cursor-light'));
   };
 
   const removeImportedTheme = useCallback((themeId) => {
@@ -34182,11 +34216,18 @@ except Exception as _ngr_error:
               ? response.result.volcano_plot_images : [response.result?.volcano_plot_image];
             const heatmapImages = Array.isArray(response.result?.heatmap_images) && response.result.heatmap_images.length
               ? response.result.heatmap_images : [response.result?.heatmap_image];
+            const qcImages = Array.isArray(response.result?.qc_plot_images) ? response.result.qc_plot_images : [];
+            const qcTitles = Array.isArray(response.result?.qc_plot_titles) ? response.result.qc_plot_titles : [];
             const refreshTarget = String(response.result?.plot_refresh_target || '');
             const refreshIndex = Number(response.result?.plot_refresh_index) || 1;
             const volcanoTotal = Number(response.result?.volcano_plot_total) || volcanoImages.length;
             const heatmapTotal = Number(response.result?.heatmap_plot_total) || heatmapImages.length;
             const plots = Object.fromEntries([
+              ...qcImages.map((image, index) => [
+                `qc-${index + 1}`,
+                String(qcTitles[index] || `Exploratory QC plot ${index + 1}`),
+                image
+              ]),
               ...volcanoImages.map((image, index) => {
                 const group = refreshTarget === 'deseq2_volcano_plot' ? refreshIndex : index + 1;
                 return [`volcano-${group}`, `Volcano plot · significance group ${group} of ${volcanoTotal}`, image];
@@ -34201,6 +34242,8 @@ except Exception as _ngr_error:
             }));
             setDeseq2Results({
               tables,
+              summaryRows: Array.isArray(response.result?.summary_rows) ? response.result.summary_rows : [],
+              conclusion: String(response.result?.conclusion || ''),
               plots: refreshTarget ? { ...(deseq2Results?.plots || {}), ...plots } : plots,
               error: Object.keys(tables).length ? '' : 'The DESeq2 wrapper returned no result tables.',
               loading: false
@@ -38778,11 +38821,15 @@ except Exception as _ngr_error:
     { key: 'model_memory', label: 'Model Memory', icon: CircuitBoard },
     { key: 'file_reader', label: 'File Reader', icon: FileSearch },
     { key: 'fqc', label: 'Quality Control', icon: null },
+    { key: 'genome_browser', label: 'IGV', icon: null },
+    { key: 'variant_review', label: 'Variant Review', icon: null },
     { key: 'theme', label: 'Theme', icon: Palette }
   ];
   const activeLateralPanelMeta = lateralPanelItems.find((item) => item.key === activeLateralPanel) || lateralPanelItems[0];
   const ActiveLateralIcon = activeLateralPanelMeta.icon;
   const isConsoleLateralPanelOpen = isLateralPanelOpen && activeLateralPanel === 'console';
+  const isGenomeBrowserPanelOpen = isLateralPanelOpen && activeLateralPanel === 'genome_browser';
+  const isVariantReviewPanelOpen = isLateralPanelOpen && activeLateralPanel === 'variant_review';
   const chooseRWrapper = (nextType) => {
     setIsRWrapperMenuOpen(false);
     setIsBiostatWrapperSubmenuOpen(false);
@@ -38817,6 +38864,11 @@ except Exception as _ngr_error:
     return { x: clampedX, y: clampedY };
   }, []);
   const handleLateralPanelToggle = (panelKey) => {
+    if (panelKey === 'genome_browser') {
+      // Keep the IGV instance mounted after first use so switching tools does not reload it.
+      setHasOpenedGenomeBrowser(true);
+    }
+    if (panelKey === 'variant_review') setHasOpenedVariantReview(true);
     if (panelKey === 'plot_editor') {
       if (selectedImage && !selectedImage.galleryEmbedded && selectedImage.editable !== false) {
         window.dispatchEvent(new Event('plot-editor-close'));
@@ -38912,12 +38964,13 @@ except Exception as _ngr_error:
     handleMicromambaMenuToggle,
     handleOpenMicromambaEnvScript
   } = useMicromamba();
+  const snakemakeStatus = useSnakemake();
 
   const handleSaveMicromambaEnvScript = useCallback(async () => {
     const environmentName = String(fileReaderDocument?.micromambaEnvironmentName || '').trim();
     if (!environmentName || !fileReaderDocument?.isMicromambaEnvScript) return;
     if (!window.electronAPI?.saveMicromambaEnvScript) {
-      setFileReaderError('Saving Micromamba environment scripts is unavailable in this build.');
+      setFileReaderError('Saving environment scripts is unavailable in this build.');
       return;
     }
     setFileReaderError('');
@@ -38959,7 +39012,7 @@ except Exception as _ngr_error:
       appendFastqcLog(`${result?.error || 'FastQC could not start.'}\n`);
       if (result?.needsEnvironment) {
         window.alert(result.managerMissing
-          ? 'Micromamba, mamba, or conda was not found. Install Micromamba, then run FastQC again.'
+          ? 'No supported bioinformatics environment manager was found. Configure one, then run FastQC again.'
           : 'The FastQC environment is missing. Run FastQC again to create it.');
       }
     } catch (error) {
@@ -38986,7 +39039,7 @@ except Exception as _ngr_error:
       setIsFastqcRunning(false);
       if (result?.needsEnvironment) {
         if (result.managerMissing) {
-          window.alert('Micromamba, mamba, or conda was not found. Install Micromamba, then run FastQC again.');
+          window.alert('No supported bioinformatics environment manager was found. Configure one, then run FastQC again.');
           return;
         }
         if (!window.confirm('The fastq_quality environment is missing FastQC. Create it now?')) return;
@@ -39264,7 +39317,7 @@ except Exception as _ngr_error:
         return;
       }
       if (!status?.environmentManager) {
-        window.alert('Micromamba, mamba, or conda was not found. Install Micromamba, then press Run again to create this analysis environment.');
+        window.alert('No supported bioinformatics environment manager was found. Configure one, then press Run again to prepare this analysis environment.');
         return;
       }
       const missing = [
@@ -39300,7 +39353,7 @@ except Exception as _ngr_error:
       appendEccDnaFinderLog(`${result?.error || 'Failed to start ecc_finder.'}\n`);
       if (result?.needsDependencies) {
         window.alert(result.environmentManagerMissing
-          ? 'Micromamba, mamba, or conda is required to create the ecc_finder environment.'
+          ? 'A supported bioinformatics environment manager is required to create the ecc_finder environment.'
           : 'The ecc_finder dependencies are missing. Press Run again to create the environment.');
       }
     } catch (error) {
@@ -39736,6 +39789,32 @@ except Exception as _ngr_error:
     }
   }, [activeLateralPanel, isFilesOverlayOpen, isLateralPanelOpen, loadWorkspaceEntries, workspaceEntriesByPath]);
 
+  useEffect(() => {
+    if (isGenomeBrowserPanelOpen && !hasOpenedGenomeBrowser) {
+      setHasOpenedGenomeBrowser(true);
+    }
+  }, [hasOpenedGenomeBrowser, isGenomeBrowserPanelOpen]);
+
+  useEffect(() => {
+    const handleOpenVariantLocus = (event) => {
+      const locus = String(event?.detail?.locus || '').trim();
+      if (!locus) return;
+      pendingVariantLocusRef.current = locus;
+      setHasOpenedGenomeBrowser(true);
+      setActiveLateralPanel('genome_browser');
+      setIsLateralPanelOpen(true);
+    };
+    window.addEventListener('app-open-variant-locus', handleOpenVariantLocus);
+    return () => window.removeEventListener('app-open-variant-locus', handleOpenVariantLocus);
+  }, []);
+
+  useEffect(() => {
+    if (!isGenomeBrowserPanelOpen || !pendingVariantLocusRef.current) return;
+    const locus = pendingVariantLocusRef.current;
+    pendingVariantLocusRef.current = '';
+    requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('igv-goto-locus', { detail: { locus } })));
+  }, [isGenomeBrowserPanelOpen]);
+
   const openExternalPanel = (targetUrl, provider = 'browser') => {
     window.electronAPI?.openExtensionBrowser?.(targetUrl, '', false, provider);
   };
@@ -39762,6 +39841,7 @@ except Exception as _ngr_error:
     }
   };
   const renderLateralPanelContent = (panelKey = activeLateralPanel) => {
+    if (panelKey === 'genome_browser') return null;
     if (panelKey === 'file_reader') {
       return (
         <div className="h-full min-h-0 flex flex-col">
@@ -44365,7 +44445,7 @@ except Exception as _ngr_error:
                             />
                           </VariableField>
                           {manualKmeansVerificationEnabled ? (
-                            <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-700/60 bg-emerald-50/70 dark:bg-emerald-900/20 px-4 py-3">
+                            <div className="rounded-xl border border-emerald-200/70 dark:border-emerald-700/60 px-4 py-3">
                               <div className="text-[11px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                                 Manual K Selection
                               </div>
@@ -44438,7 +44518,7 @@ except Exception as _ngr_error:
                     </div>
                   )}
                   {['pca', 'pca_biplot'].includes(multivariateSubMode) && pcaAutoClusteringEnabled && hasSelectedMultivariateClassVariable && (
-                    <div className="text-[11px] text-amber-700 dark:text-amber-200 rounded-lg border border-amber-100 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-900/20 p-3">
+                    <div className="text-[11px] text-amber-700 dark:text-amber-200 rounded-lg border border-amber-100 dark:border-amber-800 p-3">
                       Auto-clustering is enabled, but it is ignored because a Color Group is selected. Choose `None` in Color Group to use auto-clustering.
                     </div>
                   )}
@@ -45937,7 +46017,7 @@ except Exception as _ngr_error:
 
                 {eccDnaFinderStatus && !eccDnaFinderStatus.environmentManager && (
                   <div className="rounded-xl border border-amber-300/60 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs font-semibold text-amber-800 dark:text-amber-100">
-                    Conda, mamba, or micromamba is not available on PATH. Install one of them, then use Install Dependencies to create the <span className="font-mono">ecc_finder</span> environment from <span className="font-mono">tools/ecc_finder/ecc_finder.yaml</span>.
+                    A supported bioinformatics environment manager is not available. Configure one, then use Install Dependencies to create the <span className="font-mono">ecc_finder</span> environment from <span className="font-mono">tools/ecc_finder/ecc_finder.yaml</span>.
                   </div>
                 )}
 
@@ -46242,9 +46322,6 @@ except Exception as _ngr_error:
                       <section key={`rna-seq-input-${input.id}`} className="space-y-2">
                         <div className="flex items-center justify-between gap-3">
                           <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">{input.title}</h3>
-                          <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
-                            {input.isExcel ? `${input.sheets.length} ${input.sheets.length === 1 ? 'DEM sheet' : 'DEM sheets'}` : 'DEM data'}
-                          </span>
                         </div>
                         {input.isExcel ? (
                           <div className="rna-seq-sheet-select">
@@ -46264,9 +46341,8 @@ except Exception as _ngr_error:
                         )}
                       </section>
                     ))}
-                    <section className="lg:col-span-2 rounded-lg border border-[#292929] bg-[#111] p-3">
+                    <section className="lg:col-span-2 rounded-lg border border-[#292929] p-3">
                       <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#a3a3a3]">Significant gene plots</div>
-                      <div className="mb-2 text-[10px] font-semibold text-[#777]">Each plot takes the next ranked genes from each direction. These per-plot counts apply to volcano plots and heatmaps.</div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                         {[
                           ['Number of volcano plots', rnaSeqVolcanoPlotCount, setRnaSeqVolcanoPlotCount, 1, 10],
@@ -46657,7 +46733,7 @@ except Exception as _ngr_error:
       <header className="fixed top-0 left-14 right-0 z-[220] h-12 border-b border-[#242424] bg-[#141414]">
         <div className="h-full px-3 sm:px-4 flex items-center gap-1 overflow-visible">
           <div ref={topMenuRef} className="relative flex items-center gap-0.5 shrink-0">
-            {['File', 'Database', 'View', 'Help'].map((label) => {
+            {['File', 'Database'].map((label) => {
               const isFileMenu = label === 'File';
               const isDatabaseMenu = label === 'Database';
               const isActive = isDatabaseMenu ? databasePanelOpen : activeTopMenu === label;
@@ -46736,6 +46812,13 @@ except Exception as _ngr_error:
                 </div>
               );
             })}
+            <span
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] text-[#a3a3a3]"
+              title="Container extensions"
+              aria-label="Container extensions"
+            >
+              <Container size={15} strokeWidth={1.8} />
+            </span>
             <input
               ref={lateralUploadInputRef}
               type="file"
@@ -46897,7 +46980,7 @@ except Exception as _ngr_error:
             )}
           </div>
 
-          <div className="relative shrink-0">
+          <div className="relative flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={handleMicromambaMenuToggle}
@@ -46914,6 +46997,20 @@ except Exception as _ngr_error:
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${micromambaStatus === null ? 'bg-[#555555]' : micromambaStatus.found ? 'bg-[#4ec9b0]' : 'bg-[#f14c4c]'}`} />
               <ChevronDown size={11} />
             </button>
+            <span
+              title={snakemakeStatus === null
+                ? 'Checking Snakemake installation'
+                : snakemakeStatus.found
+                  ? `Snakemake ${snakemakeStatus.version} is installed`
+                  : snakemakeStatus.error || 'Snakemake is not installed'}
+              className="inline-flex h-8 items-center gap-1.5 px-1 text-[11px] font-medium text-[#a3a3a3]"
+            >
+              <span>Snakemake</span>
+              <span
+                aria-label={snakemakeStatus?.found ? 'installed' : snakemakeStatus === null ? 'checking' : 'not installed'}
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${snakemakeStatus === null ? 'bg-[#555555]' : snakemakeStatus.found ? 'bg-[#4ec9b0]' : 'bg-[#f14c4c]'}`}
+              />
+            </span>
             {isMicromambaMenuOpen && (
               <div role="menu" aria-label="Micromamba environments" className="absolute left-0 top-full z-[260] mt-1 w-72 max-w-[calc(100vw-24px)] overflow-hidden rounded-[8px] border border-[#262626] bg-[#161616] shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
                 <div className="border-b border-[#242424] bg-[#141414] px-3 py-2">
@@ -47060,7 +47157,7 @@ except Exception as _ngr_error:
           ...(cliShellHeight != null ? { height: `${cliShellHeight}px` } : {}),
           maxHeight: `calc(100vh - ${CLI_SHELL_TOP_OFFSET + CLI_SHELL_BOTTOM_MARGIN}px)`
         }}
-        className={`fixed left-14 right-2 md:right-3 top-12 z-[150] h-[min(42vh,380px)] overflow-hidden rounded-none border border-[#222222] bg-[#121212] shadow-2xl transform-gpu will-change-transform transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${showCliTerminal
+        className={`fixed left-14 right-2 md:right-3 top-12 z-[150] h-[min(42vh,380px)] overflow-hidden rounded-none border border-[#222222] bg-[#121212] p-3 md:p-4 shadow-2xl transform-gpu will-change-transform transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${showCliTerminal
           ? 'translate-x-0 opacity-100 pointer-events-auto'
           : '-translate-x-full opacity-0 pointer-events-none'
           }`}
@@ -47279,7 +47376,7 @@ except Exception as _ngr_error:
                     ? renderPlotEditorIcon(18)
                     : ItemIcon
                       ? <ItemIcon size={18} />
-                      : <span className="text-[10px] font-bold uppercase tracking-[0.03em]">{item.key === 'fqc' ? 'FQC' : item.key.toUpperCase()}</span>
+                      : <span className={`${item.key === 'genome_browser' ? 'text-[12px]' : 'text-[10px]'} font-bold uppercase tracking-[0.03em]`}>{item.key === 'fqc' ? 'FQC' : item.key === 'genome_browser' ? 'IGV' : item.key === 'variant_review' ? 'VCF' : item.key.toUpperCase()}</span>
                   }
                   {item.key === 'plots' && generatedPlots.length > 0 && (
                     <span className="absolute -right-1 -top-1 min-w-4 h-4 rounded-full border px-1 text-[9px] font-semibold leading-[14px] shadow-[0_1px_4px_rgba(0,0,0,0.7)]" style={{ backgroundColor: '#bdbdbd', borderColor: '#f0f0f0', color: '#111111' }}>
@@ -47301,7 +47398,7 @@ except Exception as _ngr_error:
 
       {/* Sliding Lateral Panel */}
       <div
-        className={`fixed left-14 top-12 z-[150] transform-gpu will-change-transform transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${activeLateralPanel === 'console' || activeLateralPanel === 'plots' || activeLateralPanel === 'file_reader' || activeLateralPanel === 'fqc'
+        className={`fixed left-14 top-12 z-[150] transform-gpu will-change-transform transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${activeLateralPanel === 'console' || activeLateralPanel === 'plots' || activeLateralPanel === 'file_reader' || activeLateralPanel === 'fqc' || activeLateralPanel === 'genome_browser' || activeLateralPanel === 'variant_review'
           ? 'right-2 md:right-3 h-[calc(100vh-3rem)]'
           : 'h-[calc(100vh-3rem)] w-[min(92vw,400px)]'
           } ${isLateralPanelOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : '-translate-x-full opacity-0 pointer-events-none'
@@ -47314,14 +47411,16 @@ except Exception as _ngr_error:
               ? 'research-model-panel-theme'
               : ''}`}
         >
-          <div className={`flex shrink-0 items-center gap-2 border-b ${activeLateralPanel === 'console' ? 'justify-between h-[34px] px-3 border-[#242424] bg-[#141414]' : 'justify-start px-4 py-3 border-[#262626]'}`}>
+          <div className={`flex shrink-0 items-center gap-2 border-b ${activeLateralPanel === 'console' || activeLateralPanel === 'genome_browser' || activeLateralPanel === 'variant_review' ? 'justify-between h-[34px] px-3 border-[#242424] bg-[#141414]' : 'justify-start px-4 py-3 border-[#262626]'}`}>
             <div className="flex items-center gap-2 min-w-0">
               {ActiveLateralIcon
-                ? <ActiveLateralIcon size={activeLateralPanel === 'console' ? 14 : 15} className={activeLateralPanel === 'console' ? 'text-[#a3a3a3] shrink-0' : 'text-zinc-300 shrink-0'} />
-                : activeLateralPanelMeta.key !== 'fqc' && <span className="text-[10px] font-black uppercase tracking-[0.03em] text-zinc-300 shrink-0">{activeLateralPanelMeta.key}</span>
+                ? <ActiveLateralIcon size={activeLateralPanel === 'console' || activeLateralPanel === 'genome_browser' || activeLateralPanel === 'variant_review' ? 14 : 15} className={activeLateralPanel === 'console' || activeLateralPanel === 'genome_browser' || activeLateralPanel === 'variant_review' ? 'text-[#a3a3a3] shrink-0' : 'text-zinc-300 shrink-0'} />
+                : activeLateralPanel === 'genome_browser' || activeLateralPanel === 'variant_review'
+                  ? <Dna size={14} className="shrink-0 text-[#a3a3a3]" />
+                  : activeLateralPanelMeta.key !== 'fqc' && <span className="text-[10px] font-black uppercase tracking-[0.03em] text-zinc-300 shrink-0">{activeLateralPanelMeta.key}</span>
               }
-              <span className={activeLateralPanel === 'console' ? 'text-[11.5px] font-normal tracking-wide text-[#c4c4c4] truncate' : 'text-xs font-bold uppercase tracking-[0.14em] text-zinc-200 truncate'}>
-                {activeLateralPanelMeta.label}
+              <span className={activeLateralPanel === 'console' || activeLateralPanel === 'genome_browser' || activeLateralPanel === 'variant_review' ? 'text-[11.5px] font-normal tracking-wide text-[#c4c4c4] truncate' : 'text-xs font-bold uppercase tracking-[0.14em] text-zinc-200 truncate'}>
+                {activeLateralPanel === 'genome_browser' ? 'Genomic Browser' : activeLateralPanelMeta.label}
               </span>
             </div>
             {activeLateralPanel === 'fqc' && (
@@ -47374,17 +47473,27 @@ except Exception as _ngr_error:
                 setIsFilesOverlayOpen(false);
                 setIsLateralPanelOpen(false);
               }}
-              className={`${activeLateralPanel === 'fqc' ? '' : 'ml-auto'} shrink-0 cursor-pointer transition-colors ${activeLateralPanel === 'console' ? 'p-1 rounded-[4px] text-[#858585] hover:text-[#ececec] hover:bg-[#222222]' : 'p-1.5 rounded-xl border border-[#262626] bg-[#141414] text-zinc-400 hover:text-white hover:bg-[#3a3a3a] hover:border-[#555555] shadow-sm'}`}
+              className={`${activeLateralPanel === 'fqc' ? '' : 'ml-auto'} shrink-0 cursor-pointer transition-colors ${activeLateralPanel === 'console' || activeLateralPanel === 'genome_browser' || activeLateralPanel === 'variant_review' ? 'p-1 rounded-[4px] text-[#858585] hover:text-[#ececec] hover:bg-[#222222]' : 'p-1.5 rounded-xl border border-[#262626] bg-[#141414] text-zinc-400 hover:text-white hover:bg-[#3a3a3a] hover:border-[#555555] shadow-sm'}`}
               title="Close panel"
             >
               <X size={14} />
             </button>
           </div>
-          <div className={`flex-1 min-h-0 custom-scrollbar ${activeLateralPanel === 'console' || activeLateralPanel === 'plots' || activeLateralPanel === 'file_reader' || activeLateralPanel === 'fqc'
-            ? activeLateralPanel === 'file_reader' ? 'overflow-hidden p-0' : activeLateralPanel === 'fqc' ? 'overflow-hidden p-3 md:p-4' : activeLateralPanel === 'console' ? 'overflow-visible p-3 md:p-4' : 'overflow-hidden p-3 md:p-4'
+          <div className={`flex-1 min-h-0 custom-scrollbar ${activeLateralPanel === 'console' || activeLateralPanel === 'plots' || activeLateralPanel === 'file_reader' || activeLateralPanel === 'fqc' || activeLateralPanel === 'genome_browser' || activeLateralPanel === 'variant_review'
+            ? activeLateralPanel === 'file_reader' || activeLateralPanel === 'genome_browser' || activeLateralPanel === 'variant_review' ? 'overflow-hidden p-0' : activeLateralPanel === 'fqc' ? 'overflow-hidden p-3 md:p-4' : activeLateralPanel === 'console' ? 'overflow-visible p-3 md:p-4' : 'overflow-hidden p-3 md:p-4'
             : 'overflow-y-auto p-4'
             }`}>
-            {isLateralPanelOpen ? renderLateralPanelContent() : null}
+            {(hasOpenedGenomeBrowser || isGenomeBrowserPanelOpen) && (
+              <div className={isGenomeBrowserPanelOpen ? 'h-full min-h-0 p-3 md:p-4' : 'hidden'}>
+                <GenomeBrowserPanel />
+              </div>
+            )}
+            {(hasOpenedVariantReview || isVariantReviewPanelOpen) && (
+              <div className={isVariantReviewPanelOpen ? 'h-full min-h-0 p-3 md:p-4' : 'hidden'}>
+                <VariantReviewPanel onOpenTextInFileReader={handleOpenTextInFileReader} />
+              </div>
+            )}
+            {isLateralPanelOpen && activeLateralPanel !== 'genome_browser' && activeLateralPanel !== 'variant_review' ? renderLateralPanelContent() : null}
           </div>
         </div>
       </div>
@@ -55988,7 +56097,7 @@ except Exception as _ngr_error:
                 className={`relative h-full w-full overflow-hidden rounded-none shadow-2xl flex flex-col ${isRTheme
                   ? 'border border-cyan-900/45 bg-[#071428]'
                   : isAyuDarkTheme
-                    ? 'border border-[#363f52]/90 bg-[#11151d]'
+                    ? 'border border-[#262626] bg-[#141414]'
                     : 'border border-slate-200/70 dark:border-slate-700/60 bg-white dark:bg-[#0d1117]'
                   }`}
               >
@@ -56208,7 +56317,7 @@ except Exception as _ngr_error:
                         </h4>
                         <p className={`mt-1 text-xs ${isRShellTheme ? 'text-slate-300/75' : 'text-slate-500 dark:text-slate-400'
                           }`}>
-                          Dark Theme is the only available built-in theme.
+                          Choose between Dark Theme and Light Theme.
                         </p>
                       </div>
                     </div>

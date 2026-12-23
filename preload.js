@@ -103,6 +103,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setRVersion: (version) => ipcRenderer.invoke('set-r-version', version),
   updateRVersion: () => ipcRenderer.invoke('update-r-version'),
   listWorkspaceEntries: (relativePath = '') => ipcRenderer.invoke('list-workspace-entries', relativePath),
+  listIgvWorkspaceResults: () => ipcRenderer.invoke('list-igv-workspace-results'),
   openWorkspaceEntry: (relativePath = '') => ipcRenderer.invoke('open-workspace-entry', relativePath),
   readFileContent: (absolutePath) => ipcRenderer.invoke('read-file-content', absolutePath),
   openFileReader: (absolutePath = '') => ipcRenderer.invoke('open-file-reader', absolutePath),
@@ -379,6 +380,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   selectFastqFolder: () => ipcRenderer.invoke('select-fastq-folder'),
   installFastqcEnvironment: () => ipcRenderer.invoke('install-fastqc-environment'),
   runFastQC: (payload) => ipcRenderer.invoke('run-fastqc', payload),
+  selectVariantVcf: () => ipcRenderer.invoke('select-variant-vcf'),
+  getVariantReviewStatus: () => ipcRenderer.invoke('get-variant-review-status'),
+  installVariantReviewTools: () => ipcRenderer.invoke('install-variant-review-tools'),
+  runVariantReview: (payload) => ipcRenderer.invoke('run-variant-review', payload),
+  stopVariantReview: () => ipcRenderer.invoke('stop-variant-review'),
+  onVariantReviewOutput: (callback) => {
+    const listener = (event, data) => callback(data);
+    ipcRenderer.on('variant-review-output', listener);
+    return () => ipcRenderer.removeListener('variant-review-output', listener);
+  },
   scanFastqcReports: () => ipcRenderer.invoke('scan-fastqc-reports'),
   readFastqcHtml: (filePath) => ipcRenderer.invoke('read-fastqc-html', filePath),
   exportFastqcAnalysisReport: (payload) => ipcRenderer.invoke('export-fastqc-analysis-report', payload),

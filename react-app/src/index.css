@@ -5575,13 +5575,13 @@
 
 .regression-compact-theme .regression-compact-panel,
 .regression-compact-theme .regression-compact-header {
-  background: #131313 !important;
+  background: transparent !important;
   border-color: rgba(255, 255, 255, 0.08) !important;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: none !important;
 }
 
 .regression-compact-theme .regression-compact-panel input {
-  background: #0d0d12 !important;
+  background: transparent !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
   color: #e9feff !important;
 }
@@ -6432,6 +6432,1018 @@ textarea:-webkit-autofill:focus {
   border: 1px solid #3b3b3b !important;
 }
 
+/* Keep Variant Review on the flat Cursor dark surfaces, outside the legacy glass controls. */
+.app-shell .variant-review-panel :where([class*="border-"], .border):not(.animate-spin):not([data-vr-accent]) {
+  border-color: #242424 !important;
+}
+
+.app-shell .variant-review-panel :where(button):not(:disabled) {
+  border: 0 !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+}
+
+.app-shell .variant-review-panel :where(button.vr-btn-primary):not(:disabled) {
+  background-color: #0e639c !important;
+  color: #ffffff !important;
+}
+
+.app-shell .variant-review-panel :where(button.vr-btn-primary):not(:disabled):hover {
+  background-color: #1177bb !important;
+}
+
+.app-shell .variant-review-panel :where(button):not(:disabled):hover {
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+.app-shell .variant-review-panel input[type="text"],
+.app-shell .variant-review-panel input[type="number"],
+.app-shell .variant-review-panel select {
+  border: 0 !important;
+  border-radius: 2px;
+  background-color: #202020 !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  color: #e2e2e2 !important;
+  color-scheme: dark;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.app-shell .variant-review-panel input[type="text"]:hover,
+.app-shell .variant-review-panel input[type="number"]:hover,
+.app-shell .variant-review-panel select:hover {
+  background-color: #282828 !important;
+  box-shadow: none !important;
+}
+
+.app-shell .variant-review-panel input[type="text"]:focus,
+.app-shell .variant-review-panel input[type="number"]:focus,
+.app-shell .variant-review-panel select:focus {
+  background-color: #282828 !important;
+  box-shadow: inset 0 0 0 1px #3794ff !important;
+  outline: none !important;
+}
+
+.app-shell .variant-review-panel select option {
+  background: #141414 !important;
+  color: #d4d4d4 !important;
+}
+
+.app-shell .variant-review-panel input::placeholder {
+  color: #707070 !important;
+}
+
 .sql-result-grid tbody tr:nth-child(even) {
   background: #191919;
+}
+
+/* Genome Browser: Cursor-style dark controls */
+@layer components {
+  .app-shell .genome-browser-panel .gb-toolbar {
+    border-bottom: 1px solid #2b2b2b !important;
+    background: #181818 !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-tracks-bar {
+    border-bottom: 1px solid #252525 !important;
+    background: #181818 !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-select {
+    appearance: none;
+    border: 1px solid #2e2e2e !important;
+    border-radius: 6px !important;
+    background: #1f1f1f !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    color: #cccccc !important;
+    color-scheme: dark;
+    outline: none !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-select:hover:not(:disabled) {
+    border-color: #3c3c3c !important;
+    background: #252526 !important;
+    box-shadow: none !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-select:focus {
+    border-color: #007fd4 !important;
+    box-shadow: 0 0 0 2px rgba(0, 127, 212, 0.28) !important;
+    outline: none !important;
+  }
+
+  .app-shell .genome-browser-panel button {
+    box-shadow: none !important;
+    filter: none !important;
+  }
+
+  .app-shell .genome-browser-panel button:hover {
+    box-shadow: none !important;
+    filter: none !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-button {
+    border: 1px solid #2e2e2e !important;
+    background: #1f1f1f !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    color: #cccccc !important;
+    transform: none !important;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-button:hover:not(:disabled) {
+    border-color: #3c3c3c !important;
+    background: #252526 !important;
+    box-shadow: none !important;
+    color: #ffffff !important;
+    transform: none !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-button:active:not(:disabled) {
+    transform: none !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-button:focus-visible {
+    border-color: #007fd4 !important;
+    box-shadow: 0 0 0 2px rgba(0, 127, 212, 0.28) !important;
+    outline: none !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-chip {
+    border: 1px solid #2e2e2e !important;
+    background: #1f1f1f !important;
+    color: #c8c8c8 !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-chip-format {
+    background: #252526 !important;
+    color: #4daafc !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-icon-button {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-icon-button:hover:not(:disabled) {
+    background: #2a2d2e !important;
+    box-shadow: none !important;
+    color: #ffffff !important;
+    transform: none !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-icon-button-danger:hover:not(:disabled) {
+    background: #3a2626 !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-error-banner {
+    border-bottom: 1px solid #3c2a2a !important;
+    background: #211a1a !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-state-icon {
+    border: 1px solid #3c2a2a !important;
+    background: #211a1a !important;
+    box-shadow: none !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-drop-hint {
+    border: 1px solid #2e2e2e !important;
+    background: rgba(24, 24, 24, 0.95) !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+  }
+
+  .app-shell .genome-browser-panel .gb-drop-overlay {
+    border: 2px dashed rgba(55, 148, 255, 0.6) !important;
+    background: rgba(24, 24, 24, 0.92) !important;
+  }
+}
+
+/* =========================================================
+   Light Theme — Cursor Light
+   High-contrast dark typography, crisp logo/icon visibility,
+   flat layered light surfaces matching the Dark Theme design.
+   ========================================================= */
+:root.theme-light {
+  color-scheme: light;
+  --primary-rgb: 9 105 218;
+  --primary-foreground-rgb: 255 255 255;
+  --secondary-rgb: 100 116 139;
+  --secondary-foreground-rgb: 24 24 27;
+  --accent-rgb: 13 148 136;
+  --accent-foreground-rgb: 255 255 255;
+  --background-rgb: 246 246 248;
+  --surface-rgb: 255 255 255;
+  --foreground-rgb: 24 24 27;
+  --border-rgb: 220 220 224;
+  --gradient-start: #0969da;
+  --gradient-end: #0f766e;
+  --panel-bg: rgba(255, 255, 255, 0.96);
+  --panel-border: #dcdce0;
+  --panel-border-strong: rgba(9, 105, 218, 0.42);
+  --panel-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+  --surface-bg: #f3f3f5;
+  --surface-border: #e0e0e5;
+  --surface-border-hover: #cbcbd2;
+  --surface-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+  --surface-shadow-hover: 0 6px 16px rgba(15, 23, 42, 0.1);
+  --focus-ring: rgba(9, 105, 218, 0.2);
+}
+
+:root.theme-light body {
+  background: #f6f6f8;
+  color: #18181b;
+}
+
+:root.theme-light .app-shell {
+  background-color: #f6f6f8;
+  color: #18181b;
+}
+
+/* ── Hardcoded dark surface utilities → layered light surfaces ── */
+:root.theme-light .app-shell :is(
+  [class*="bg-[#000000]"],
+  [class*="bg-[#0a0a0a]"],
+  [class*="bg-[#0d0d0d]"],
+  [class*="bg-[#101010]"],
+  [class*="bg-[#111111]"],
+  [class*="bg-[#121212]"],
+  [class*="bg-[#131313]"],
+  [class*="bg-[#141414]"],
+  [class*="bg-[#141416]"],
+  [class*="bg-[#151515]"],
+  .bg-slate-950,
+  .bg-zinc-950,
+  .bg-gray-950
+) {
+  background-color: #f0f0f3 !important;
+}
+
+:root.theme-light .app-shell :is(
+  [class*="bg-[#161616]"],
+  [class*="bg-[#171717]"],
+  [class*="bg-[#181818]"],
+  [class*="bg-[#191919]"],
+  [class*="bg-[#1a1a1a]"],
+  [class*="bg-[#1b1b1b]"],
+  .bg-slate-900,
+  .bg-zinc-900,
+  .bg-gray-900
+) {
+  background-color: #f7f7f9 !important;
+}
+
+:root.theme-light .app-shell :is(
+  [class*="bg-[#1c1c1c]"],
+  [class*="bg-[#1d1d1d]"],
+  [class*="bg-[#1e1e1e]"],
+  [class*="bg-[#1f1f1f]"],
+  [class*="bg-[#202020]"],
+  [class*="bg-[#222222]"],
+  [class*="bg-[#232325]"],
+  .bg-slate-800,
+  .bg-zinc-800
+) {
+  background-color: #ffffff !important;
+}
+
+:root.theme-light .app-shell :is(
+  [class*="bg-[#242424]"],
+  [class*="bg-[#252526]"],
+  [class*="bg-[#262626]"],
+  [class*="bg-[#282828]"],
+  [class*="bg-[#2a2a2a]"],
+  [class*="bg-[#2c2c2c]"]
+) {
+  background-color: #e6e6ec !important;
+}
+
+/* Inline dark backgrounds used in toolbars & menus */
+:root.theme-light .app-shell :is(
+  [style*="background: #141414"],
+  [style*="background:#141414"],
+  [style*="background: #161616"],
+  [style*="background:#161616"],
+  [style*="background: #181818"],
+  [style*="background:#181818"]
+) {
+  background: #ffffff !important;
+}
+
+:root.theme-light .app-shell :is(
+  [style*="background: #1c1c1c"],
+  [style*="background:#1c1c1c"],
+  [style*="background: #1b1b1b"],
+  [style*="background:#1b1b1b"],
+  [style*="background: #1a1a1a"],
+  [style*="background:#1a1a1a"]
+) {
+  background: #f3f3f6 !important;
+}
+
+:root.theme-light .app-shell :is(
+  [style*="border-color: #242424"],
+  [style*="border-color:#242424"],
+  [style*="border: 1px solid #262626"],
+  [style*="border: 1px solid #2a2a2a"],
+  [style*="border: 1px solid #2e2e2e"],
+  [style*="border: 1px solid #292929"]
+) {
+  border-color: #d4d4dc !important;
+}
+
+/* Hover states on light surfaces */
+:root.theme-light .app-shell :is(
+  [class*="hover:bg-[#1e1e1e]"]:hover,
+  [class*="hover:bg-[#1f1f1f]"]:hover,
+  [class*="hover:bg-[#202020]"]:hover,
+  [class*="hover:bg-[#222222]"]:hover,
+  [class*="hover:bg-[#232325]"]:hover,
+  [class*="hover:bg-[#242424]"]:hover,
+  [class*="hover:bg-[#252526]"]:hover,
+  [class*="hover:bg-[#262626]"]:hover,
+  [class*="hover:bg-[#282828]"]:hover,
+  [class*="hover:bg-[#292929]"]:hover,
+  [class*="hover:bg-[#2a2a2a]"]:hover,
+  [class*="hover:bg-[#2c2c2c]"]:hover,
+  [class*="hover:bg-[#303030]"]:hover
+) {
+  background-color: #e4e4ec !important;
+}
+
+/* ── Hardcoded dark border utilities → crisp light hairlines ── */
+:root.theme-light .app-shell :is(
+  [class*="border-[#222"],
+  [class*="border-[#242424]"],
+  [class*="border-[#252525]"],
+  [class*="border-[#262626]"],
+  [class*="border-[#282828]"],
+  [class*="border-[#2a2a2a]"],
+  [class*="border-[#2b2b2b]"],
+  [class*="border-[#2c2c2c]"],
+  [class*="border-[#2e2e2e]"],
+  [class*="border-[#303030]"],
+  [class*="border-[#333333]"],
+  [class*="border-[#353535]"],
+  [class*="border-[#383838]"],
+  [class*="border-[#3a3a3a]"],
+  .border-zinc-800,
+  .border-zinc-700,
+  .border-slate-800,
+  .border-slate-700
+) {
+  border-color: #d4d4dc !important;
+}
+
+/* ── High-contrast font colors (police color) ── */
+:root.theme-light .app-shell :is(
+  [class*="text-[#f5f5f7]"],
+  [class*="text-[#f0f0f0]"],
+  [class*="text-[#ececec]"],
+  [class*="text-[#e5e5e7]"],
+  [class*="text-[#e2e2e2]"],
+  [class*="text-[#e0e0e0]"],
+  [class*="text-[#d8d8d8]"],
+  [class*="text-[#d5d5d5]"],
+  [class*="text-[#d4d4d4]"],
+  [class*="text-[#d2d2d2]"],
+  [class*="text-[#d1d1d6]"],
+  [class*="text-[#d0d0d0]"],
+  .text-zinc-100,
+  .text-zinc-200,
+  .text-slate-100,
+  .text-slate-200,
+  .text-gray-100,
+  .text-gray-200
+) {
+  color: #111827 !important;
+}
+
+:root.theme-light .app-shell :is(
+  [class*="text-[#cccccc]"],
+  [class*="text-[#c8c8c8]"],
+  [class*="text-[#c6c6c6]"],
+  [class*="text-[#c4c4c4]"],
+  [class*="text-[#bdbdbd]"],
+  [class*="text-[#b8b8b8]"],
+  [class*="text-[#b0b0b0]"],
+  [class*="text-[#a9a9a9]"],
+  [class*="text-[#a3a3a3]"],
+  [class*="text-[#a0a0a0]"],
+  .text-zinc-300,
+  .text-slate-300,
+  .text-gray-300
+) {
+  color: #27272a !important;
+}
+
+:root.theme-light .app-shell :is(
+  [class*="text-[#9e9e9e]"],
+  [class*="text-[#9a9a9a]"],
+  [class*="text-[#999999]"],
+  [class*="text-[#8f8f8f]"],
+  [class*="text-[#8c8c8c]"],
+  [class*="text-[#8a8a8a]"],
+  [class*="text-[#888888]"],
+  [class*="text-[#858585]"],
+  [class*="text-[#808080]"],
+  [class*="text-[#7e7e7e]"],
+  [class*="text-[#7a7a7a]"],
+  [class*="text-[#777777]"],
+  [class*="text-[#737373]"],
+  [class*="text-[#727272]"],
+  [class*="text-[#707070]"],
+  [class*="text-[#6e6e6e]"],
+  [class*="text-[#666666]"],
+  .text-zinc-400,
+  .text-zinc-500,
+  .text-slate-400
+) {
+  color: #4b5563 !important;
+}
+
+/* Brand/status text accents boosted for readability on light backgrounds */
+:root.theme-light .app-shell :is(
+  [class*="text-[#4ec9b0]"],
+  .text-emerald-200,
+  .text-emerald-300,
+  .text-emerald-400
+) {
+  color: #047857 !important;
+}
+
+:root.theme-light .app-shell :is(
+  [class*="text-[#3794ff]"],
+  [class*="text-[#75beff]"],
+  .text-cyan-100,
+  .text-cyan-200,
+  .text-cyan-300,
+  .text-cyan-400,
+  .text-sky-200,
+  .text-sky-300
+) {
+  color: #0369a1 !important;
+}
+
+:root.theme-light .app-shell :is(
+  .text-amber-200,
+  .text-amber-300
+) {
+  color: #b45309 !important;
+}
+
+:root.theme-light .app-shell :is(
+  .text-rose-200,
+  .text-rose-300,
+  [class*="text-[#e6a6a6]"],
+  [class*="text-[#f0d6d6]"]
+) {
+  color: #b91c1c !important;
+}
+
+/* ── Global form selectors & inputs (crisp visibility in Light Theme) ── */
+:root.theme-light .app-shell :is(input[type="text"], input[type="number"], input[type="search"], input[type="password"], textarea, select):not(.cm-content) {
+  background-color: #ffffff !important;
+  color: #111827 !important;
+  border: 1px solid #c8c8d2 !important;
+  color-scheme: light;
+}
+
+:root.theme-light .app-shell :is(input, textarea)::placeholder {
+  color: #6b7280 !important;
+  opacity: 1;
+}
+
+:root.theme-light .app-shell :is(input[type="text"], input[type="number"], input[type="search"], input[type="password"], textarea, select):hover:not(:disabled) {
+  background-color: #f8f8fb !important;
+  border-color: #9ca3af !important;
+}
+
+:root.theme-light .app-shell :is(input[type="text"], input[type="number"], input[type="search"], input[type="password"], textarea, select):focus {
+  background-color: #ffffff !important;
+  border-color: #0969da !important;
+  box-shadow: 0 0 0 2px rgba(9, 105, 218, 0.16) !important;
+  outline: none !important;
+}
+
+:root.theme-light .app-shell :is(input, select, textarea, button):disabled {
+  color: #9ca3af !important;
+}
+
+:root.theme-light .app-shell select option {
+  background-color: #ffffff !important;
+  color: #111827 !important;
+}
+
+/* Clear active/selected states for tabs, segmented selectors & dropdown options */
+:root.theme-light .app-shell :is([role="tab"][aria-selected="true"], [role="option"][aria-selected="true"], button[aria-pressed="true"]) {
+  background-color: #e0ebfa !important;
+  color: #0c4a6e !important;
+  font-weight: 600 !important;
+}
+
+:root.theme-light .app-shell [role="tab"][aria-selected="false"]:hover {
+  background-color: #ececf2 !important;
+  color: #111827 !important;
+}
+
+/* Keep crisp white text inside solid colored primary/danger buttons */
+:root.theme-light .app-shell :is(
+  button.vr-btn-primary:not(:disabled),
+  button[class*="bg-[#0e639c]"]:not(:disabled),
+  button[class*="bg-emerald-"]:not(:disabled),
+  button[class*="bg-blue-"]:not(:disabled),
+  button[class*="bg-sky-"]:not(:disabled),
+  button[class*="bg-rose-"]:not(:disabled),
+  button[class*="bg-red-"]:not(:disabled)
+) {
+  color: #ffffff !important;
+}
+
+/* Keep dark monochrome logo SVGs/icons crisp & visible on light surfaces */
+:root.theme-light .app-shell svg[class*="text-white"] {
+  color: #18181b;
+}
+
+:root.theme-light .app-shell :is(
+  button.vr-btn-primary:not(:disabled),
+  button[class*="bg-[#0e639c]"]:not(:disabled),
+  button[class*="bg-emerald-"]:not(:disabled),
+  button[class*="bg-blue-"]:not(:disabled),
+  button[class*="bg-sky-"]:not(:disabled),
+  button[class*="bg-rose-"]:not(:disabled),
+  button[class*="bg-red-"]:not(:disabled)
+) svg {
+  color: currentColor !important;
+}
+
+/* Ensure brand raster logos (R, Python, app icon, etc.) keep natural vivid colors */
+:root.theme-light .app-shell img {
+  filter: none;
+}
+
+/* ── AI Provider & Model Panels (Cursor Light) ── */
+:root.theme-light .advanced-provider-panel,
+:root.theme-light .orchestration-model-pane {
+  background: #ffffff !important;
+  border: 1px solid #d4d4d8 !important;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14) !important;
+  color: #18181b !important;
+}
+
+:root.theme-light .advanced-provider-panel .advanced-model-list button,
+:root.theme-light .orchestration-model-pane .advanced-model-list button {
+  color: #27272a !important;
+}
+
+:root.theme-light .advanced-provider-panel .advanced-model-list button:hover,
+:root.theme-light .orchestration-model-pane .advanced-model-list button:hover {
+  background: #f1f1f4 !important;
+  color: #09090b !important;
+}
+
+:root.theme-light .advanced-provider-panel .advanced-model-list button[aria-selected="true"],
+:root.theme-light .advanced-provider-panel .advanced-model-list button[data-selected="true"],
+:root.theme-light .orchestration-model-pane .advanced-model-list button[aria-selected="true"],
+:root.theme-light .orchestration-model-pane .advanced-model-list button[data-selected="true"] {
+  background: #e4e4e9 !important;
+  color: #09090b !important;
+}
+
+:root.theme-light .app-shell .advanced-provider-panel input,
+:root.theme-light .app-shell .de-ai-provider-panel input,
+:root.theme-light .de-ai-provider-panel input,
+:root.theme-light .app-shell .advanced-provider-input {
+  background: #f4f4f6 !important;
+  border-color: #d4d4d8 !important;
+  color: #18181b !important;
+}
+
+:root.theme-light .app-shell .advanced-provider-panel input:focus,
+:root.theme-light .app-shell .de-ai-provider-panel input:focus,
+:root.theme-light .app-shell .advanced-provider-input:focus {
+  background: #ffffff !important;
+  border-color: #0969da !important;
+}
+
+:root.theme-light .advanced-provider-panel .advanced-provider-connection-card {
+  border-top-color: #e4e4e7 !important;
+}
+
+:root.theme-light .advanced-provider-panel .advanced-provider-connection-card input {
+  background: #f4f4f6 !important;
+  border-color: #d4d4d8 !important;
+  color: #18181b !important;
+}
+
+:root.theme-light .advanced-provider-panel .advanced-provider-connection-card button {
+  background: #f4f4f6 !important;
+  border-color: #d4d4d8 !important;
+  color: #27272a !important;
+}
+
+:root.theme-light .advanced-provider-panel .advanced-provider-connection-card button:hover:not(:disabled) {
+  background: #e7e7ec !important;
+  color: #09090b !important;
+}
+
+/* ── CodeMirror Editor & Autocomplete (Cursor Light) ── */
+:root.theme-light .cm-editor {
+  background: #ffffff !important;
+  color: #18181b !important;
+}
+
+:root.theme-light .cm-editor .cm-gutters {
+  background: #f6f6f8 !important;
+  color: #6b7280 !important;
+  border-right: 1px solid #e4e4e7 !important;
+}
+
+:root.theme-light .cm-editor .cm-activeLine {
+  background: rgba(9, 105, 218, 0.05) !important;
+}
+
+:root.theme-light .cm-editor .cm-activeLineGutter {
+  background: #ececf0 !important;
+  color: #18181b !important;
+}
+
+:root.theme-light .cm-editor .cm-cursor,
+:root.theme-light .cm-editor .cm-dropCursor {
+  border-left-color: #0969da !important;
+}
+
+:root.theme-light .cm-editor .cm-selectionBackground,
+:root.theme-light .cm-editor ::selection {
+  background: rgba(9, 105, 218, 0.16) !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete {
+  background: #ffffff !important;
+  border: 1px solid #d4d4d8 !important;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14) !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete ul li {
+  color: #27272a !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete ul li:hover {
+  background: #f1f1f4 !important;
+  color: #09090b !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: #e4e4e9 !important;
+  color: #09090b !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete ul li[aria-selected] .cm-completionLabel {
+  color: #09090b !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete .cm-completionLabel {
+  color: #18181b !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete .cm-completionDetail {
+  color: #64646c !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete .cm-completionIcon {
+  background: #ececf0 !important;
+  color: #3f3f46 !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete ul li[aria-selected] .cm-completionIcon {
+  background: #d8d8e0 !important;
+  color: #18181b !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete ul::-webkit-scrollbar-track {
+  background: #f6f6f8 !important;
+}
+
+:root.theme-light .cm-tooltip-autocomplete ul::-webkit-scrollbar-thumb {
+  background: #c8c8d0 !important;
+}
+
+:root.theme-light .cm-completion-help {
+  background: #ffffff !important;
+  border: 1px solid #d4d4d8 !important;
+  color: #27272a !important;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14) !important;
+}
+
+:root.theme-light .cm-completion-help strong {
+  color: #09090b !important;
+}
+
+:root.theme-light .cm-completion-help p {
+  color: #4b5563 !important;
+}
+
+:root.theme-light .cm-completion-help span {
+  color: #6b7280 !important;
+}
+
+:root.theme-light .cm-completion-help code {
+  background: #f4f4f6 !important;
+  border-color: #e4e4e7 !important;
+  color: #0f766e !important;
+}
+
+/* ── Biostats Mode Configuration Panel (Cursor Light) ── */
+:root.theme-light .analysis-config-shell.ngr-config-panel {
+  background: #ffffff !important;
+  border: 1px solid #d8d8de !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08) !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-workflow-panel {
+  color: #27272a;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-workflow-panel p {
+  color: #52525b;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-workflow-panel label:not(.analysis-toggle-label) {
+  color: #52525b !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-config-subpanel,
+:root.theme-light .analysis-config-shell.ngr-config-panel .chart-selection-card,
+:root.theme-light .analysis-config-shell.ngr-config-panel .palette-selection-card,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-toggle-card,
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-mode-card,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-workflow-choice,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-alpha-chip,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-count-chip,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-mini-chip,
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-choice-chip,
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-pill-switch {
+  background: #f5f5f7 !important;
+  border-color: #dcdce0 !important;
+  color: #27272a !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-mode-card:hover,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-workflow-choice:hover,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-alpha-chip:hover,
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-choice-chip:hover,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-toggle-card:hover {
+  background: #ececf0 !important;
+  border-color: #c8c8d0 !important;
+  color: #09090b !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-mode-card.is-active,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-workflow-choice.is-active,
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-choice-chip.is-active,
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-pill-switch-btn.is-active,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-alpha-chip[class*="bg-slate-900"],
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-alpha-chip[class*="bg-sky-500/25"],
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-alpha-chip[class*="bg-indigo-600"] {
+  background: #e2e2e8 !important;
+  border-color: #b8b8c2 !important;
+  color: #09090b !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-mode-title,
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-panel-title,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-toggle-label,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-generate-title {
+  color: #18181b !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-mode-icon {
+  background: #ffffff !important;
+  border-color: #d4d4d8 !important;
+  color: #3f3f46 !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-panel-header,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-generate-section {
+  border-color: #e4e4e7 !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-panel-accent {
+  background: #18181b !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-toggle-track.is-on {
+  background: #18181b !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-toggle-track.is-off {
+  background: #d4d4d8 !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-toggle-thumb.is-on {
+  background: #ffffff !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-candidate-grid,
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-token-grid,
+:root.theme-light .analysis-config-shell.ngr-config-panel .multivariate-regression-candidate-grid {
+  background: #f8f8fa !important;
+  border-color: #dcdce0 !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-candidate-option,
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-token-option {
+  background: #ffffff !important;
+  color: #27272a !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-candidate-option:hover,
+:root.theme-light .analysis-config-shell.ngr-config-panel .ngr-token-option:hover {
+  background: #ececf0 !important;
+  color: #09090b !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .modern-dropdown-trigger,
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-variable-input,
+:root.theme-light .analysis-config-shell.ngr-config-panel input[type="number"],
+:root.theme-light .analysis-config-shell.ngr-config-panel input[type="text"],
+:root.theme-light .analysis-config-shell.ngr-config-panel select {
+  background: #ffffff !important;
+  border-color: #d4d4d8 !important;
+  color: #18181b !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .modern-dropdown-menu {
+  background: #ffffff !important;
+  border-color: #d4d4d8 !important;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14) !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .modern-dropdown-option {
+  color: #27272a !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .modern-dropdown-option:hover,
+:root.theme-light .analysis-config-shell.ngr-config-panel .modern-dropdown-option-active {
+  background: #ececf0 !important;
+  color: #09090b !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-generate-button {
+  background: #18181b !important;
+  border-color: #18181b !important;
+  color: #ffffff !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-generate-button:hover:not(:disabled) {
+  background: #27272a !important;
+  border-color: #27272a !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-generate-button:disabled {
+  background: #e4e4e7 !important;
+  border-color: #d4d4d8 !important;
+  color: #71717a !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-progress-track {
+  background: #e4e4e7 !important;
+}
+
+:root.theme-light .analysis-config-shell.ngr-config-panel .analysis-progress-fill {
+  background: #18181b !important;
+}
+
+/* ── Variant Review Panel (Cursor Light) ── */
+:root.theme-light .app-shell .variant-review-panel {
+  background: #ffffff !important;
+  color: #18181b !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel :where([class*="border-"], .border):not(.animate-spin):not([data-vr-accent]) {
+  border-color: #e4e4e7 !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel input[type="text"],
+:root.theme-light .app-shell .variant-review-panel input[type="number"],
+:root.theme-light .app-shell .variant-review-panel select {
+  background-color: #f0f0f3 !important;
+  color: #18181b !important;
+  color-scheme: light;
+}
+
+:root.theme-light .app-shell .variant-review-panel input[type="text"]:hover,
+:root.theme-light .app-shell .variant-review-panel input[type="number"]:hover,
+:root.theme-light .app-shell .variant-review-panel select:hover {
+  background-color: #e6e6eb !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel input[type="text"]:focus,
+:root.theme-light .app-shell .variant-review-panel input[type="number"]:focus,
+:root.theme-light .app-shell .variant-review-panel select:focus {
+  background-color: #ffffff !important;
+  box-shadow: inset 0 0 0 1px #0969da !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel [role="listbox"] {
+  background: #ffffff !important;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14) !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel [role="option"] {
+  color: #27272a !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel [role="option"]:hover {
+  background: #f1f1f4 !important;
+  color: #09090b !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel [role="option"][aria-selected="true"] {
+  background: #e4e4e9 !important;
+  color: #09090b !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel table thead {
+  background: #f4f4f6 !important;
+  color: #52525b !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel table tbody tr:nth-child(even) {
+  background: #fafafa !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel table tbody tr:hover {
+  background: #eff3f8 !important;
+}
+
+:root.theme-light .app-shell .variant-review-panel pre {
+  background: #f7f7f8 !important;
+  color: #27272a !important;
+  border-color: #e4e4e7 !important;
+}
+
+/* ── Standalone dark selects in light mode ── */
+:root.theme-light .app-shell select.advanced-dark-select,
+:root.theme-light select.advanced-dark-select {
+  background: #ffffff !important;
+  background-color: #ffffff !important;
+  border-color: #d4d4d8 !important;
+  color: #18181b !important;
+  color-scheme: light;
+}
+
+:root.theme-light .app-shell select.advanced-dark-select option,
+:root.theme-light select.advanced-dark-select option {
+  background-color: #ffffff;
+  color: #18181b;
+}
+
+/* ── SQL Results Grid (Cursor Light) ── */
+:root.theme-light .sql-result-grid th,
+:root.theme-light .sql-result-grid td {
+  border-color: #e4e4e7 !important;
+  color: #18181b;
+}
+
+:root.theme-light .sql-result-grid tbody tr:nth-child(even) {
+  background: #fafafa;
+}
+
+/* ── Genome Browser Panel (Cursor Light) ── */
+:root.theme-light .app-shell .genome-browser-panel .gb-toolbar,
+:root.theme-light .app-shell .genome-browser-panel .gb-tracks-bar {
+  background: #f4f4f6 !important;
+  border-bottom-color: #dcdce0 !important;
+}
+
+:root.theme-light .app-shell .genome-browser-panel .gb-select {
+  background: #ffffff !important;
+  border-color: #d4d4d8 !important;
+  color: #18181b !important;
+}
+
+:root.theme-light .app-shell .genome-browser-panel .gb-icon-button:hover:not(:disabled) {
+  background: #e4e4e9 !important;
+  color: #09090b !important;
+}
+
+/* ── Scrollbars (Cursor Light) ── */
+:root.theme-light ::-webkit-scrollbar-track {
+  background: #f2f2f4;
+}
+
+:root.theme-light ::-webkit-scrollbar-thumb {
+  background: #c8c8d0;
+}
+
+:root.theme-light ::-webkit-scrollbar-thumb:hover {
+  background: #a1a1aa;
 }

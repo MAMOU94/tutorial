@@ -1,12 +1,18 @@
 
-const { app, BrowserWindow, ipcMain, dialog, session, shell, Menu, net, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, session, shell, Menu, net, safeStorage, protocol } = require('electron');
 const path = require('path');
 const url = require('url');
 const crypto = require('crypto');
 const { spawn, spawnSync, execFile } = require('child_process');
 const fs = require('fs');
+const { Readable } = require('stream');
 const os = require('os');
 const pty = require('node-pty');
+
+protocol.registerSchemesAsPrivileged([{
+  scheme: 'ngr-track',
+  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true }
+}]);
 let archiver = null;
 try {
   archiver = require('archiver');
@@ -265,6 +271,7 @@ let ollamaStarting = false;
 let ollamaStartupPromise = null;
 let eccFinderProcess = null;
 let fastqcProcess = null;
+let variantReviewProcess = null;
 
 const EXTENSION_PARTITION = 'persist:extension-browser';
 const EXTENSIONS_ROOT = path.join(__dirname, 'extensions');
@@ -1730,6 +1737,32 @@ const getFastqcEnvStatus = async (manager) => {
   };
 };
 
+const getVariantReviewEnvStatus = async (manager) => {
+  if (!manager) return { environmentReady: false, environmentExists: false };
+  const env = getBioinformaticsManagerEnv(manager);
+  const envList = await runSpawnCapture(manager, ['env', 'list', '--json'], { env, windowsHide: true });
+  let environmentPrefix = '';
+  try {
+    environmentPrefix = JSON.parse(envList.stdout || '{}').envs?.find((prefix) => path.basename(prefix) === 'variant_review') || '';
+  } catch (_) { }
+  if (!environmentPrefix) return { environmentReady: false, environmentExists: false };
+  const probe = await runSpawnCapture(manager, ['run', '-n', 'variant_review', 'bcftools', '--version'], { env, windowsHide: true });
+  return { environmentReady: probe.code === 0, environmentExists: true, environmentPrefix };
+};
+
+const ensureWritableVariantReviewScript = () => {
+  const bundledPath = path.join(__dirname, 'scripts', 'variant_review.py');
+  if (!fs.existsSync(bundledPath)) throw new Error('The VCF processing script is missing from this app installation.');
+  const workerDirectory = path.join(app.getPath('userData'), 'variant_review');
+  const workerPath = path.join(workerDirectory, 'variant_review.py');
+  fs.mkdirSync(workerDirectory, { recursive: true });
+  const bundledContent = fs.readFileSync(bundledPath);
+  if (!fs.existsSync(workerPath) || !fs.readFileSync(workerPath).equals(bundledContent)) {
+    fs.writeFileSync(workerPath, bundledContent);
+  }
+  return workerPath;
+};
+
 const getMicromambaEnvironments = async () => {
   const manager = await getMicromambaManager();
   if (!manager) return { success: false, found: false, envs: [], error: 'Micromamba was not found.' };
@@ -2493,6 +2526,39 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  protocol.handle('ngr-track', async (request) => {
+    try {
+      const requestUrl = new URL(request.url);
+      const relativePath = decodeURIComponent(requestUrl.pathname.replace(/^\/+/, ''));
+      const { resolved } = resolveWorkspacePath(relativePath);
+      const stat = fs.statSync(resolved);
+      if (!stat.isFile()) return new Response('Track file not found.', { status: 404 });
+      const rangeHeader = request.headers.get('range');
+      let start = 0;
+      let end = Math.max(0, stat.size - 1);
+      let status = 200;
+      const headers = new Headers({
+        'Accept-Ranges': 'bytes',
+        'Access-Control-Allow-Origin': '*',
+        'Content-Type': 'application/octet-stream',
+      });
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+        if (!match) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } });
+        start = match[1] ? Number(match[1]) : 0;
+        end = match[2] ? Math.min(Number(match[2]), stat.size - 1) : end;
+        if (start > end || start >= stat.size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } });
+        status = 206;
+        headers.set('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+      }
+      headers.set('Content-Length', String(Math.max(0, end - start + 1)));
+      const body = stat.size === 0 ? null : Readable.toWeb(fs.createReadStream(resolved, { start, end }));
+      return new Response(body, { status, headers });
+    } catch (error) {
+      return new Response('Track file not found.', { status: 404 });
+    }
+  });
+
   const databaseConnector = require('./database_connector');
   const isTrustedDatabaseSender = (event) => {
     const mainWindow = mainAppWindow;
@@ -3970,6 +4036,7 @@ app.whenReady().then(async () => {
             };
             readPlotPaths(result.volcano_plot_paths, 'volcano_plot_images');
             readPlotPaths(result.heatmap_paths, 'heatmap_images');
+            readPlotPaths(result.qc_plot_paths, 'qc_plot_images');
             readAndClean('interaction_plot_path', 'interaction_plot_image');
             readAndClean('sphericity_plot_path', 'sphericity_plot_image');
             readAndClean('residual_qq_plot_path', 'residual_qq_plot_image');
@@ -4594,6 +4661,61 @@ app.whenReady().then(async () => {
       };
     } catch (error) {
       return { success: false, error: error?.message || 'Failed to read workspace files.' };
+    }
+  });
+
+  ipcMain.handle('list-igv-workspace-results', async () => {
+    try {
+      const supportedTrack = /\.(bam|cram|sam|vcf(?:\.gz)?|bed(?:pe)?(?:\.gz)?|gtf(?:\.gz)?|gff3?(?:\.gz)?|bb|bigbed|bw|bigwig|wig|bedgraph(?:\.gz)?|seg(?:\.gz)?|maf(?:\.gz)?|hic|tdf)$/i;
+      const skippedDirectories = new Set(['.git', 'node_modules', '.cache', '.venv', 'venv', 'env', 'dist', 'build']);
+      const results = [];
+      const visit = (directory, depth = 0) => {
+        if (depth > 8 || results.length >= 1500) return;
+        let entries = [];
+        try { entries = fs.readdirSync(directory, { withFileTypes: true }); } catch (_) { return; }
+        const siblingNames = new Set(entries.map((entry) => entry.name.toLowerCase()));
+        for (const entry of entries) {
+          if (results.length >= 1500) break;
+          if (!entry.name || entry.name.startsWith('.')) continue;
+          const absolutePath = path.join(directory, entry.name);
+          if (entry.isDirectory()) {
+            if (!skippedDirectories.has(entry.name.toLowerCase())) visit(absolutePath, depth + 1);
+          } else if (entry.isFile() && supportedTrack.test(entry.name)) {
+            try {
+              const relativePath = toWorkspaceRelativePath(absolutePath);
+              const encodedPath = relativePath.split('/').map(encodeURIComponent).join('/');
+              const stat = fs.statSync(absolutePath);
+              const lowerName = entry.name.toLowerCase();
+              const indexCandidates = lowerName.endsWith('.bam')
+                ? [`${lowerName}.bai`, `${lowerName.slice(0, -4)}.bai`]
+                : lowerName.endsWith('.cram')
+                  ? [`${lowerName}.crai`, `${lowerName.slice(0, -5)}.crai`]
+                  : lowerName.endsWith('.gz')
+                    ? [`${lowerName}.tbi`, `${lowerName}.csi`, `${lowerName.slice(0, -3)}.tbi`, `${lowerName.slice(0, -3)}.csi`]
+                    : [];
+              const indexName = indexCandidates.find((candidate) => siblingNames.has(candidate));
+              const indexRelativePath = indexName ? path.posix.join(path.posix.dirname(relativePath), indexName) : '';
+              const encodedIndexPath = indexRelativePath ? indexRelativePath.split('/').map(encodeURIComponent).join('/') : '';
+              results.push({
+                name: entry.name,
+                path: absolutePath,
+                relativePath,
+                group: path.dirname(relativePath) === '.' ? 'Workspace root' : path.dirname(relativePath),
+                size: stat.size,
+                modifiedAt: stat.mtimeMs,
+                url: `ngr-track://workspace/${encodedPath}`,
+                indexName: indexName || '',
+                indexUrl: indexName ? `ngr-track://workspace/${encodedIndexPath}` : ''
+              });
+            } catch (_) { /* file may have disappeared during scan */ }
+          }
+        }
+      };
+      visit(getWorkspaceRoot());
+      results.sort((a, b) => a.group.localeCompare(b.group, undefined, { numeric: true }) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+      return { success: true, rootName: path.basename(getWorkspaceRoot()) || 'Workspace', results };
+    } catch (error) {
+      return { success: false, error: error?.message || 'Could not scan app results.' };
     }
   });
 
@@ -8615,6 +8737,143 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
       filters: [{ name: 'FASTQ', extensions: ['fastq', 'fq', 'fastq.gz', 'fq.gz'] }]
     });
     return response.canceled ? { success: false, canceled: true } : { success: true, path: response.filePaths[0] };
+  });
+
+  ipcMain.handle('select-variant-vcf', async () => {
+    const response = await dialog.showOpenDialog({
+      title: 'Select a VCF file',
+      defaultPath: getWorkspaceRoot(),
+      properties: ['openFile'],
+      filters: [
+        { name: 'Variant Call Format', extensions: ['vcf', 'gz'] },
+        { name: 'All Files', extensions: ['*'] }
+      ]
+    });
+    if (response.canceled || !response.filePaths?.[0]) return { success: false, canceled: true };
+    const selectedPath = response.filePaths[0];
+    if (!/\.vcf(?:\.gz)?$/i.test(selectedPath)) return { success: false, error: 'Select a .vcf or .vcf.gz file.' };
+    return { success: true, path: selectedPath, name: path.basename(selectedPath) };
+  });
+
+  ipcMain.handle('get-variant-review-status', async () => {
+    const manager = await getBioinformaticsEnvManager();
+    if (!manager) return { success: false, ready: false, error: 'Micromamba, mamba, or conda was not found.' };
+    const status = await getVariantReviewEnvStatus(manager);
+    return { success: true, ready: status.environmentReady, installed: status.environmentExists };
+  });
+
+  ipcMain.handle('install-variant-review-tools', async (event) => {
+    if (variantReviewProcess) return { success: false, error: 'A VCF task is already running.' };
+    const manager = await getBioinformaticsEnvManager();
+    if (!manager) return { success: false, error: 'Micromamba, mamba, or conda was not found.' };
+    const status = await getVariantReviewEnvStatus(manager);
+    const action = status.environmentExists ? 'install' : 'create';
+    const args = [action, '-y', '-n', 'variant_review', '-c', 'conda-forge', '-c', 'bioconda', 'python', 'bcftools'];
+    variantReviewProcess = spawn(manager, args, { env: getBioinformaticsManagerEnv(manager), windowsHide: true });
+    event.sender.send('variant-review-output', { type: 'start', kind: 'setup', command: `${manager} ${args.join(' ')}` });
+    variantReviewProcess.stdout?.on('data', (data) => event.sender.send('variant-review-output', { type: 'stdout', kind: 'setup', text: data.toString() }));
+    variantReviewProcess.stderr?.on('data', (data) => event.sender.send('variant-review-output', { type: 'stderr', kind: 'setup', text: data.toString() }));
+    variantReviewProcess.on('error', (error) => {
+      event.sender.send('variant-review-output', { type: 'error', kind: 'setup', text: error.message });
+      variantReviewProcess = null;
+    });
+    variantReviewProcess.on('close', (code) => {
+      event.sender.send('variant-review-output', { type: 'exit', kind: 'setup', code: typeof code === 'number' ? code : -1 });
+      variantReviewProcess = null;
+    });
+    return { success: true };
+  });
+
+  ipcMain.handle('run-variant-review', async (event, payload = {}) => {
+    if (variantReviewProcess) return { success: false, error: 'A VCF task is already running.' };
+    const operation = payload.operation === 'filter' ? 'filter' : 'organize';
+    const inputPath = path.resolve(String(payload.inputPath || '').trim());
+    if (!payload.inputPath || !fs.existsSync(inputPath) || !fs.statSync(inputPath).isFile()) {
+      return { success: false, error: 'Select an existing VCF file.' };
+    }
+    if (!/\.vcf(?:\.gz)?$/i.test(inputPath)) return { success: false, error: 'Select a .vcf or .vcf.gz file.' };
+    const manager = await getBioinformaticsEnvManager();
+    if (!manager) return { success: false, needsEnvironment: true, error: 'Micromamba, mamba, or conda was not found.' };
+    const status = await getVariantReviewEnvStatus(manager);
+    if (!status.environmentReady) return { success: false, needsEnvironment: true, error: 'The variant_review environment is missing bcftools.' };
+
+    const outputDirectory = path.join(getWorkspaceRoot(), 'Variant_Review');
+    let scriptPath = '';
+    try { scriptPath = ensureWritableVariantReviewScript(); } catch (error) {
+      return { success: false, error: error?.message || 'Could not prepare the VCF processing script.' };
+    }
+    const args = ['run', '-n', 'variant_review', 'python', scriptPath, operation, inputPath, outputDirectory];
+    if (operation === 'filter') {
+      const filters = payload.filters && typeof payload.filters === 'object' ? payload.filters : {};
+      const allowedTypes = new Set(['SNP', 'MNP', 'Insertion', 'Deletion', 'Complex', 'Symbolic / SV']);
+      for (const key of ['minQual', 'minDepth', 'minAf']) {
+        if (filters[key] === '' || filters[key] === null || filters[key] === undefined) continue;
+        const value = Number(filters[key]);
+        if (!Number.isFinite(value) || value < 0) return { success: false, error: 'Filter thresholds must be non-negative numbers.' };
+        if (key === 'minAf' && value > 1) return { success: false, error: 'Minimum allele frequency must be between 0 and 1.' };
+        filters[key] = value;
+      }
+      if (filters.type && !allowedTypes.has(filters.type)) return { success: false, error: 'Select a supported mutation type.' };
+      if (filters.locus && !/^[^:\s]+:\d+(?:-\d+)?$/.test(String(filters.locus).trim())) return { success: false, error: 'Enter a locus as chromosome:position or chromosome:start-end.' };
+      filters.chromosome = String(filters.chromosome || '').trim();
+      filters.locus = String(filters.locus || '').trim();
+      filters.gene = String(filters.gene || '').trim();
+      if (!filters.type && !filters.chromosome && !filters.locus && !filters.gene && ['minQual', 'minDepth', 'minAf'].every((key) => filters[key] === '' || filters[key] === null || filters[key] === undefined)) {
+        return { success: false, error: 'Add at least one filter option.' };
+      }
+      args.push('--filters-json', JSON.stringify(filters));
+    }
+
+    return await new Promise((resolve) => {
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+      const send = (payloadToSend) => {
+        if (!event.sender.isDestroyed()) event.sender.send('variant-review-output', payloadToSend);
+      };
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        variantReviewProcess = null;
+        resolve(result);
+      };
+      variantReviewProcess = spawn(manager, args, { env: getBioinformaticsManagerEnv(manager), windowsHide: true });
+      send({ type: 'start', kind: operation, command: `python variant_review.py ${operation}` });
+      variantReviewProcess.stdout?.on('data', (data) => {
+        stdout += data.toString();
+      });
+      variantReviewProcess.stderr?.on('data', (data) => {
+        stderr += data.toString();
+        send({ type: 'stderr', kind: operation, text: data.toString() });
+      });
+      variantReviewProcess.on('error', (error) => {
+        send({ type: 'error', kind: operation, text: error.message });
+        finish({ success: false, error: error.message });
+      });
+      variantReviewProcess.on('close', (code) => {
+        if (code !== 0) {
+          const error = (stderr.trim() || `VCF ${operation} exited with code ${code}.`).slice(-6000);
+          send({ type: 'exit', kind: operation, code: typeof code === 'number' ? code : -1, error });
+          finish({ success: false, error });
+          return;
+        }
+        try {
+          const result = JSON.parse(stdout.trim().split(/\r?\n/).pop() || '{}');
+          send({ type: 'exit', kind: operation, code: 0, outputPath: result.outputPath, variantCount: result.variantCount });
+          finish({ ...result, success: true, operation });
+        } catch (error) {
+          const message = 'VCF processing finished, but its result summary could not be read.';
+          send({ type: 'error', kind: operation, text: message });
+          finish({ success: false, error: message });
+        }
+      });
+    });
+  });
+
+  ipcMain.handle('stop-variant-review', async () => {
+    if (!variantReviewProcess) return { success: true };
+    try { variantReviewProcess.kill(); } catch (_) { }
+    return { success: true };
   });
 
   ipcMain.handle('select-fastq-folder', async () => {
