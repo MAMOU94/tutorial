@@ -101,6 +101,24 @@ The FastQ, alignment, metagenomics, and eccDNA panels expose their workflow conf
 
 Bioinformatics tools use Conda-compatible environments. Micromamba is the default environment manager; supported setup paths can also use Mamba or Conda. FastQC uses a `fastq_quality` environment, while eccDNA Finder can use an environment bundled with the app and copied to `~/.ngr/micromamba-root` on first launch. Running a workflow still requires its environment, packages, compatible tools, and valid input files.
 
+#### Genome Browser (IGV)
+
+The **IGV** sidebar panel embeds the IGV genome browser for viewing genomic loci and tracks in the desktop app. It includes built-in reference presets for human (`hg38`, `hg19`), mouse (`mm39`, `mm10`), rat (`rn6`), zebrafish (`danRer11`), fruit fly (`dm6`), *C. elegans* (`ce11`), and yeast (`sacCer3`). Reference and track data must be available locally for offline use.
+
+- Add local BAM, CRAM, VCF, BED, GTF/GFF, BigWig, BigBed, WIG, SEG, MAF, and Hi-C tracks, or choose VCF tracks from App Results.
+- Select the required index files together with indexed data when needed (`.bai`, `.crai`, `.tbi`, or `.csi`).
+- Load a local FASTA or UCSC `.2bit` reference. FASTA references work best with their `.fai` index; compressed FASTA can also use `.gzi`. GTF/GFF/BED files selected with the reference are added as annotation tracks.
+- Search a locus, navigate chromosomes, inspect genes and tracks, and open a variant from Variant Review in IGV.
+
+#### Variant Review
+
+The **Variant Review** sidebar panel validates and organizes VCF headers, previews variants, and applies optional filters. Select a `.vcf` or `.vcf.gz` file, or choose one from App Results.
+
+1. **Validate & Organize** checks the required VCF columns and header definitions, arranges metadata definitions, writes an organized BGZF VCF under `Variant_Review/`, and creates a tabix index.
+2. **Apply Filter** runs on the organized result without selecting the original file again. Filters can be combined: mutation type, chromosome, locus (`chr:start` or `chr:start-end`), gene, minimum QUAL, minimum INFO/DP, and minimum INFO/AF. Gene filtering uses existing `ANN` or `CSQ` annotations; it does not add annotations.
+
+The panel displays the organized header and variant preview, can open either in File Reader, and can export the **displayed preview rows** as CSV, XLSX, or PDF. The preview currently shows up to 200 rows. Variant processing uses `bcftools` from a Conda-compatible `variant_review` environment; use **Set up tools** in the panel once if it is not ready. Filtering and indexing run locally on the selected files.
+
 ### Data Explorer
 
 Data Explorer is the app's working dataset and spreadsheet-style preparation area. The uploaded or created data shown in the grid is the active dataset used by Analysis Configuration, not a separate display copy. Common data preparation can be done directly in the DEM without writing R or Python code; users then choose analysis variables and options in Analysis Configuration.
