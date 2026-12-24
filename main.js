@@ -8786,23 +8786,52 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
 
   ipcMain.handle('run-variant-review', async (event, payload = {}) => {
     if (variantReviewProcess) return { success: false, error: 'A VCF task is already running.' };
-    const operation = payload.operation === 'filter' ? 'filter' : 'organize';
+    const operation = ['filter', 'compare', 'compare-all'].includes(payload.operation) ? payload.operation : 'organize';
     const inputPath = path.resolve(String(payload.inputPath || '').trim());
     if (!payload.inputPath || !fs.existsSync(inputPath) || !fs.statSync(inputPath).isFile()) {
       return { success: false, error: 'Select an existing VCF file.' };
     }
     if (!/\.vcf(?:\.gz)?$/i.test(inputPath)) return { success: false, error: 'Select a .vcf or .vcf.gz file.' };
-    const manager = await getBioinformaticsEnvManager();
-    if (!manager) return { success: false, needsEnvironment: true, error: 'Micromamba, mamba, or conda was not found.' };
-    const status = await getVariantReviewEnvStatus(manager);
-    if (!status.environmentReady) return { success: false, needsEnvironment: true, error: 'The variant_review environment is missing bcftools.' };
+    let comparisonPath = '';
+    if (operation === 'compare') {
+      comparisonPath = path.resolve(String(payload.comparisonPath || '').trim());
+      if (!payload.comparisonPath || !fs.existsSync(comparisonPath) || !fs.statSync(comparisonPath).isFile() || !/\.vcf(?:\.gz)?$/i.test(comparisonPath)) {
+        return { success: false, error: 'Select a second existing .vcf or .vcf.gz file.' };
+      }
+      if (pathsReferToSameFile(inputPath, comparisonPath)) return { success: false, error: 'Choose two different VCF files to compare.' };
+    }
+    let comparisonPaths = [];
+    if (operation === 'compare-all') {
+      if (!Array.isArray(payload.comparisonPaths) || payload.comparisonPaths.length < 2) {
+        return { success: false, error: 'Open at least two VCF files before running all comparisons.' };
+      }
+      comparisonPaths = payload.comparisonPaths.map((value) => path.resolve(String(value || '').trim()));
+      if (comparisonPaths.some((filePath) => !filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile() || !/\.vcf(?:\.gz)?$/i.test(filePath))) {
+        return { success: false, error: 'Every opened comparison file must be an existing .vcf or .vcf.gz file.' };
+      }
+      if (new Set(comparisonPaths.map((filePath) => process.platform === 'win32' ? filePath.toLowerCase() : filePath)).size !== comparisonPaths.length) {
+        return { success: false, error: 'The comparison list contains a duplicate VCF file.' };
+      }
+    }
+    const usesBcftools = true;
+    let manager = '';
+    if (usesBcftools) {
+      manager = await getBioinformaticsEnvManager();
+      if (!manager) return { success: false, needsEnvironment: true, error: 'Micromamba, mamba, or conda was not found.' };
+      const status = await getVariantReviewEnvStatus(manager);
+      if (!status.environmentReady) return { success: false, needsEnvironment: true, error: 'The variant_review environment is missing bcftools.' };
+    }
 
     const outputDirectory = path.join(getWorkspaceRoot(), 'Variant_Review');
     let scriptPath = '';
     try { scriptPath = ensureWritableVariantReviewScript(); } catch (error) {
       return { success: false, error: error?.message || 'Could not prepare the VCF processing script.' };
     }
-    const args = ['run', '-n', 'variant_review', 'python', scriptPath, operation, inputPath, outputDirectory];
+    const args = usesBcftools
+      ? ['run', '-n', 'variant_review', 'python', scriptPath, operation, inputPath, outputDirectory]
+      : [scriptPath, operation, inputPath, outputDirectory];
+    if (operation === 'compare') args.push('--compare-with', comparisonPath);
+    if (operation === 'compare-all') args.push('--compare-files-json', JSON.stringify(comparisonPaths));
     if (operation === 'filter') {
       const filters = payload.filters && typeof payload.filters === 'object' ? payload.filters : {};
       const allowedTypes = new Set(['SNP', 'MNP', 'Insertion', 'Deletion', 'Complex', 'Symbolic / SV']);
@@ -8837,7 +8866,9 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
         variantReviewProcess = null;
         resolve(result);
       };
-      variantReviewProcess = spawn(manager, args, { env: getBioinformaticsManagerEnv(manager), windowsHide: true });
+      variantReviewProcess = usesBcftools
+        ? spawn(manager, args, { env: getBioinformaticsManagerEnv(manager), windowsHide: true })
+        : spawn(getPythonPath(), args, { env: getPythonProcessEnv({ PYTHONIOENCODING: 'utf-8' }), windowsHide: true });
       send({ type: 'start', kind: operation, command: `python variant_review.py ${operation}` });
       variantReviewProcess.stdout?.on('data', (data) => {
         stdout += data.toString();
