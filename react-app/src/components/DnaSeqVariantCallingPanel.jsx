@@ -57,6 +57,13 @@ const buildWorkflowStages = ({ knownSites, snpeffDatabase, funcotatorDataSources
 function WorkflowProgress({ stages, activeIndex, percent, status }) {
   const clampedPercent = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
   const activeStage = stages[Math.min(activeIndex, stages.length - 1)] || stages[0];
+  const stageStates = stages.map((stage, index) => (
+    status === 'success' || index < activeIndex
+      ? 'complete'
+      : index === activeIndex
+        ? (status === 'error' ? 'error' : status === 'running' ? 'active' : 'pending')
+        : 'pending'
+  ));
   const headline = status === 'success'
     ? 'Variant calling complete'
     : status === 'error'
@@ -68,9 +75,9 @@ function WorkflowProgress({ stages, activeIndex, percent, status }) {
       <div className="flex items-center justify-between gap-3 text-xs">
         <span className="flex items-center gap-2 font-semibold text-zinc-300">
           {status === 'success' ? (
-            <Check size={13} className="text-emerald-400" />
+            <Check size={13} className="text-[#d4d4d4]" />
           ) : status === 'error' ? (
-            <AlertCircle size={13} className="text-red-400" />
+            <AlertCircle size={13} className="text-[#a3a3a3]" />
           ) : (
             <Loader2 size={13} className="animate-spin" />
           )}
@@ -78,54 +85,60 @@ function WorkflowProgress({ stages, activeIndex, percent, status }) {
         </span>
         <span className="font-mono font-bold text-zinc-400">{clampedPercent}%</span>
       </div>
-      <div className="analysis-progress-track mt-1.5 h-1.5 w-full overflow-hidden rounded-full">
-        <div
-          className="analysis-progress-fill h-full rounded-full transition-[width] duration-300 ease-out"
-          style={{ width: `${clampedPercent}%` }}
-        />
-      </div>
-      <div className="relative mt-4">
-        <div className="pointer-events-none absolute left-0 right-0 top-2 h-px -translate-y-1/2 bg-[#2f2f2f]" />
-        <div className="relative flex items-start justify-between gap-2">
-          {stages.map((stage, index) => {
-            const stageState = status === 'success' || index < activeIndex
-              ? 'complete'
-              : index === activeIndex
-                ? (status === 'error' ? 'error' : status === 'running' ? 'active' : 'pending')
-                : 'pending';
-            return (
+      <div className="mt-2">
+        <div className="relative flex h-3 items-center">
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 w-full -translate-y-1/2">
+            <div className="analysis-progress-track h-1.5 w-full overflow-hidden rounded-full">
               <div
-                key={stage.id}
-                className="flex min-w-0 flex-1 flex-col items-center gap-1.5 text-center"
-                title={`${stage.label} — ${stage.detail}`}
-              >
-                <span
-                  className={`relative z-10 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                    stageState === 'complete'
-                      ? 'border-emerald-400 bg-emerald-400 text-[#0b0b0b]'
-                      : stageState === 'active'
-                        ? 'border-cyan-300 bg-cyan-400/20 text-cyan-300 shadow-[0_0_10px_rgba(34,211,238,0.55)]'
-                        : stageState === 'error'
-                          ? 'border-red-400 bg-red-400/20 text-red-400'
-                          : 'border-[#4a4a4a] bg-[#191919]'
-                  }`}
-                >
-                  {stageState === 'complete' ? (
-                    <Check size={10} strokeWidth={3} />
-                  ) : stageState === 'active' ? (
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan-300" />
-                  ) : stageState === 'error' ? (
-                    <X size={10} strokeWidth={3} />
-                  ) : (
-                    <span className="h-1 w-1 rounded-full bg-[#555555]" />
-                  )}
-                </span>
-                <span className="min-w-0 max-w-full">
-                  <span className={`block truncate text-[10px] font-semibold ${stageState === 'pending' ? 'text-[#777777]' : 'text-[#e5e5e5]'}`}>
-                    {stage.label}
+                className="analysis-progress-fill h-full rounded-full transition-[width] duration-300 ease-out"
+                style={{ width: `${clampedPercent}%` }}
+              />
+            </div>
+          </div>
+          <div
+            className="relative z-10 grid w-full items-center gap-2"
+            style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}
+          >
+            {stages.map((stage, index) => {
+              const stageState = stageStates[index];
+              return (
+                <div key={stage.id} className="flex justify-center" title={`${stage.label} — ${stage.detail}`}>
+                  <span
+                    className={`inline-flex h-3 w-3 items-center justify-center rounded-full border transition-colors ${
+                      stageState === 'complete'
+                        ? 'border-[#d4d4d4] bg-[#d4d4d4] text-[#111111]'
+                        : stageState === 'active'
+                          ? 'border-[#e5e5e5] bg-[#191919] text-[#e5e5e5]'
+                          : stageState === 'error'
+                            ? 'border-[#a3a3a3] bg-[#191919] text-[#d4d4d4]'
+                            : 'border-[#4a4a4a] bg-[#191919]'
+                    }`}
+                  >
+                    {stageState === 'complete' ? (
+                      <Check size={8} strokeWidth={3.5} />
+                    ) : stageState === 'active' ? (
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#e5e5e5]" />
+                    ) : stageState === 'error' ? (
+                      <X size={8} strokeWidth={3.5} />
+                    ) : null}
                   </span>
-                  <span className="mt-0.5 block truncate text-[9px] text-[#777777]">{stage.detail}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div
+          className="mt-2 grid gap-2"
+          style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}
+        >
+          {stages.map((stage, index) => {
+            const stageState = stageStates[index];
+            return (
+              <div key={stage.id} className="min-w-0 text-center">
+                <span className={`block truncate text-[10px] font-semibold ${stageState === 'pending' ? 'text-[#777777]' : 'text-[#e5e5e5]'}`}>
+                  {stage.label}
                 </span>
+                <span className="mt-0.5 block truncate text-[9px] text-[#777777]">{stage.detail}</span>
               </div>
             );
           })}
