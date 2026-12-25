@@ -402,6 +402,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('fastqc-output', listener);
     return () => ipcRenderer.removeListener('fastqc-output', listener);
   },
+  getDnaSeqVariantCallingStatus: () => ipcRenderer.invoke('get-dnaseq-variant-calling-status'),
+  selectDnaSeqFastq: () => ipcRenderer.invoke('select-dnaseq-fastq'),
+  selectDnaSeqReference: () => ipcRenderer.invoke('select-dnaseq-reference'),
+  selectDnaSeqTargets: () => ipcRenderer.invoke('select-dnaseq-targets'),
+  selectDnaSeqKnownSites: () => ipcRenderer.invoke('select-dnaseq-known-sites'),
+  selectDnaSeqFuncotatorDataSources: () => ipcRenderer.invoke('select-dnaseq-funcotator-data-sources'),
+  selectDnaSeqOutputDirectory: () => ipcRenderer.invoke('select-dnaseq-output-directory'),
+  runDnaSeqVariantCalling: (payload) => ipcRenderer.invoke('run-dnaseq-variant-calling', payload),
+  stopDnaSeqVariantCalling: () => ipcRenderer.invoke('stop-dnaseq-variant-calling'),
+  onDnaSeqVariantCallingOutput: (callback) => {
+    const listener = (event, data) => callback(data);
+    ipcRenderer.on('dnaseq-variant-calling-output', listener);
+    return () => ipcRenderer.removeListener('dnaseq-variant-calling-output', listener);
+  },
   runEccLoop: (payload) => ipcRenderer.invoke('run-ecc-loop', payload),
   stopEccLoop: () => ipcRenderer.invoke('stop-ecc-loop'),
   onEccLoopProgress: (callback) => {

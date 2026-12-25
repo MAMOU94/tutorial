@@ -1,0 +1,397 @@
+import os
+import shlex
+import shutil
+
+
+SAMPLES = config["samples"]
+OUTPUT_DIR = config["output_dir"]
+REFERENCE = os.path.join(OUTPUT_DIR, "reference", "reference.fa")
+TARGETS = config.get("targets", "")
+KNOWN_SITES = config.get("known_sites", []) or []
+if isinstance(KNOWN_SITES, str):
+    KNOWN_SITES = [KNOWN_SITES] if KNOWN_SITES else []
+KNOWN_SITES_STAGED = []
+KNOWN_SITE_INDEXES = []
+for index, known_site in enumerate(KNOWN_SITES, start=1):
+    suffix = ".vcf.gz" if known_site.lower().endswith(".vcf.gz") else ".vcf"
+    staged = os.path.join(OUTPUT_DIR, "reference", "known_sites", f"known_sites_{index}{suffix}")
+    KNOWN_SITES_STAGED.append(staged)
+    KNOWN_SITE_INDEXES.append(staged + (".tbi" if suffix.endswith(".gz") else ".idx"))
+SNPEFF_DB = config.get("snpeff_db", "")
+SNPEFF_DOWNLOAD = bool(config.get("snpeff_download", False))
+SNPEFF_DATA_DIR = os.path.join(OUTPUT_DIR, "annotation_resources", "snpeff")
+FUNCOTATOR_DATA_SOURCES = config.get("funcotator_data_sources", "")
+FUNCOTATOR_DOWNLOAD = bool(config.get("funcotator_download", False))
+FUNCOTATOR_DATA_SOURCE_DIR = os.path.join(OUTPUT_DIR, "annotation_resources", "funcotator_germline") if FUNCOTATOR_DOWNLOAD else FUNCOTATOR_DATA_SOURCES
+FUNCOTATOR_REF_VERSION = config.get("funcotator_ref_version", "hg19")
+FUNCOTATOR_ASSEMBLY_FLAG = {"hg19": "--hg19 true", "hg38": "--hg38 true"}.get(str(FUNCOTATOR_REF_VERSION).lower(), "")
+TOOLS = config["tools"]
+
+
+def interval_args(flag):
+    padding = int(config.get("interval_padding", 100))
+    return f"{flag} {shlex.quote(TARGETS)} --interval-padding {padding}" if TARGETS else ""
+
+
+def final_outputs():
+    outputs = []
+    for sample in SAMPLES:
+        for variant_type in ("snps", "indels"):
+            passed = os.path.join(OUTPUT_DIR, "variants", f"{sample}.{variant_type}.pass.vcf.gz")
+            outputs.append(passed)
+            if SNPEFF_DB:
+                outputs.append(os.path.join(OUTPUT_DIR, "annotations", "snpeff", f"{sample}.{variant_type}.snpeff.vcf"))
+            if FUNCOTATOR_DATA_SOURCES or FUNCOTATOR_DOWNLOAD:
+                outputs.append(os.path.join(OUTPUT_DIR, "annotations", "funcotator", f"{sample}.{variant_type}.funcotator.vcf.gz"))
+    return outputs
+
+
+rule all:
+    input:
+        final_outputs()
+
+
+rule stage_reference:
+    input:
+        source=config["reference"]
+    output:
+        REFERENCE
+    run:
+        os.makedirs(os.path.dirname(output[0]), exist_ok=True)
+        shutil.copy2(input.source, output[0])
+
+
+rule reference_indexes:
+    input:
+        ref=REFERENCE
+    output:
+        fai=REFERENCE + ".fai",
+        amb=REFERENCE + ".amb",
+        ann=REFERENCE + ".ann",
+        bwt=REFERENCE + ".bwt",
+        pac=REFERENCE + ".pac",
+        sa=REFERENCE + ".sa",
+        dictionary=os.path.splitext(REFERENCE)[0] + ".dict"
+    params:
+        gatk=TOOLS["gatk"],
+        bwa=TOOLS["bwa"],
+        samtools=TOOLS["samtools"]
+    shell:
+        """
+        {params.samtools:q} faidx {input.ref:q}
+        {params.bwa:q} index {input.ref:q}
+        {params.gatk:q} CreateSequenceDictionary -R {input.ref:q} -O {output.dictionary:q}
+        """
+
+
+rule align_reads:
+    input:
+        ref=REFERENCE,
+        fai=REFERENCE + ".fai",
+        amb=REFERENCE + ".amb",
+        ann=REFERENCE + ".ann",
+        bwt=REFERENCE + ".bwt",
+        pac=REFERENCE + ".pac",
+        sa=REFERENCE + ".sa",
+        read1=lambda wildcards: SAMPLES[wildcards.sample]["read1"],
+        read2=lambda wildcards: SAMPLES[wildcards.sample]["read2"]
+    output:
+        bam=os.path.join(OUTPUT_DIR, "alignments", "{sample}.sorted.bam")
+    threads: config.get("threads", 4)
+    params:
+        bwa=TOOLS["bwa"],
+        samtools=TOOLS["samtools"],
+        read_group=lambda wildcards: (
+            f"@RG\\tID:{wildcards.sample}\\tSM:{wildcards.sample}"
+            f"\\tPL:ILLUMINA\\tLB:{wildcards.sample}\\tPU:{wildcards.sample}"
+        )
+    shell:
+        """
+        mkdir -p $(dirname {output.bam:q})
+        bwa_threads=$(( {threads} > 1 ? {threads} - 1 : 1 ))
+        {params.bwa:q} mem -M -t "$bwa_threads" -R {params.read_group:q} {input.ref:q} {input.read1:q} {input.read2:q} \
+          | {params.samtools:q} sort -@ 0 -o {output.bam:q} -
+        """
+
+
+rule mark_duplicates:
+    input:
+        bam=os.path.join(OUTPUT_DIR, "alignments", "{sample}.sorted.bam")
+    output:
+        bam=os.path.join(OUTPUT_DIR, "alignments", "{sample}.marked.bam"),
+        metrics=os.path.join(OUTPUT_DIR, "metrics", "{sample}.duplicates.txt")
+    threads: config.get("threads", 4)
+    params:
+        gatk=TOOLS["gatk"]
+    shell:
+        """
+        mkdir -p $(dirname {output.bam:q}) $(dirname {output.metrics:q})
+        {params.gatk:q} MarkDuplicates -I {input.bam:q} -O {output.bam:q} -M {output.metrics:q}
+        """
+
+
+rule index_marked_bam:
+    input:
+        os.path.join(OUTPUT_DIR, "alignments", "{sample}.marked.bam")
+    output:
+        os.path.join(OUTPUT_DIR, "alignments", "{sample}.marked.bam.bai")
+    params:
+        samtools=TOOLS["samtools"]
+    shell:
+        "{params.samtools:q} index -o {output:q} {input:q}"
+
+
+if KNOWN_SITES:
+    rule stage_known_sites:
+        input:
+            KNOWN_SITES
+        output:
+            KNOWN_SITES_STAGED
+        run:
+            for source, destination in zip(input, output):
+                os.makedirs(os.path.dirname(destination), exist_ok=True)
+                shutil.copy2(source, destination)
+
+
+    rule index_known_sites:
+        input:
+            KNOWN_SITES_STAGED
+        output:
+            KNOWN_SITE_INDEXES
+        params:
+            gatk=TOOLS["gatk"],
+            index_commands=" && ".join(
+                f"{shlex.quote(TOOLS['gatk'])} IndexFeatureFile -I {shlex.quote(staged)} -O {shlex.quote(index_path)}"
+                for staged, index_path in zip(KNOWN_SITES_STAGED, KNOWN_SITE_INDEXES)
+            )
+        shell:
+            "{params.index_commands}"
+
+
+    rule base_recalibrator:
+        input:
+            bam=os.path.join(OUTPUT_DIR, "alignments", "{sample}.marked.bam"),
+            bai=os.path.join(OUTPUT_DIR, "alignments", "{sample}.marked.bam.bai"),
+            ref=REFERENCE,
+            fai=REFERENCE + ".fai",
+            dictionary=os.path.splitext(REFERENCE)[0] + ".dict",
+            sites=KNOWN_SITES_STAGED,
+            site_indexes=KNOWN_SITE_INDEXES
+        output:
+            os.path.join(OUTPUT_DIR, "recalibration", "{sample}.recal.table")
+        params:
+            gatk=TOOLS["gatk"],
+            interval=lambda wildcards: interval_args("-L"),
+            known_sites=" ".join(f"--known-sites {shlex.quote(site)}" for site in KNOWN_SITES_STAGED)
+        shell:
+            """
+            mkdir -p $(dirname {output:q})
+            {params.gatk:q} BaseRecalibrator -R {input.ref:q} -I {input.bam:q} {params.interval} {params.known_sites} -O {output:q}
+            """
+
+
+    rule apply_bqsr:
+        input:
+            bam=os.path.join(OUTPUT_DIR, "alignments", "{sample}.marked.bam"),
+            bai=os.path.join(OUTPUT_DIR, "alignments", "{sample}.marked.bam.bai"),
+            ref=REFERENCE,
+            table=os.path.join(OUTPUT_DIR, "recalibration", "{sample}.recal.table")
+        output:
+            bam=os.path.join(OUTPUT_DIR, "alignments", "{sample}.recal.bam")
+        params:
+            gatk=TOOLS["gatk"],
+            interval=lambda wildcards: interval_args("-L")
+        shell:
+            """
+            {params.gatk:q} ApplyBQSR -R {input.ref:q} -I {input.bam:q} {params.interval} --bqsr-recal-file {input.table:q} -O {output:q}
+            """
+
+
+    rule index_recalibrated_bam:
+        input:
+            os.path.join(OUTPUT_DIR, "alignments", "{sample}.recal.bam")
+        output:
+            os.path.join(OUTPUT_DIR, "alignments", "{sample}.recal.bam.bai")
+        params:
+            samtools=TOOLS["samtools"]
+        shell:
+            "{params.samtools:q} index -o {output:q} {input:q}"
+
+    CALL_BAM = os.path.join(OUTPUT_DIR, "alignments", "{sample}.recal.bam")
+    CALL_BAI = os.path.join(OUTPUT_DIR, "alignments", "{sample}.recal.bam.bai")
+else:
+    CALL_BAM = os.path.join(OUTPUT_DIR, "alignments", "{sample}.marked.bam")
+    CALL_BAI = os.path.join(OUTPUT_DIR, "alignments", "{sample}.marked.bam.bai")
+
+
+rule call_variants:
+    input:
+        bam=CALL_BAM,
+        bai=CALL_BAI,
+        ref=REFERENCE,
+        fai=REFERENCE + ".fai",
+        dictionary=os.path.splitext(REFERENCE)[0] + ".dict"
+    output:
+        vcf=os.path.join(OUTPUT_DIR, "variants", "{sample}.raw.vcf.gz")
+    threads: config.get("threads", 4)
+    params:
+        gatk=TOOLS["gatk"],
+        interval=lambda wildcards: interval_args("-L")
+    shell:
+        """
+        mkdir -p $(dirname {output.vcf:q})
+        {params.gatk:q} HaplotypeCaller -R {input.ref:q} -I {input.bam:q} {params.interval} --sample-ploidy 2 --native-pair-hmm-threads {threads} -O {output.vcf:q}
+        """
+
+
+rule select_snps:
+    input:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.raw.vcf.gz")
+    output:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.snps.vcf.gz")
+    params:
+        gatk=TOOLS["gatk"]
+    shell:
+        "{params.gatk:q} SelectVariants -V {input:q} --select-type-to-include SNP -O {output:q}"
+
+
+rule select_indels:
+    input:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.raw.vcf.gz")
+    output:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.indels.vcf.gz")
+    params:
+        gatk=TOOLS["gatk"]
+    shell:
+        "{params.gatk:q} SelectVariants -V {input:q} --select-type-to-include INDEL -O {output:q}"
+
+
+rule filter_snps:
+    input:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.snps.vcf.gz")
+    output:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.snps.filtered.vcf.gz")
+    params:
+        gatk=TOOLS["gatk"]
+    shell:
+        """
+        {params.gatk:q} VariantFiltration -V {input:q} \
+          --filter-expression 'QD < 2.0' --filter-name QD2 \
+          --filter-expression 'QUAL < 30.0' --filter-name QUAL30 \
+          --filter-expression 'SOR > 3.0' --filter-name SOR3 \
+          --filter-expression 'FS > 60.0' --filter-name FS60 \
+          --filter-expression 'MQ < 40.0' --filter-name MQ40 \
+          --filter-expression 'MQRankSum < -12.5' --filter-name MQRankSum-12.5 \
+          --filter-expression 'ReadPosRankSum < -8.0' --filter-name ReadPosRankSum-8 \
+          -O {output:q}
+        """
+
+
+rule filter_indels:
+    input:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.indels.vcf.gz")
+    output:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.indels.filtered.vcf.gz")
+    params:
+        gatk=TOOLS["gatk"]
+    shell:
+        """
+        {params.gatk:q} VariantFiltration -V {input:q} \
+          --filter-expression 'QD < 2.0' --filter-name QD2 \
+          --filter-expression 'QUAL < 30.0' --filter-name QUAL30 \
+          --filter-expression 'FS > 200.0' --filter-name FS200 \
+          --filter-expression 'ReadPosRankSum < -20.0' --filter-name ReadPosRankSum-20 \
+          -O {output:q}
+        """
+
+
+rule pass_snps:
+    input:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.snps.filtered.vcf.gz")
+    output:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.snps.pass.vcf.gz")
+    params:
+        gatk=TOOLS["gatk"]
+    shell:
+        "{params.gatk:q} SelectVariants -V {input:q} --exclude-filtered -O {output:q}"
+
+
+rule pass_indels:
+    input:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.indels.filtered.vcf.gz")
+    output:
+        os.path.join(OUTPUT_DIR, "variants", "{sample}.indels.pass.vcf.gz")
+    params:
+        gatk=TOOLS["gatk"]
+    shell:
+        "{params.gatk:q} SelectVariants -V {input:q} --exclude-filtered -O {output:q}"
+
+
+if SNPEFF_DB:
+    if SNPEFF_DOWNLOAD:
+        rule download_snpeff_database:
+            output:
+                touch(os.path.join(OUTPUT_DIR, "annotation_resources", "snpeff", ".downloaded"))
+            params:
+                snpeff=TOOLS["snpeff"],
+                data_dir=SNPEFF_DATA_DIR,
+                database=SNPEFF_DB,
+                java_home=config.get("snpeff_java_home", "/usr")
+            shell:
+                """
+                mkdir -p {params.data_dir:q}
+                JAVA_HOME={params.java_home:q} {params.snpeff:q} -dataDir {params.data_dir:q} download {params.database:q}
+                """
+
+    rule snpeff_annotation:
+        input:
+            vcf=os.path.join(OUTPUT_DIR, "variants", "{sample}.{variant_type}.pass.vcf.gz"),
+            database=(os.path.join(OUTPUT_DIR, "annotation_resources", "snpeff", ".downloaded") if SNPEFF_DOWNLOAD else [])
+        output:
+            vcf=os.path.join(OUTPUT_DIR, "annotations", "snpeff", "{sample}.{variant_type}.snpeff.vcf"),
+            stats=os.path.join(OUTPUT_DIR, "annotations", "snpeff", "{sample}.{variant_type}.snpeff.html")
+        params:
+            snpeff=TOOLS["snpeff"],
+            java_home=config.get("snpeff_java_home", "/usr"),
+            database=SNPEFF_DB,
+            data_dir=(f"-dataDir {shlex.quote(SNPEFF_DATA_DIR)}" if SNPEFF_DOWNLOAD else "")
+        shell:
+            """
+            mkdir -p $(dirname {output.vcf:q})
+            JAVA_HOME={params.java_home:q} {params.snpeff:q} {params.data_dir} -v -stats {output.stats:q} {params.database:q} {input.vcf:q} > {output.vcf:q}
+            """
+
+
+if FUNCOTATOR_DATA_SOURCES or FUNCOTATOR_DOWNLOAD:
+    if FUNCOTATOR_DOWNLOAD:
+        rule download_funcotator_data_sources:
+            output:
+                touch(os.path.join(OUTPUT_DIR, "annotation_resources", "funcotator_germline", ".downloaded"))
+            params:
+                gatk=TOOLS["gatk"],
+                data_dir=FUNCOTATOR_DATA_SOURCE_DIR,
+                assembly_flag=FUNCOTATOR_ASSEMBLY_FLAG
+            shell:
+                """
+                mkdir -p {params.data_dir:q}
+                {params.gatk:q} FuncotatorDataSourceDownloader --germline true {params.assembly_flag} --validate-integrity true --extract-after-download true --output {params.data_dir:q}/funcotator_germline.tar.gz
+                test -d {params.data_dir:q}/funcotator_germline
+                """
+
+    rule funcotator_annotation:
+        input:
+            vcf=os.path.join(OUTPUT_DIR, "variants", "{sample}.{variant_type}.pass.vcf.gz"),
+            ref=REFERENCE,
+            dictionary=os.path.splitext(REFERENCE)[0] + ".dict",
+            datasource=(os.path.join(OUTPUT_DIR, "annotation_resources", "funcotator_germline", ".downloaded") if FUNCOTATOR_DOWNLOAD else FUNCOTATOR_DATA_SOURCES)
+        output:
+            os.path.join(OUTPUT_DIR, "annotations", "funcotator", "{sample}.{variant_type}.funcotator.vcf.gz")
+        params:
+            gatk=TOOLS["gatk"],
+            data_sources=FUNCOTATOR_DATA_SOURCE_DIR,
+            ref_version=FUNCOTATOR_REF_VERSION
+        shell:
+            """
+            mkdir -p $(dirname {output:q})
+            {params.gatk:q} Funcotator --variant {input.vcf:q} --reference {input.ref:q} --ref-version {params.ref_version:q} --data-sources-path {params.data_sources:q} --output {output:q} --output-file-format VCF
+            """

@@ -272,6 +272,7 @@ let ollamaStartupPromise = null;
 let eccFinderProcess = null;
 let fastqcProcess = null;
 let variantReviewProcess = null;
+let dnaSeqVariantCallingProcess = null;
 
 const EXTENSION_PARTITION = 'persist:extension-browser';
 const EXTENSIONS_ROOT = path.join(__dirname, 'extensions');
@@ -1748,6 +1749,45 @@ const getVariantReviewEnvStatus = async (manager) => {
   if (!environmentPrefix) return { environmentReady: false, environmentExists: false };
   const probe = await runSpawnCapture(manager, ['run', '-n', 'variant_review', 'bcftools', '--version'], { env, windowsHide: true });
   return { environmentReady: probe.code === 0, environmentExists: true, environmentPrefix };
+};
+
+const getDnaSeqVariantCallingStatus = async () => {
+  const snakemakeResult = process.platform === 'win32'
+    ? await runSpawnCapture('where', ['snakemake'], { windowsHide: true })
+    : await runSpawnCapture('bash', ['-lc', 'command -v snakemake'], { env: process.env });
+  const snakemake = snakemakeResult.code === 0 ? String(snakemakeResult.stdout || '').trim().split(/\r?\n/)[0] : '';
+  const manager = await getBioinformaticsEnvManager();
+  if (!manager) return { success: true, snakemake, tools: {}, error: 'Micromamba was not found.' };
+  const managerEnv = {
+    ...getBioinformaticsManagerEnv(manager),
+    ...(isMicromambaManager(manager) ? { MAMBA_ROOT_PREFIX: getWritableMicromambaRoot() } : {})
+  };
+
+  const envResult = await runSpawnCapture(manager, ['env', 'list', '--json'], {
+    env: managerEnv,
+    windowsHide: true
+  });
+  let environmentPrefixes = [];
+  try {
+    environmentPrefixes = JSON.parse(envResult.stdout || '{}').envs || [];
+  } catch (_) { }
+  const binName = (name) => process.platform === 'win32' ? `${name}.exe` : name;
+  const tools = { bwa: '', samtools: '', gatk: '', snpeff: '' };
+  for (const prefix of environmentPrefixes) {
+    const binDirectory = path.join(prefix, process.platform === 'win32' ? 'Scripts' : 'bin');
+    for (const name of Object.keys(tools)) {
+      const executableName = name === 'snpeff' ? 'snpEff' : name;
+      const candidate = path.join(binDirectory, binName(executableName));
+      if (!tools[name] && fs.existsSync(candidate)) tools[name] = candidate;
+    }
+  }
+  for (const name of Object.keys(tools)) {
+    const executableName = name === 'snpeff' ? 'snpEff' : name;
+    if (!tools[name] && await hasCommand(executableName)) {
+      tools[name] = executableName;
+    }
+  }
+  return { success: true, snakemake, tools, environmentCount: environmentPrefixes.length };
 };
 
 const ensureWritableVariantReviewScript = () => {
@@ -8737,6 +8777,235 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
       filters: [{ name: 'FASTQ', extensions: ['fastq', 'fq', 'fastq.gz', 'fq.gz'] }]
     });
     return response.canceled ? { success: false, canceled: true } : { success: true, path: response.filePaths[0] };
+  });
+
+  ipcMain.handle('get-dnaseq-variant-calling-status', async () => getDnaSeqVariantCallingStatus());
+
+  ipcMain.handle('select-dnaseq-fastq', async () => {
+    const response = await dialog.showOpenDialog({
+      title: 'Select a paired-end FASTQ file',
+      defaultPath: getWorkspaceRoot(),
+      properties: ['openFile'],
+      filters: [{ name: 'FASTQ reads', extensions: ['fastq', 'fq', 'fastq.gz', 'fq.gz'] }]
+    });
+    if (response.canceled || !response.filePaths?.[0]) return { success: false, canceled: true };
+    const selectedPath = response.filePaths[0];
+    if (!/\.(?:fastq|fq)(?:\.gz)?$/i.test(selectedPath)) return { success: false, error: 'Select a .fastq, .fq, .fastq.gz, or .fq.gz file.' };
+    return { success: true, path: selectedPath };
+  });
+
+  ipcMain.handle('select-dnaseq-reference', async () => {
+    const response = await dialog.showOpenDialog({
+      title: 'Select the reference genome FASTA',
+      defaultPath: getWorkspaceRoot(),
+      properties: ['openFile'],
+      filters: [{ name: 'Reference FASTA', extensions: ['fa', 'fasta', 'fna'] }, { name: 'All files', extensions: ['*'] }]
+    });
+    if (response.canceled || !response.filePaths?.[0]) return { success: false, canceled: true };
+    if (!/\.(?:fa|fasta|fna)$/i.test(response.filePaths[0])) return { success: false, error: 'Choose an uncompressed FASTA reference (.fa, .fasta, or .fna).' };
+    return { success: true, path: response.filePaths[0] };
+  });
+
+  ipcMain.handle('select-dnaseq-targets', async () => {
+    const response = await dialog.showOpenDialog({
+      title: 'Select optional target intervals',
+      defaultPath: getWorkspaceRoot(),
+      properties: ['openFile'],
+      filters: [{ name: 'BED intervals', extensions: ['bed'] }, { name: 'All files', extensions: ['*'] }]
+    });
+    if (response.canceled || !response.filePaths?.[0]) return { success: false, canceled: true };
+    return { success: true, path: response.filePaths[0] };
+  });
+
+  ipcMain.handle('select-dnaseq-known-sites', async () => {
+    const response = await dialog.showOpenDialog({
+      title: 'Select one or more known-sites VCFs for GATK BQSR',
+      defaultPath: getWorkspaceRoot(),
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'VCF', extensions: ['vcf', 'gz'] }, { name: 'All files', extensions: ['*'] }]
+    });
+    if (response.canceled || !response.filePaths?.length) return { success: false, canceled: true };
+    if (response.filePaths.some((filePath) => !/\.vcf(?:\.gz)?$/i.test(filePath))) return { success: false, error: 'Select only .vcf or .vcf.gz known-sites files.' };
+    return { success: true, paths: response.filePaths };
+  });
+
+  ipcMain.handle('select-dnaseq-funcotator-data-sources', async () => {
+    const response = await dialog.showOpenDialog({
+      title: 'Select the Funcotator data-sources directory',
+      defaultPath: getWorkspaceRoot(),
+      properties: ['openDirectory']
+    });
+    return response.canceled || !response.filePaths?.[0]
+      ? { success: false, canceled: true }
+      : { success: true, path: response.filePaths[0] };
+  });
+
+  ipcMain.handle('select-dnaseq-output-directory', async () => {
+    const response = await dialog.showOpenDialog({
+      title: 'Choose a folder for variant-calling output',
+      defaultPath: getWorkspaceRoot(),
+      properties: ['openDirectory', 'createDirectory']
+    });
+    return response.canceled || !response.filePaths?.[0]
+      ? { success: false, canceled: true }
+      : { success: true, path: response.filePaths[0] };
+  });
+
+  ipcMain.handle('run-dnaseq-variant-calling', async (event, payload = {}) => {
+    if (dnaSeqVariantCallingProcess) return { success: false, error: 'A DNA-seq variant-calling workflow is already running.' };
+    const caller = 'gatk';
+    const status = await getDnaSeqVariantCallingStatus();
+    if (!status.snakemake) return { success: false, error: 'Snakemake was not found on the system PATH.' };
+    const tools = status.tools || {};
+    const requiredTools = ['bwa', 'samtools', caller];
+    const missingTools = requiredTools.filter((name) => !tools[name]);
+    if (missingTools.length) return { success: false, error: `Required tools were not found in the Micromamba environments: ${missingTools.join(', ')}.` };
+
+    const reference = path.resolve(String(payload.reference || '').trim());
+    const targets = String(payload.targets || '').trim() ? path.resolve(String(payload.targets).trim()) : '';
+    const knownSites = caller === 'gatk'
+      ? [...new Set((Array.isArray(payload.knownSites) ? payload.knownSites : payload.knownSites ? [payload.knownSites] : []).map((value) => String(value || '').trim()).filter(Boolean).map((value) => path.resolve(value)))]
+      : [];
+    const snpeffDatabase = String(payload.snpeffDatabase || '').trim();
+    const downloadSnpEffDatabase = Boolean(payload.downloadSnpEffDatabase);
+    const funcotatorDataSources = String(payload.funcotatorDataSources || '').trim() ? path.resolve(String(payload.funcotatorDataSources).trim()) : '';
+    const downloadFuncotatorDataSources = Boolean(payload.downloadFuncotatorDataSources);
+    const funcotatorReferenceVersion = String(payload.funcotatorReferenceVersion || 'hg19').trim() || 'hg19';
+    const requestedOutput = path.resolve(String(payload.outputDirectory || '').trim());
+    if (!payload.reference || !fs.existsSync(reference) || !fs.statSync(reference).isFile() || !/\.(?:fa|fasta|fna)$/i.test(reference)) {
+      return { success: false, error: 'Select an existing, uncompressed reference FASTA file.' };
+    }
+    if (targets && (!fs.existsSync(targets) || !fs.statSync(targets).isFile() || !/\.bed$/i.test(targets))) {
+      return { success: false, error: 'Select an existing BED target-interval file.' };
+    }
+    if (knownSites.some((knownSite) => !fs.existsSync(knownSite) || !fs.statSync(knownSite).isFile() || !/\.vcf(?:\.gz)?$/i.test(knownSite))) {
+      return { success: false, error: 'Select existing VCF known-sites files.' };
+    }
+    if (snpeffDatabase && !tools.snpeff) {
+      return { success: false, error: 'SnpEff annotation was selected, but the snpEff executable was not found in the Micromamba environments.' };
+    }
+    if (funcotatorDataSources && !downloadFuncotatorDataSources && (!fs.existsSync(funcotatorDataSources) || !fs.statSync(funcotatorDataSources).isDirectory())) {
+      return { success: false, error: 'Select an existing Funcotator data-sources directory.' };
+    }
+    if ((funcotatorDataSources || downloadFuncotatorDataSources) && !['hg19', 'hg38'].includes(funcotatorReferenceVersion.toLowerCase())) {
+      return { success: false, error: 'Funcotator reference version must be hg19 or hg38 and must match the selected reference FASTA.' };
+    }
+    if (!payload.outputDirectory || !fs.existsSync(requestedOutput) || !fs.statSync(requestedOutput).isDirectory()) {
+      return { success: false, error: 'Choose an existing output folder.' };
+    }
+    if (!Array.isArray(payload.samples) || payload.samples.length < 1) return { success: false, error: 'Add at least one paired-end sample.' };
+    const seenSamples = new Set();
+    const samples = [];
+    for (const sample of payload.samples) {
+      const sampleId = String(sample?.id || '').trim();
+      const read1 = path.resolve(String(sample?.read1 || '').trim());
+      const read2 = path.resolve(String(sample?.read2 || '').trim());
+      if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(sampleId)) return { success: false, error: 'Sample IDs may contain letters, numbers, periods, underscores, and hyphens.' };
+      if (seenSamples.has(sampleId)) return { success: false, error: `Sample ID is repeated: ${sampleId}` };
+      seenSamples.add(sampleId);
+      for (const readPath of [read1, read2]) {
+        if (!readPath || !fs.existsSync(readPath) || !fs.statSync(readPath).isFile() || !/\.(?:fastq|fq)(?:\.gz)?$/i.test(readPath)) {
+          return { success: false, error: `Sample ${sampleId} must have two existing FASTQ files.` };
+        }
+      }
+      if (read1 === read2) return { success: false, error: `Sample ${sampleId} must use different Read 1 and Read 2 files.` };
+      samples.push({ id: sampleId, read1, read2 });
+    }
+    const threads = Math.max(1, Math.min(128, Math.floor(Number(payload.threads) || 1)));
+    const workflowPath = path.join(__dirname, 'workflows', 'dna_seq_variant_calling', 'Snakefile');
+    if (!fs.existsSync(workflowPath)) return { success: false, error: 'The DNA-seq Snakemake workflow is missing from this app build.' };
+    const timestamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
+    const outputPath = path.join(requestedOutput, `variant_calling_${timestamp}`);
+    try {
+      fs.mkdirSync(outputPath, { recursive: true });
+    } catch (error) {
+      return { success: false, error: `Could not create the variant-calling output folder: ${error.message}` };
+    }
+    const configPath = path.join(outputPath, 'run_config.json');
+    const envBins = [...new Set(Object.values(tools).filter(Boolean).map((toolPath) => path.dirname(toolPath)).filter((binPath) => path.isAbsolute(binPath)))];
+    const config = {
+      caller,
+      samples: Object.fromEntries(samples.map((sample) => [sample.id, { read1: sample.read1, read2: sample.read2 }])),
+      reference,
+      targets,
+      known_sites: knownSites,
+      snpeff_db: snpeffDatabase,
+      snpeff_download: downloadSnpEffDatabase,
+      snpeff_java_home: process.platform === 'linux' ? '/usr' : (process.env.JAVA_HOME || ''),
+      funcotator_data_sources: funcotatorDataSources,
+      funcotator_download: downloadFuncotatorDataSources,
+      funcotator_ref_version: funcotatorReferenceVersion,
+      output_dir: outputPath,
+      threads,
+      tools
+    };
+    try {
+      fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf8');
+    } catch (error) {
+      return { success: false, error: `Could not write the workflow configuration: ${error.message}` };
+    }
+    const args = [
+      '--snakefile', workflowPath,
+      '--configfile', configPath,
+      '--directory', outputPath,
+      '--cores', String(threads),
+      '--printshellcmds',
+      '--rerun-incomplete',
+      '--show-failed-logs'
+    ];
+    const runEnv = {
+      ...process.env,
+      PATH: [...envBins, process.env.PATH || ''].filter(Boolean).join(path.delimiter),
+      MAMBA_ROOT_PREFIX: getWritableMicromambaRoot(),
+      PYTHONUNBUFFERED: '1'
+    };
+    const send = (data) => {
+      if (!event.sender.isDestroyed()) event.sender.send('dnaseq-variant-calling-output', data);
+    };
+    try {
+      dnaSeqVariantCallingProcess = spawn(status.snakemake, args, {
+        cwd: outputPath,
+        env: runEnv,
+        windowsHide: true,
+        detached: process.platform !== 'win32'
+      });
+      send({ type: 'start', caller, outputPath, text: 'Starting GATK variant calling and downstream filtering/annotation with Snakemake…\n' });
+      dnaSeqVariantCallingProcess.stdout?.on('data', (data) => send({ type: 'stdout', text: data.toString() }));
+      dnaSeqVariantCallingProcess.stderr?.on('data', (data) => send({ type: 'stderr', text: data.toString() }));
+      dnaSeqVariantCallingProcess.on('error', (error) => {
+        send({ type: 'exit', code: -1, error: error.message });
+        dnaSeqVariantCallingProcess = null;
+      });
+      dnaSeqVariantCallingProcess.on('close', (code) => {
+        const outputs = samples.flatMap((sample) => ['snps', 'indels'].flatMap((variantType) => {
+          const files = [path.join(outputPath, 'variants', `${sample.id}.${variantType}.pass.vcf.gz`)];
+          if (snpeffDatabase) files.push(path.join(outputPath, 'annotations', 'snpeff', `${sample.id}.${variantType}.snpeff.vcf`));
+          if (funcotatorDataSources || downloadFuncotatorDataSources) files.push(path.join(outputPath, 'annotations', 'funcotator', `${sample.id}.${variantType}.funcotator.vcf.gz`));
+          return files;
+        }));
+        const outputExists = outputs.every((filePath) => fs.existsSync(filePath));
+        send({
+          type: 'exit',
+          code: typeof code === 'number' ? code : -1,
+          outputs: code === 0 && outputExists ? outputs : [],
+          error: code === 0 ? (outputExists ? '' : 'Snakemake exited without creating every expected VCF.') : `Snakemake exited with code ${code}.`
+        });
+        dnaSeqVariantCallingProcess = null;
+      });
+    } catch (error) {
+      dnaSeqVariantCallingProcess = null;
+      return { success: false, error: error.message };
+    }
+    return { success: true, outputDirectory: outputPath, samples: samples.length };
+  });
+
+  ipcMain.handle('stop-dnaseq-variant-calling', async () => {
+    if (!dnaSeqVariantCallingProcess) return { success: true };
+    try {
+      if (process.platform !== 'win32' && dnaSeqVariantCallingProcess.pid) process.kill(-dnaSeqVariantCallingProcess.pid, 'SIGTERM');
+      else dnaSeqVariantCallingProcess.kill();
+    } catch (_) { }
+    return { success: true };
   });
 
   ipcMain.handle('select-variant-vcf', async () => {

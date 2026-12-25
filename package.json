@@ -63,6 +63,7 @@
                               "analysis_worker.R",
                               "scripts/bioinformatics_wrapper.sh",
                               "scripts/variant_review.py",
+                              "workflows/dna_seq_variant_calling/**/*",
                               "r_package_preflight.R",
                               "data_transform_wrapper.R",
                               "missing_value_predictor.py",

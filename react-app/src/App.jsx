@@ -30,6 +30,7 @@ import useSnakemake from './hooks/useSnakemake';
 import useMicromamba from './hooks/useMicromamba';
 import GenomeBrowserPanel from './components/GenomeBrowserPanel';
 import VariantReviewPanel from './components/VariantReviewPanel';
+import DnaSeqVariantCallingPanel from './components/DnaSeqVariantCallingPanel';
 import CodeMirror from '@uiw/react-codemirror';
 import { r } from 'codemirror-lang-r';
 import { rLanguage } from 'codemirror-lang-r';
@@ -46278,6 +46279,7 @@ except Exception as _ngr_error:
                     </button>
                   ))}
                 </div>
+                {dnaSeqTool === 'variant_calling' && <DnaSeqVariantCallingPanel />}
               </div>
             ) : bioinformaticsMode === 'rna_seq' ? (
               <div className="analysis-config-subpanel space-y-4 border-slate-200/70 dark:border-slate-700/60 animate-in slide-in-from-top-4 fade-in duration-300">
