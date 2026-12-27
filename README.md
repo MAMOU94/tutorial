@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="react-app/src/assets/r-logo.png" alt="NGR application logo" width="420" />
+  <img src="loading-screen.svg" alt="NGR loading screen" width="720" />
 </p>
 
 # NGR Application
