@@ -66,7 +66,7 @@ function CursorDropdown({
       {open && !disabled && (
         <div
           role="listbox"
-          className={`absolute left-0 top-[calc(100%+4px)] z-[780] max-h-60 min-w-full overflow-y-auto rounded-[2px] bg-[#141414] p-1 shadow-[0_12px_28px_rgba(0,0,0,0.65)] ${menuClassName}`}
+          className={`vr-dropdown-menu absolute left-0 top-[calc(100%+4px)] z-[780] max-h-60 min-w-full overflow-y-auto rounded-[3px] bg-[#141414] p-1 shadow-[0_12px_28px_rgba(0,0,0,0.65)] ${menuClassName}`}
         >
           {options.length === 0 ? (
             <div className="px-2.5 py-2 text-[11px] text-[#777777]">No options</div>
@@ -416,286 +416,811 @@ export default function VariantReviewPanel({ onOpenTextInFileReader }) {
   };
 
   return (
-    <section className="variant-review-panel flex h-full min-h-0 flex-col overflow-hidden bg-[#1a1a1a] text-[#d4d4d4]">
+    <section className="variant-review-panel flex h-full min-h-0 flex-col overflow-hidden bg-[#141414] text-[#d4d4d4]">
       {/* Header */}
-      <div className="flex shrink-0 flex-col items-stretch gap-1 border-b border-[#242424] bg-[#141414] px-3 py-1.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 bg-[#111113] px-3.5 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <Dna size={15} className="shrink-0 text-[#a0a0a0]" />
-          <span className="truncate text-[12px] font-medium tracking-wide text-[#e2e2e2]">Variant Review</span>
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[3px] bg-[#1e2024]">
+            <Dna size={13.5} className="text-[#c8cbd0]" />
+          </div>
+          <span className="truncate text-[12.5px] font-semibold tracking-tight text-[#f0f0f2]">Variant Review</span>
         </div>
-        <div className="flex shrink-0 items-center gap-1 text-[9.5px] sm:order-3 sm:ml-auto sm:gap-2 sm:text-[10.5px]">
-          <button type="button" aria-pressed={previewView === 'vcf'} onClick={() => setPreviewView('vcf')} className={`whitespace-nowrap rounded px-1 py-1 transition-colors ${previewView === 'vcf' ? 'text-[#f0f0f0]' : 'text-[#999999] hover:text-[#e0e0e0]'}`}>VCF records</button>
-          <button type="button" aria-pressed={previewView === 'annotations'} onClick={() => setPreviewView('annotations')} className={`whitespace-nowrap rounded px-1 py-1 transition-colors ${previewView === 'annotations' ? 'text-[#f0f0f0]' : 'text-[#999999] hover:text-[#e0e0e0]'}`}>Annotations</button>
-        </div>
-        <div className="flex items-center gap-1.5 self-start sm:order-2 sm:self-auto">
-          <span className="inline-flex shrink-0 items-center gap-2 rounded-[2px] bg-[#1e1e1e] px-2.5 py-1 text-[11px] text-[#b0b0b0]">
-            <span className={`h-2 w-2 rounded-full ${toolStatus.loading || installing ? 'animate-pulse bg-[#3794ff]' : toolStatus.ready ? 'bg-[#4ec9b0]' : 'bg-[#f14c4c]'}`} />
+
+        {selectedFile && (
+          <div
+            className="hidden min-w-0 max-w-[320px] items-center gap-1.5 rounded-[3px] bg-[#1a1b1e] px-2 py-0.5 md:flex"
+            title={selectedFile.path}
+          >
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors ${organizedResult ? 'bg-[#e4e4e7]' : 'bg-[#6e7178]'}`} />
+            <span className="truncate font-mono text-[10.5px] text-[#c8cbd0]">{selectedFile.name}</span>
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-[3px] bg-[#1b1c1f] px-2 py-1 text-[10.5px] font-medium text-[#b4b7bd]">
+            <span className={`h-1.5 w-1.5 rounded-full transition-colors ${toolStatus.loading || installing ? 'animate-pulse bg-[#d4d4d4]' : toolStatus.ready ? 'bg-[#e4e4e7]' : 'bg-[#71717a]'}`} />
             {toolStatus.loading ? 'Checking tools…' : installing ? 'Preparing tools…' : toolStatus.ready ? 'Tools ready' : 'Tools needed'}
           </span>
-          {!toolStatus.ready && !toolStatus.loading && <button type="button" disabled={installing} onClick={() => void installTools()} className="rounded px-2 py-1 text-[10px] text-[#bcbcbc] hover:bg-[#242426] hover:text-white disabled:opacity-50">{installing ? 'Setting up…' : 'Set up tools'}</button>}
+          {!toolStatus.ready && !toolStatus.loading && (
+            <button
+              type="button"
+              disabled={installing}
+              onClick={() => void installTools()}
+              className="vr-btn-primary inline-flex h-6 shrink-0 items-center gap-1.5 rounded-[3px] px-2.5 text-[10.5px] font-medium transition-colors disabled:opacity-50"
+            >
+              {installing ? <Loader2 size={11} className="animate-spin" /> : <Wrench size={11} />}
+              {installing ? 'Setting up…' : 'Set up tools'}
+            </button>
+          )}
+        </div>
+
+        <div className="ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-[3px] bg-[#1b1c1f] p-0.5">
+          <button
+            type="button"
+            aria-pressed={previewView === 'vcf'}
+            onClick={() => setPreviewView('vcf')}
+            className={`whitespace-nowrap rounded-[2px] px-2.5 py-1 text-[10.5px] font-medium transition-colors duration-150 ${previewView === 'vcf'
+              ? 'bg-[#2a2c32] text-[#f4f4f6]'
+              : 'text-[#8f939b] hover:bg-[#23252a] hover:text-[#e0e2e6]'
+              }`}
+          >
+            VCF records
+          </button>
+          <button
+            type="button"
+            aria-pressed={previewView === 'annotations'}
+            onClick={() => setPreviewView('annotations')}
+            className={`whitespace-nowrap rounded-[2px] px-2.5 py-1 text-[10.5px] font-medium transition-colors duration-150 ${previewView === 'annotations'
+              ? 'bg-[#2a2c32] text-[#f4f4f6]'
+              : 'text-[#8f939b] hover:bg-[#23252a] hover:text-[#e0e2e6]'
+              }`}
+          >
+            Annotations
+          </button>
         </div>
       </div>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-      <div className="order-2 relative flex h-full w-[62px] shrink-0">
-        <aside id="variant-review-controls" aria-hidden={!activeControlPanel} className={`absolute right-full top-0 z-[80] h-full w-[min(300px,38vw)] min-w-[250px] overflow-hidden bg-[#141414] transition-[transform,opacity,visibility] duration-300 ease-in-out ${activeControlPanel ? 'visible translate-x-0 opacity-100' : 'invisible pointer-events-none translate-x-full opacity-0'}`}>
-          <div className="flex h-full w-full flex-col gap-3 overflow-y-auto p-3">
-            {activeControlPanel === 'explorer' && (
-              <>
-                <section className="rounded-md bg-[#19191b] p-2.5">
-                  <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold text-[#888888]"><span>Opened VCFs</span><span className="font-mono text-[#626262]">{openedFiles.length}</span></div>
-                  {explorerFiles.length ? <div className="flex max-h-[34vh] flex-col gap-0.5 overflow-y-auto">{explorerFiles.map((file) => <div key={file.path} className={`group flex h-8 items-center gap-1 rounded px-1.5 ${selectedFile?.path === file.path ? 'bg-[#252527] text-[#e2e2e2]' : 'text-[#8f8f8f] hover:bg-[#222224]'}`}><button type="button" onClick={() => activateFileTab(file)} className="flex min-w-0 flex-1 items-center gap-1.5 px-1 text-left text-[10.5px]" title={file.path}><span className={`h-1.5 w-1.5 shrink-0 rounded-full ${file.organizedResult ? 'bg-[#4ec9b0]' : 'bg-[#666666]'}`} /><span className="truncate">{file.name}</span></button><button type="button" aria-label={`Close ${file.name}`} onClick={() => closeFileTab(file)} className="rounded p-0.5 text-[#777777] opacity-70 hover:bg-[#343434] hover:text-white group-hover:opacity-100"><X size={11} /></button></div>)}</div> : <p className="text-[10.5px] text-[#777777]">VCFs opened from App Results appear here.</p>}
-                </section>
-                <section className="rounded-md bg-[#19191b] p-2.5">
-                  <div className="mb-2 flex items-center justify-between"><span className="text-[10px] font-semibold text-[#888888]">App files</span><button type="button" onClick={() => void openAppResults()} className="inline-flex h-7 items-center gap-1.5 rounded px-2 text-[10px] text-[#aaaaaa] hover:bg-[#242426] hover:text-white"><RefreshCw size={11} className={appResultsLoading ? 'animate-spin' : ''} /> Refresh</button></div>
-                  <div className="mb-2 truncate text-[9.5px] text-[#656565]">{appResultsRoot}</div>
-                  {appResultsLoading ? <div className="flex items-center gap-2 px-2 py-4 text-[10.5px] text-[#9e9e9e]"><Loader2 size={12} className="animate-spin" /> Scanning workspace…</div> : appResults.length === 0 ? <p className="px-2 py-3 text-[10.5px] text-[#777777]">No VCF files found in App Results.</p> : Object.entries(appResults.reduce((groups, result) => { (groups[result.group] ||= []).push(result); return groups; }, {})).map(([group, results]) => <div key={group} className="mb-1 last:mb-0"><div className="truncate px-2 pb-1 pt-1.5 text-[9px] font-medium text-[#737373]" title={group}>{group}</div>{results.map((result) => <button key={result.relativePath} type="button" onClick={() => selectAppResult(result)} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[#d4d4d4] hover:bg-[#1f1f1f] hover:text-white"><span className="rounded bg-[#222222] px-1.5 py-0.5 text-[9px] text-[#b8b8b8]">VCF</span><span className="min-w-0 flex-1 truncate text-[10.5px]" title={result.relativePath}>{result.name}</span>{result.indexName && <span className="text-[9px] text-[#4ec9b0]">indexed</span>}</button>)}</div>)}
-                </section>
-              </>
-            )}
+        <div className="order-2 relative flex h-full w-[64px] shrink-0">
+          <aside
+            id="variant-review-controls"
+            aria-hidden={!activeControlPanel}
+            className={`vr-drawer absolute right-full top-0 z-[80] h-full w-[min(312px,40vw)] min-w-[264px] overflow-hidden bg-[#151517] shadow-[-14px_0_36px_rgba(0,0,0,0.5)] ${activeControlPanel
+              ? 'visible translate-x-0 scale-100 opacity-100'
+              : 'invisible pointer-events-none translate-x-4 scale-[0.985] opacity-0'
+              }`}
+          >
+            <div className="flex h-full w-full flex-col overflow-hidden">
+              <div className="flex h-9 shrink-0 items-center justify-between bg-[#121214] px-3.5">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#b4b7bd]">
+                  {activeControlPanel === 'explorer'
+                    ? 'Explorer'
+                    : activeControlPanel === 'import'
+                      ? 'Import VCF'
+                      : activeControlPanel === 'filters'
+                        ? 'Variant Filters'
+                        : activeControlPanel === 'compare'
+                          ? 'Compare VCFs'
+                          : ''}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close control panel"
+                  onClick={() => setActiveControlPanel(null)}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-[2px] text-[#8a8d94] transition-colors hover:bg-[#232428] hover:text-[#f0f0f2]"
+                >
+                  <X size={13} />
+                </button>
+              </div>
 
-            {activeControlPanel === 'import' && (
-              <section className="rounded-md bg-[#19191b] p-3">
-                <div className="mb-2 text-[11px] font-medium text-[#dddddd]">Import a VCF</div>
-                <p className="mb-3 text-[10.5px] leading-relaxed text-[#888888]">Choose a VCF file from your computer and add it to the opened files list.</p>
-                <button type="button" onClick={() => void chooseFile()} className="inline-flex h-8 w-full items-center justify-center gap-2 rounded bg-[#303033] px-3 text-[11px] font-medium text-[#e2e2e2] hover:bg-[#3a3a3d]"><FilePlus2 size={14} /> Select local VCF</button>
-              </section>
-            )}
+              <div key={activeControlPanel || 'closed'} className="vr-drawer-body flex flex-1 flex-col gap-3 overflow-y-auto p-3">
+                {activeControlPanel === 'explorer' && (
+                  <>
+                    <section className="vr-drawer-card rounded-[3px] bg-[#1a1b1e] p-2.5">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#8c9097]">Opened VCFs</span>
+                        <span className="rounded-[2px] bg-[#24262b] px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[#b8bcc2]">{openedFiles.length}</span>
+                      </div>
+                      {explorerFiles.length ? (
+                        <div className="flex max-h-[34vh] flex-col gap-1 overflow-y-auto pr-0.5">
+                          {explorerFiles.map((file) => {
+                            const isCurrent = selectedFile?.path === file.path;
+                            return (
+                              <div
+                                key={file.path}
+                                className={`group flex h-8 items-center gap-1 rounded-[3px] px-1.5 transition-colors ${isCurrent
+                                  ? 'bg-[#262930] text-[#f2f3f5]'
+                                  : 'text-[#a2a6ad] hover:bg-[#222429] hover:text-[#e4e6ea]'
+                                  }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => activateFileTab(file)}
+                                  className="flex min-w-0 flex-1 items-center gap-2 px-1 text-left text-[11px]"
+                                  title={file.path}
+                                >
+                                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors ${file.organizedResult ? 'bg-[#e4e4e7]' : 'bg-[#666970]'}`} />
+                                  <span className="truncate font-mono">{file.name}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Close ${file.name}`}
+                                  onClick={() => closeFileTab(file)}
+                                  className="rounded-[2px] p-1 text-[#7d8087] opacity-70 transition-colors hover:bg-[#32353d] hover:text-white group-hover:opacity-100"
+                                >
+                                  <X size={11} />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="rounded-[3px] bg-[#141517] px-2.5 py-3 text-[10.5px] leading-relaxed text-[#7c8087]">
+                          VCFs opened from Import or App Results appear here.
+                        </p>
+                      )}
+                    </section>
 
-            {activeControlPanel === 'filters' && (
-              <section className="rounded-md bg-[#19191b] p-3">
-                <div className="mb-2 flex items-center text-[11px] font-medium text-[#dddddd]">Variant filters{Object.keys(filters).length > 0 && <button type="button" onClick={() => setFilters({})} className="ml-auto text-[10px] text-[#888888] hover:text-white">Clear</button>}</div>
-                <p className="mb-3 text-[10.5px] leading-relaxed text-[#888888]">Filters are optional and apply to the organized VCF.</p>
-                <div className="flex flex-col gap-2">{Object.entries(filters).map(([field, value]) => <label key={field} className="relative flex min-w-0 flex-col gap-1 rounded bg-[#141416] px-2 py-1.5 text-[10px] text-[#a0a0a0]"><span className="font-medium text-[#b8b8b8]">{FILTER_OPTIONS.find(([key]) => key === field)?.[1]}</span>{field === 'type' ? <CursorDropdown value={value} ariaLabel="Mutation type" placeholder="Any" className="h-7 w-full px-2 text-[11px]" options={[{ value: '', label: 'Any' }, ...['SNP', 'MNP', 'Insertion', 'Deletion', 'Complex', 'Symbolic / SV'].map((type) => ({ value: type, label: type }))]} onChange={(nextValue) => setFilters((current) => ({ ...current, [field]: nextValue }))} /> : field === 'chromosome' ? <CursorDropdown value={value} ariaLabel="Chromosome" placeholder={organizedResult?.chromosomes?.length ? 'Select chromosome' : 'Organize VCF first'} disabled={!organizedResult?.chromosomes?.length} className="h-7 w-full px-2 text-[11px]" options={[{ value: '', label: organizedResult?.chromosomes?.length ? 'Any' : 'Organize VCF first' }, ...(organizedResult?.chromosomes || []).map((chromosome) => ({ value: chromosome, label: chromosome }))]} onChange={(nextValue) => setFilters((current) => ({ ...current, [field]: nextValue }))} /> : <input type={['minQual', 'minDepth', 'minAf'].includes(field) ? 'number' : 'text'} min="0" max={field === 'minAf' ? '1' : undefined} step={field === 'minAf' ? '0.01' : 'any'} value={value} placeholder={field === 'locus' ? 'chr:start-end' : field === 'gene' ? 'Gene name' : '0'} onChange={(event) => setFilters((current) => ({ ...current, [field]: event.target.value }))} className="h-7 w-full px-2 text-[11px] font-mono" />}<button type="button" aria-label={`Remove ${field} filter`} onClick={() => setFilters((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== field)))} className="absolute right-1 top-1 rounded p-0.5 text-[#858585] hover:bg-[#2a2a2a] hover:text-white"><X size={11} /></button></label>)}</div>
-                <CursorDropdown value="" resetOnSelect ariaLabel="Add filter" placeholder="+ Add filter" className="mt-2 h-8 w-full px-2.5 text-[11px] font-medium" menuClassName="min-w-full" options={FILTER_OPTIONS.filter(([field]) => !(field in filters)).map(([field, label]) => ({ value: field, label }))} onChange={(field) => { if (field) setFilters((current) => ({ ...current, [field]: '' })); }} />
-                <button type="button" disabled={!organizedResult || !hasActiveFilters || !toolStatus.ready || Boolean(running) || installing} onClick={() => void runOperation('filter')} className="mt-2 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-[#303033] px-3 text-[11px] font-medium text-[#e2e2e2] hover:bg-[#3a3a3d] disabled:cursor-not-allowed disabled:bg-[#1c1c1c] disabled:text-[#666666]">{running === 'filter' ? <Loader2 size={12} className="animate-spin" /> : <Filter size={12} />}{running === 'filter' ? 'Applying…' : 'Apply Filter'}{filteredResult && <Check size={12} className="text-[#4ec9b0]" />}</button>
-              </section>
-            )}
+                    <section className="vr-drawer-card rounded-[3px] bg-[#1a1b1e] p-2.5">
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#8c9097]">App Results</span>
+                        <button
+                          type="button"
+                          onClick={() => void openAppResults()}
+                          className="inline-flex h-6 items-center gap-1 rounded-[2px] bg-[#24262b] px-2 text-[10px] font-medium text-[#c0c4ca] transition-colors hover:bg-[#2d3036] hover:text-white"
+                        >
+                          <RefreshCw size={10.5} className={appResultsLoading ? 'animate-spin' : ''} /> Refresh
+                        </button>
+                      </div>
+                      <div className="mb-2 truncate font-mono text-[9.5px] text-[#6d7077]" title={appResultsRoot}>{appResultsRoot}</div>
+                      {appResultsLoading ? (
+                        <div className="flex items-center gap-2 rounded-[3px] bg-[#141517] px-2.5 py-4 text-[10.5px] text-[#9fa3aa]">
+                          <Loader2 size={12} className="animate-spin text-[#c8cbd0]" /> Scanning workspace…
+                        </div>
+                      ) : appResults.length === 0 ? (
+                        <p className="rounded-[3px] bg-[#141517] px-2.5 py-3 text-[10.5px] text-[#7c8087]">
+                          No VCF files found in App Results.
+                        </p>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          {Object.entries(appResults.reduce((groups, result) => { (groups[result.group] ||= []).push(result); return groups; }, {})).map(([group, results]) => (
+                            <div key={group}>
+                              <div className="truncate px-1.5 pb-1 text-[9.5px] font-medium uppercase tracking-[0.05em] text-[#72767e]" title={group}>{group}</div>
+                              <div className="flex flex-col gap-0.5">
+                                {results.map((result) => (
+                                  <button
+                                    key={result.relativePath}
+                                    type="button"
+                                    onClick={() => selectAppResult(result)}
+                                    className="flex w-full items-center gap-2 rounded-[3px] bg-transparent px-2 py-1.5 text-left text-[#d4d6da] transition-colors hover:bg-[#24262b] hover:text-white"
+                                  >
+                                    <span className="shrink-0 rounded-[2px] bg-[#262930] px-1.5 py-0.5 text-[9px] font-semibold text-[#b8bcc4]">VCF</span>
+                                    <span className="min-w-0 flex-1 truncate font-mono text-[10.5px]" title={result.relativePath}>{result.name}</span>
+                                    {result.indexName && <span className="shrink-0 rounded-[2px] bg-[#262930] px-1.5 py-0.5 text-[9px] font-medium text-[#d4d6da]">idx</span>}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </>
+                )}
 
-            {activeControlPanel === 'compare' && (
-              <section className="rounded-md bg-[#19191b] p-3">
-                <div className="mb-2 text-[11px] font-medium text-[#dddddd]">Compare VCFs</div>
-                <p className="mb-3 text-[10.5px] leading-relaxed text-[#888888]">Open two or more .vcf or .vcf.gz files. Unindexed compressed files are prepared locally before comparison.</p>
-                {selectedFile && openedFiles.length > 1 && <><div className="mb-1 text-[10px] text-[#888888]">Compare with</div><CursorDropdown value={comparisonTab?.path || ''} ariaLabel="Choose opened VCF to compare" placeholder="Choose VCF" className="h-8 w-full px-2.5 text-[11px]" menuClassName="min-w-full" options={openedFiles.filter((file) => file.path !== selectedFile.path).map((file) => ({ value: file.path, label: file.name }))} onChange={(filePath) => { setComparisonFile(openedFiles.find((file) => file.path === filePath) || null); setComparisonResult(null); }} /><button type="button" disabled={!comparisonTab || Boolean(running) || installing} onClick={() => void runOperation('compare')} className="mt-2 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-[#242424] px-3 text-[11px] text-[#d0d0d0] hover:bg-[#303030] hover:text-white disabled:opacity-50">{running === 'compare' ? <Loader2 size={12} className="animate-spin" /> : <Table2 size={12} />}{running === 'compare' ? 'Comparing…' : 'Compare selected files'}</button></>}
-                <button type="button" disabled={openedFiles.length < 2 || Boolean(running) || installing} onClick={() => void runOperation('compare-all')} className="mt-2 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded bg-[#303033] px-3 text-[11px] text-[#e2e2e2] hover:bg-[#3a3a3d] disabled:opacity-50">{running === 'compare-all' ? <Loader2 size={12} className="animate-spin" /> : <Table2 size={12} />}{running === 'compare-all' ? 'Comparing all…' : 'Compare all open files'}</button>
-              </section>
-            )}
-          </div>
-        </aside>
-        <nav aria-label="VCF Reviewer controls" className="relative z-[90] flex w-[62px] shrink-0 flex-col items-center gap-1 bg-[#111214] px-1.5 py-2">
-          {[
-            { key: 'explorer', label: 'Explorer', icon: FolderOpen },
-            { key: 'import', label: 'Import', icon: FilePlus2 },
-            { key: 'header', label: 'Header', icon: FileText },
-            { key: 'filters', label: 'Filters', icon: Filter },
-            { key: 'compare', label: 'Compare', icon: Table2 },
-          ].map(({ key, label, icon: Icon }) => {
-            const isHeaderAction = key === 'header';
-            const isActive = isHeaderAction ? activeResultTool === 'header' : activeControlPanel === key;
-            return <button key={key} type="button" aria-label={isHeaderAction ? 'Validate and organize VCF header' : label} aria-controls={isHeaderAction ? undefined : 'variant-review-controls'} aria-expanded={isHeaderAction ? undefined : activeControlPanel === key} aria-pressed={isActive} title={isHeaderAction ? 'Validate and organize the selected VCF' : label} disabled={isHeaderAction && (!selectedFile || !toolStatus.ready || Boolean(running) || installing)} onClick={() => {
-              if (isHeaderAction) {
-                setActiveControlPanel(null);
-                setActiveResultTool('header');
-                void runOperation('organize');
-                return;
-              }
-              const next = activeControlPanel === key ? null : key;
-              setActiveControlPanel(next);
-              setActiveResultTool(next === 'filters' || next === 'compare' ? next : null);
-              if (next === 'explorer' && !appResultsOpen) void openAppResults();
-            }} className={`flex h-[58px] w-full flex-col items-center justify-center gap-1 rounded px-0.5 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${isActive ? 'bg-[#202124] text-[#f1f1f1]' : 'text-[#9a9da3] hover:bg-[#1c1d20] hover:text-white'}`}><Icon size={15} strokeWidth={1.7} />{isHeaderAction && running === 'organize' ? <Loader2 size={11} className="animate-spin" /> : null}<span className="text-[9px] leading-none">{label}</span></button>;
-          })}
-        </nav>
-      </div>
-      <main className="order-1 flex min-w-0 flex-1 flex-col overflow-hidden bg-[#1a1a1a]">
+                {activeControlPanel === 'import' && (
+                  <section className="vr-drawer-card rounded-[3px] bg-[#1a1b1e] p-3.5">
+                    <div className="mb-1.5 text-[12px] font-semibold text-[#e6e8ec]">Import a VCF</div>
+                    <p className="mb-3.5 text-[11px] leading-relaxed text-[#92969e]">
+                      Choose a local <span className="font-mono text-[#c4c8cf]">.vcf</span> or <span className="font-mono text-[#c4c8cf]">.vcf.gz</span> file to open it in Variant Review.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void chooseFile()}
+                      className="vr-btn-primary inline-flex h-[34px] w-full items-center justify-center gap-2 rounded-[3px] px-3 text-[11.5px] font-medium transition-colors"
+                    >
+                      <FilePlus2 size={14} /> Select local VCF
+                    </button>
+                  </section>
+                )}
 
-      {/* Error banner */}
-      {error && (
-        <div className="mx-4 mt-3 shrink-0 rounded-[2px] bg-[#241919] px-3.5 py-2.5">
-          <div className="flex items-start gap-2 text-[11.5px] leading-relaxed text-[#e6a6a6]">
-            <AlertCircle size={14} className="mt-0.5 shrink-0 text-[#f14c4c]" />
-            <span>{error}</span>
-          </div>
+                {activeControlPanel === 'filters' && (
+                  <section className="vr-drawer-card rounded-[3px] bg-[#1a1b1e] p-3">
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-semibold text-[#e6e8ec]">Variant filters</span>
+                      {Object.keys(filters).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setFilters({})}
+                          className="rounded-[2px] px-1.5 py-0.5 text-[10.5px] font-medium text-[#92969e] transition-colors hover:bg-[#26282e] hover:text-white"
+                        >
+                          Clear all
+                        </button>
+                      )}
+                    </div>
+                    <p className="mb-3 text-[10.5px] leading-relaxed text-[#8a8e96]">
+                      Optional thresholds applied to the organized VCF copy.
+                    </p>
+
+                    {!organizedResult && (
+                      <div className="mb-2.5 rounded-[3px] bg-[#151618] px-2.5 py-2 text-[10.5px] leading-snug text-[#9c9fa6]">
+                        Organize the VCF header first from the <span className="font-medium text-[#d8dadf]">Header</span> action on the rail.
+                      </div>
+                    )}
+
+                    <div className="flex flex-col gap-2">
+                      {Object.entries(filters).map(([field, value]) => (
+                        <label
+                          key={field}
+                          className="vr-view-enter relative flex min-w-0 flex-col gap-1.5 rounded-[3px] bg-[#141517] px-2.5 py-2 text-[10.5px] text-[#a6aab2]"
+                        >
+                          <div className="flex items-center justify-between gap-2 pr-5">
+                            <span className="font-medium text-[#cfd2d7]">{FILTER_OPTIONS.find(([key]) => key === field)?.[1]}</span>
+                          </div>
+                          {field === 'type' ? (
+                            <CursorDropdown
+                              value={value}
+                              ariaLabel="Mutation type"
+                              placeholder="Any"
+                              className="h-[30px] w-full px-2.5 text-[11px]"
+                              options={[
+                                { value: '', label: 'Any' },
+                                ...['SNP', 'MNP', 'Insertion', 'Deletion', 'Complex', 'Symbolic / SV'].map((type) => ({ value: type, label: type })),
+                              ]}
+                              onChange={(nextValue) => setFilters((current) => ({ ...current, [field]: nextValue }))}
+                            />
+                          ) : field === 'chromosome' ? (
+                            <CursorDropdown
+                              value={value}
+                              ariaLabel="Chromosome"
+                              placeholder={organizedResult?.chromosomes?.length ? 'Select chromosome' : 'Organize VCF first'}
+                              disabled={!organizedResult?.chromosomes?.length}
+                              className="h-[30px] w-full px-2.5 text-[11px]"
+                              options={[
+                                { value: '', label: organizedResult?.chromosomes?.length ? 'Any' : 'Organize VCF first' },
+                                ...(organizedResult?.chromosomes || []).map((chromosome) => ({ value: chromosome, label: chromosome })),
+                              ]}
+                              onChange={(nextValue) => setFilters((current) => ({ ...current, [field]: nextValue }))}
+                            />
+                          ) : (
+                            <input
+                              type={['minQual', 'minDepth', 'minAf'].includes(field) ? 'number' : 'text'}
+                              min="0"
+                              max={field === 'minAf' ? '1' : undefined}
+                              step={field === 'minAf' ? '0.01' : 'any'}
+                              value={value}
+                              placeholder={field === 'locus' ? 'chr:start-end' : field === 'gene' ? 'Gene name' : '0'}
+                              onChange={(event) => setFilters((current) => ({ ...current, [field]: event.target.value }))}
+                              className="h-7 w-full px-2.5 font-mono text-[11px]"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            aria-label={`Remove ${field} filter`}
+                            onClick={() => setFilters((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== field)))}
+                            className="absolute right-1.5 top-1.5 rounded-[2px] p-1 text-[#7c8087] transition-colors hover:bg-[#2a2c32] hover:text-white"
+                          >
+                            <X size={11} />
+                          </button>
+                        </label>
+                      ))}
+                    </div>
+
+                    <CursorDropdown
+                      value=""
+                      resetOnSelect
+                      ariaLabel="Add filter"
+                      placeholder="+ Add filter"
+                      className="mt-2.5 h-8 w-full px-2.5 text-[11px] font-medium"
+                      menuClassName="min-w-full"
+                      options={FILTER_OPTIONS.filter(([field]) => !(field in filters)).map(([field, label]) => ({ value: field, label }))}
+                      onChange={(field) => { if (field) setFilters((current) => ({ ...current, [field]: '' })); }}
+                    />
+
+                    <button
+                      type="button"
+                      disabled={!organizedResult || !hasActiveFilters || !toolStatus.ready || Boolean(running) || installing}
+                      onClick={() => void runOperation('filter')}
+                      className="vr-btn-primary mt-2 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[3px] px-3 text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:bg-[#222327] disabled:text-[#666970]"
+                    >
+                      {running === 'filter' ? <Loader2 size={12} className="animate-spin" /> : <Filter size={12} />}
+                      {running === 'filter' ? 'Applying…' : 'Apply Filter'}
+                      {filteredResult && <Check size={12} />}
+                    </button>
+                  </section>
+                )}
+
+                {activeControlPanel === 'compare' && (
+                  <section className="vr-drawer-card rounded-[3px] bg-[#1a1b1e] p-3">
+                    <div className="mb-1.5 text-[12px] font-semibold text-[#e6e8ec]">Compare VCFs</div>
+                    <p className="mb-3 text-[10.5px] leading-relaxed text-[#8a8e96]">
+                      Open two or more <span className="font-mono text-[#c4c8cf]">.vcf</span> or <span className="font-mono text-[#c4c8cf]">.vcf.gz</span> files. Unindexed compressed files are prepared locally before comparison.
+                    </p>
+                    {selectedFile && openedFiles.length > 1 && (
+                      <>
+                        <div className="mb-1 text-[10px] font-medium uppercase tracking-[0.05em] text-[#8a8e96]">Compare active file with</div>
+                        <CursorDropdown
+                          value={comparisonTab?.path || ''}
+                          ariaLabel="Choose opened VCF to compare"
+                          placeholder="Choose VCF"
+                          className="h-8 w-full px-2.5 text-[11px]"
+                          menuClassName="min-w-full"
+                          options={openedFiles.filter((file) => file.path !== selectedFile.path).map((file) => ({ value: file.path, label: file.name }))}
+                          onChange={(filePath) => { setComparisonFile(openedFiles.find((file) => file.path === filePath) || null); setComparisonResult(null); }}
+                        />
+                        <button
+                          type="button"
+                          disabled={!comparisonTab || Boolean(running) || installing}
+                          onClick={() => void runOperation('compare')}
+                          className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[3px] bg-[#262930] px-3 text-[11px] font-medium text-[#e0e2e6] transition-colors hover:bg-[#31353e] hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {running === 'compare' ? <Loader2 size={12} className="animate-spin" /> : <Table2 size={12} />}
+                          {running === 'compare' ? 'Comparing…' : 'Compare selected files'}
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={openedFiles.length < 2 || Boolean(running) || installing}
+                      onClick={() => void runOperation('compare-all')}
+                      className="vr-btn-primary mt-2 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[3px] px-3 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:bg-[#222327] disabled:text-[#666970]"
+                    >
+                      {running === 'compare-all' ? <Loader2 size={12} className="animate-spin" /> : <Table2 size={12} />}
+                      {running === 'compare-all' ? 'Comparing all…' : 'Compare all open files'}
+                    </button>
+                  </section>
+                )}
+              </div>
+            </div>
+          </aside>
+
+          <nav
+            aria-label="VCF Reviewer controls"
+            className="vr-rail relative z-[90] flex w-[64px] shrink-0 flex-col items-center gap-1 bg-[#111113] px-1.5 py-2"
+          >
+            {[
+              { key: 'explorer', label: 'Explorer', icon: FolderOpen },
+              { key: 'import', label: 'Import', icon: FilePlus2 },
+              { key: 'header', label: 'Header', icon: FileText },
+              { key: 'filters', label: 'Filters', icon: Filter },
+              { key: 'compare', label: 'Compare', icon: Table2 },
+            ].map(({ key, label, icon: Icon }) => {
+              const isHeaderAction = key === 'header';
+              const isActive = isHeaderAction ? activeResultTool === 'header' : activeControlPanel === key;
+              const showSpinner = isHeaderAction && running === 'organize';
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={isHeaderAction ? 'Validate and organize VCF header' : label}
+                  aria-controls={isHeaderAction ? undefined : 'variant-review-controls'}
+                  aria-expanded={isHeaderAction ? undefined : activeControlPanel === key}
+                  aria-pressed={isActive}
+                  title={isHeaderAction ? 'Validate and organize the selected VCF' : label}
+                  disabled={isHeaderAction && (!selectedFile || !toolStatus.ready || Boolean(running) || installing)}
+                  onClick={() => {
+                    if (isHeaderAction) {
+                      setActiveControlPanel(null);
+                      setActiveResultTool('header');
+                      void runOperation('organize');
+                      return;
+                    }
+                    const next = activeControlPanel === key ? null : key;
+                    setActiveControlPanel(next);
+                    setActiveResultTool(next === 'filters' || next === 'compare' ? next : null);
+                    if (next === 'explorer' && !appResultsOpen) void openAppResults();
+                  }}
+                  className={`relative flex h-[54px] w-full flex-col items-center justify-center gap-1.5 rounded-[3px] px-0.5 text-center transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${isActive
+                    ? 'bg-[#22242a] text-[#f4f4f6]'
+                    : 'text-[#8e9299] hover:bg-[#1b1c20] hover:text-[#e4e6ea]'
+                    }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`absolute right-0 top-2 bottom-2 w-[2px] rounded-l bg-[#e4e4e7] transition-all duration-200 ${isActive ? 'scale-y-100 opacity-100' : 'scale-y-0 opacity-0'}`}
+                  />
+                  {showSpinner ? <Loader2 size={15} className="animate-spin text-[#e4e4e7]" /> : <Icon size={15} strokeWidth={1.7} />}
+                  <span className="text-[9.5px] font-medium leading-none">{label}</span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
-      )}
 
-      {activeResultTool === 'compare' && comparisonResult && (
-        <section className="mx-4 mt-3 shrink-0 rounded-[2px] bg-white px-3.5 py-3 text-[#202020]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11.5px] font-medium text-[#202020]">{comparisonResult.mode === 'matrix' ? 'All-file overlap matrix' : 'VCF comparison'}</span>
-            <span className="min-w-0 flex-1 truncate text-[10px] text-[#666666]" title={comparisonResult.mode === 'matrix' ? comparisonResult.files.join(' · ') : `${comparisonResult.firstFile} vs ${comparisonResult.secondFile}`}>
-              {comparisonResult.mode === 'matrix' ? `${comparisonResult.files.length} VCF files · directional variant overlap` : `${comparisonResult.firstFile} ↔ ${comparisonResult.secondFile}`}
-            </span>
-            <button type="button" onClick={() => onOpenTextInFileReader?.(comparisonResult.reportPath?.split(/[\\/]/).pop() || 'VCF comparison report.txt', comparisonResult.reportText)} className="vr-btn-plain inline-flex h-7 items-center gap-1.5 rounded-[2px] px-2.5 text-[10.5px] text-[#444444] hover:bg-[#eeeeee] hover:text-black">
-              <FileText size={12} /> Open report
-            </button>
-          </div>
-          {comparisonResult.mode === 'matrix' ? (
-            <>
-              <div className="mt-2 max-h-[min(36vh,320px)] overflow-auto rounded-[2px] border border-[#dedede]">
-                <table className="w-max min-w-full border-collapse text-left text-[10px]">
-                  <thead className="sticky top-0 z-10 bg-[#f2f2f2] text-[#555555]">
-                    <tr><th className="sticky left-0 bg-[#f2f2f2] px-2 py-1.5 font-semibold">File</th>{comparisonResult.files.map((file) => <th key={file} title={file} className="max-w-[160px] truncate px-2 py-1.5 font-semibold">{file}</th>)}</tr>
-                  </thead>
-                  <tbody>{comparisonResult.files.map((file, rowIndex) => <tr key={file} className="border-t border-[#e5e5e5] even:bg-[#fafafa]">
-                    <th title={`${file} · ${formatNumber(comparisonResult.totals[rowIndex])} variants`} className="sticky left-0 max-w-[190px] truncate bg-white px-2 py-1.5 text-left font-medium text-[#333333] even:bg-[#fafafa]">{file}</th>
-                    {comparisonResult.matrix[rowIndex].map((cell, columnIndex) => <td key={`${file}-${comparisonResult.files[columnIndex]}`} title={`${formatNumber(cell.commonCount)} shared of ${formatNumber(cell.rowTotal)} variants in ${file}`} className={`px-2 py-1.5 text-right font-mono ${rowIndex === columnIndex ? 'font-semibold text-[#333333]' : 'text-[#222222]'}`}>{cell.percent.toFixed(2)}%</td>)}
-                  </tr>)}</tbody>
-                </table>
+        <main className="order-1 flex min-w-0 flex-1 flex-col overflow-hidden bg-[#141414]">
+          {/* Error banner */}
+          {error && (
+            <div className="vr-view-enter mx-4 mt-3 shrink-0 rounded-[3px] bg-[#1e1e21] px-3.5 py-2.5">
+              <div className="flex items-start gap-2 text-[11.5px] leading-relaxed text-[#e4e4e7]">
+                <AlertCircle size={14} className="mt-0.5 shrink-0 text-[#c4c4c8]" />
+                <span>{error}</span>
               </div>
-              <p className="mt-2 text-[9.5px] text-[#666666]">Each cell is the percentage of variants in its row file also found in the column file. The diagonal is 100%. Match rule: exact CHROM, POS, REF, ALT; use the same reference assembly.</p>
-            </>
-          ) : (
-            <>
-              <div className="mt-2 grid grid-cols-2 gap-2 text-[10.5px] sm:grid-cols-4">
-                {[
-                  ['Shared', `${formatNumber(comparisonResult.commonCount)} · ${comparisonResult.commonPercentFirst}% of A`],
-                  [`Only ${comparisonResult.firstFile}`, `${formatNumber(comparisonResult.onlyFirstCount)} · ${((comparisonResult.onlyFirstCount * 100) / (comparisonResult.firstTotal || 1)).toFixed(2)}% of A`],
-                  [`Only ${comparisonResult.secondFile}`, `${formatNumber(comparisonResult.onlySecondCount)} · ${((comparisonResult.onlySecondCount * 100) / (comparisonResult.secondTotal || 1)).toFixed(2)}% of B`],
-                  ['Distinct union', `${formatNumber(comparisonResult.unionTotal)} · ${comparisonResult.commonPercentUnion}% shared`],
-                ].map(([label, value]) => <div key={label} className="min-w-0 rounded-[2px] bg-[#1c1c1c] px-2.5 py-2"><div className="truncate text-[#777777]" title={label}>{label}</div><div className="mt-0.5 truncate font-mono text-[#d6d6d6]" title={String(value)}>{value}</div></div>)}
-              </div>
-              <div className="mt-2 max-h-24 overflow-auto">
-                <table className="w-full text-[9.5px] text-[#a8a8a8]"><thead className="text-[#777777]"><tr>{['Type', 'Shared', 'Only A', 'Only B', '% union'].map((heading) => <th key={heading} className="px-2 py-1 text-left font-medium">{heading}</th>)}</tr></thead><tbody>{comparisonResult.typeSummary?.map((item) => <tr key={item.type} className="border-t border-[#252525]"><td className="px-2 py-1">{item.type}</td><td className="px-2 py-1 font-mono">{formatNumber(item.common)}</td><td className="px-2 py-1 font-mono">{formatNumber(item.onlyFirst)}</td><td className="px-2 py-1 font-mono">{formatNumber(item.onlySecond)}</td><td className="px-2 py-1 font-mono">{item.percentOfUnion}%</td></tr>)}</tbody></table>
-              </div>
-              {comparisonResult.sampleSummary?.length > 0 && <p className="mt-2 text-[9.5px] text-[#888888]">Per-sample non-reference genotype overlap for {comparisonResult.sampleSummary.length} matching sample(s) is included in the report.</p>}
-            </>
-          )}
-        </section>
-      )}
-
-      {/* Organized VCF Header accordion */}
-      {activeResultTool === 'header' && outputResult?.headerText && (
-        <section className="mx-4 mt-3 shrink-0 overflow-hidden rounded-[2px] bg-[#161616]">
-          <div className="flex h-9 items-center gap-1 bg-[#161616] px-2">
-            <button
-              type="button"
-              onClick={() => setIsHeaderExpanded((expanded) => !expanded)}
-              aria-expanded={isHeaderExpanded}
-              className="flex h-full min-w-0 flex-1 items-center gap-2 px-1.5 text-left text-[11.5px] font-medium text-[#d8d8d8] hover:bg-[#1e1e1e]"
-            >
-              <ChevronDown size={14} className={`shrink-0 text-[#999999] transition-transform ${isHeaderExpanded ? '' : '-rotate-90'}`} />
-              <span>Organized VCF header</span>
-              <span className="ml-1 truncate text-[10.5px] font-normal text-[#888888]">
-                {outputResult.headerText.split('\n').length} lines · reference, definitions &amp; samples
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenTextInFileReader?.(`${exportBaseName}_header.txt`, outputResult.headerText)}
-              className="vr-btn-plain inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[2px] px-2.5 text-[10.5px] text-[#b8b8b8] hover:bg-[#252526] hover:text-white"
-              title="Open organized header in File Reader"
-            ><FileText size={12} /> Open</button>
-          </div>
-          {isHeaderExpanded && (
-            <pre className="max-h-[min(28vh,220px)] overflow-auto border-t border-[#222222] bg-[#121212] px-3.5 py-2.5 font-mono text-[10.5px] leading-relaxed text-[#c6c6c6] selection:bg-[#264f78] selection:text-white">{outputResult.headerText}</pre>
-          )}
-        </section>
-      )}
-
-      {activeResultTool === 'compare' && !comparisonResult && (
-        <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-[11px] text-[#777777]">Open at least two VCF files, then run a comparison from the Compare panel.</div>
-      )}
-      {!['header', 'filters', 'compare'].includes(activeResultTool) && (
-        <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-[11px] text-[#777777]">Choose Header, Filters, or Compare to show that tool’s results.</div>
-      )}
-
-      {/* Variant Preview Table */}
-      {(activeResultTool === 'header' || activeResultTool === 'filters') && (
-      <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
-        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 bg-transparent px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-medium text-[#b8b8b8]">Variants</span>
-          </div>
-          {previewCount !== undefined && (
-            <span className="rounded-[2px] bg-[#202020] px-2 py-0.5 text-[10.5px] font-medium text-[#c4c4c4]">
-              {formatNumber(previewCount)} variants · showing {rows.length}
-            </span>
-          )}
-          {sampleNames.length > 0 && (
-            <span className="hidden max-w-[360px] truncate text-[10.5px] text-[#999999] lg:inline" title={sampleNames.join(', ')}>
-              Samples: <span className="font-mono text-[#d0d0d0]">{sampleNames.length}{sampleNames.length === 1 ? ` · ${sampleNames[0]}` : ''}</span>
-            </span>
-          )}
-          {rows.length > 0 && (
-            <div className="ml-auto flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onOpenTextInFileReader?.(`${exportBaseName}.txt`, variantsText, 'table')}
-                className="vr-btn-plain inline-flex h-7 items-center gap-1 rounded-[2px] px-2 text-[10px] text-[#b8b8b8] hover:bg-[#252526] hover:text-white"
-                title="Open the displayed variant list in File Reader"
-              ><FileText size={11} /> Open</button>
-              <button type="button" disabled={Boolean(exporting)} onClick={() => void exportVariants('csv')} className="vr-btn-plain inline-flex h-7 items-center gap-1 rounded-[2px] px-2 text-[10px] text-[#b8b8b8] hover:bg-[#252526] hover:text-white disabled:opacity-50" title="Download displayed variants as CSV">
-                {exporting === 'csv' ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />} CSV
-              </button>
-              <button type="button" disabled={Boolean(exporting)} onClick={() => void exportVariants('xlsx')} className="vr-btn-plain inline-flex h-7 items-center gap-1 rounded-[2px] px-2 text-[10px] text-[#b8b8b8] hover:bg-[#252526] hover:text-white disabled:opacity-50" title="Download displayed variants as XLSX">
-                {exporting === 'xlsx' ? <Loader2 size={11} className="animate-spin" /> : <Table2 size={11} />} XLSX
-              </button>
-              <button type="button" disabled={Boolean(exporting)} onClick={() => void exportVariants('pdf')} className="vr-btn-plain inline-flex h-7 items-center gap-1 rounded-[2px] px-2 text-[10px] text-[#b8b8b8] hover:bg-[#252526] hover:text-white disabled:opacity-50" title="Download displayed variants as PDF">
-                {exporting === 'pdf' ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />} PDF
-              </button>
             </div>
           )}
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto bg-[#1a1a1a]">
-          {rows.length ? previewView === 'vcf' ? (
-            <table className="w-max min-w-full border-collapse bg-white text-left text-[11.5px] text-[#222222]">
-              <thead className="sticky top-0 z-10 bg-[#f1f1f1] text-[#555555]">
-                <tr>
-                  {tableHeaders.map((heading, index) => (
-                    <th key={`${heading}-${index}`} className={`border-b border-[#dddddd] px-3 py-2.5 text-[10.5px] font-semibold tracking-wide ${heading === 'INFO' ? 'min-w-[320px]' : heading === 'FORMAT' ? 'min-w-[120px]' : index >= 9 ? 'min-w-[150px]' : 'whitespace-nowrap'}`}>{heading}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, index) => (
-                  <tr
-                    key={`${row.chrom}-${row.pos}-${index}`}
-                    role="button"
-                    tabIndex={0}
-                    title={`Open ${row.chrom}:${row.pos} in IGV`}
-                    onClick={() => openVariantInIgv(row)}
-                    onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') openVariantInIgv(row); }}
-                    className="cursor-pointer border-b border-[#e7e7e7] transition-colors even:bg-[#fafafa] hover:bg-[#f0f0f0]"
-                  >
-                    {tableHeaders.map((heading, columnIndex) => (
-                      <td key={`${heading}-${columnIndex}`} className={`max-w-[520px] border-b border-[#e7e7e7] px-3 py-2 font-mono text-[11px] text-[#222222] ${columnIndex < 7 ? 'whitespace-nowrap' : 'break-all'} ${heading === 'POS' || heading === 'QUAL' ? 'tabular-nums' : ''}`}>
-                        {row.record?.[columnIndex] || '.'}
-                      </td>
+
+          {activeResultTool === 'compare' && comparisonResult && (
+            <section className="vr-surface-card vr-view-enter mx-4 mt-3 shrink-0 rounded-[3px] bg-white px-4 py-3.5 text-[#1f1f1f]">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-2">
+                  <Table2 size={14} className="text-[#4a4a4a]" />
+                  <span className="text-[12px] font-semibold text-[#111111]">
+                    {comparisonResult.mode === 'matrix' ? 'All-file overlap matrix' : 'VCF comparison'}
+                  </span>
+                </div>
+                <span
+                  className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-[#666666]"
+                  title={comparisonResult.mode === 'matrix' ? comparisonResult.files.join(' · ') : `${comparisonResult.firstFile} vs ${comparisonResult.secondFile}`}
+                >
+                  {comparisonResult.mode === 'matrix'
+                    ? `${comparisonResult.files.length} VCF files · directional variant overlap`
+                    : `${comparisonResult.firstFile} ↔ ${comparisonResult.secondFile}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onOpenTextInFileReader?.(comparisonResult.reportPath?.split(/[\\/]/).pop() || 'VCF comparison report.txt', comparisonResult.reportText)}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-[3px] bg-[#efefef] px-2.5 text-[10.5px] font-medium text-[#2b2b2b] transition-colors hover:bg-[#e2e2e2] hover:text-[#111111]"
+                >
+                  <FileText size={12} /> Open report
+                </button>
+              </div>
+              {comparisonResult.mode === 'matrix' ? (
+                <>
+                  <div className="mt-3 max-h-[min(36vh,320px)] overflow-auto rounded-[3px] bg-white">
+                    <table className="w-max min-w-full border-collapse bg-white text-left text-[11px] text-[#1f1f1f]">
+                      <thead className="sticky top-0 z-10 bg-[#f2f2f2] text-[#525252]">
+                        <tr>
+                          <th className="sticky left-0 z-20 bg-[#f2f2f2] px-3 py-2 text-[10.5px] font-semibold">File</th>
+                          {comparisonResult.files.map((file) => (
+                            <th key={file} title={file} className="max-w-[160px] truncate px-3 py-2 text-right text-[10.5px] font-semibold">{file}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {comparisonResult.files.map((file, rowIndex) => (
+                          <tr key={file} className="bg-white transition-colors even:bg-[#f8f8f8] hover:bg-[#ededed]">
+                            <th
+                              title={`${file} · ${formatNumber(comparisonResult.totals[rowIndex])} variants`}
+                              className="sticky left-0 max-w-[200px] truncate bg-inherit px-3 py-2 text-left font-mono text-[10.5px] font-medium text-[#1f1f1f]"
+                            >
+                              {file}
+                            </th>
+                            {comparisonResult.matrix[rowIndex].map((cell, columnIndex) => (
+                              <td
+                                key={`${file}-${comparisonResult.files[columnIndex]}`}
+                                title={`${formatNumber(cell.commonCount)} shared of ${formatNumber(cell.rowTotal)} variants in ${file}`}
+                                className={`px-3 py-2 text-right font-mono tabular-nums ${rowIndex === columnIndex ? 'font-semibold text-[#777777]' : 'text-[#1a1a1a]'}`}
+                              >
+                                {cell.percent.toFixed(2)}%
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="mt-2 text-[10px] leading-relaxed text-[#666666]">
+                    Each cell is the percentage of variants in its row file also found in the column file. Match rule: exact CHROM, POS, REF, ALT on the same reference assembly.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {[
+                      ['Shared', formatNumber(comparisonResult.commonCount), `${comparisonResult.commonPercentFirst}% of A`],
+                      [`Only ${comparisonResult.firstFile}`, formatNumber(comparisonResult.onlyFirstCount), `${((comparisonResult.onlyFirstCount * 100) / (comparisonResult.firstTotal || 1)).toFixed(2)}% of A`],
+                      [`Only ${comparisonResult.secondFile}`, formatNumber(comparisonResult.onlySecondCount), `${((comparisonResult.onlySecondCount * 100) / (comparisonResult.secondTotal || 1)).toFixed(2)}% of B`],
+                      ['Distinct union', formatNumber(comparisonResult.unionTotal), `${comparisonResult.commonPercentUnion}% shared`],
+                    ].map(([label, primary, sub]) => (
+                      <div key={label} className="vr-kpi-card min-w-0 rounded-[3px] bg-[#f4f4f5] px-3 py-2.5">
+                        <div className="truncate text-[10px] font-medium text-[#666666]" title={label}>{label}</div>
+                        <div className="mt-1 truncate font-mono text-[15px] font-semibold tabular-nums text-[#111111]">{primary}</div>
+                        <div className="mt-0.5 truncate text-[10px] text-[#737373]">{sub}</div>
+                      </div>
                     ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <table className="w-max min-w-full border-collapse bg-white text-left text-[11.5px] text-[#222222]">
-              <thead className="sticky top-0 z-10 bg-[#f1f1f1] text-[#555555]">
-                <tr>{annotationHeaders.map((heading) => <th key={heading} className="whitespace-nowrap border-b border-[#dddddd] px-3 py-2.5 text-[10.5px] font-semibold tracking-wide">{heading}</th>)}</tr>
-              </thead>
-              <tbody>
-                {rows.map((row, index) => <tr key={`annotation-${row.chrom}-${row.pos}-${index}`} className="border-b border-[#e7e7e7] even:bg-[#fafafa] hover:bg-[#f0f0f0]">
-                  {annotationCells[index].map((value, cellIndex) => <td key={`${annotationHeaders[cellIndex]}-${cellIndex}`} className={`max-w-[520px] border-b border-[#e7e7e7] px-3 py-2 text-[11px] text-[#222222] ${cellIndex < 3 || cellIndex === 6 ? 'whitespace-nowrap font-mono' : cellIndex === 5 ? 'max-w-[260px] truncate' : ''}`} title={value}>{value}</td>)}
-                </tr>)}
-              </tbody>
-            </table>
-          ) : (
-            <div className="flex h-full min-h-44 flex-col items-center justify-center gap-2.5 px-6 text-center">
-              <Dna size={24} className="text-[#525252]" />
-              <div className="text-[12.5px] font-medium text-[#b8b8b8]">
-                {filteredResult
-                  ? 'No variants matched the selected filter thresholds.'
-                  : organizedResult
-                    ? 'The VCF contains no variant records.'
-                    : selectedFile
-                      ? 'Organize the VCF header to validate the file and preview variants.'
-                      : 'Select a VCF file to begin.'}
+                  </div>
+                  <div className="mt-3 max-h-32 overflow-auto rounded-[3px] bg-white">
+                    <table className="w-full border-collapse bg-white text-[10.5px] text-[#2b2b2b]">
+                      <thead className="sticky top-0 bg-[#f2f2f2] text-[#525252]">
+                        <tr>
+                          {['Type', 'Shared', 'Only A', 'Only B', '% union'].map((heading) => (
+                            <th key={heading} className="px-3 py-1.5 text-left font-semibold">{heading}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {comparisonResult.typeSummary?.map((item) => (
+                          <tr key={item.type} className="bg-white transition-colors even:bg-[#f8f8f8] hover:bg-[#ededed]">
+                            <td className="px-3 py-1.5 font-medium text-[#111111]">{item.type}</td>
+                            <td className="px-3 py-1.5 font-mono tabular-nums">{formatNumber(item.common)}</td>
+                            <td className="px-3 py-1.5 font-mono tabular-nums">{formatNumber(item.onlyFirst)}</td>
+                            <td className="px-3 py-1.5 font-mono tabular-nums">{formatNumber(item.onlySecond)}</td>
+                            <td className="px-3 py-1.5 font-mono tabular-nums font-medium text-[#111111]">{item.percentOfUnion}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {comparisonResult.sampleSummary?.length > 0 && (
+                    <p className="mt-2 text-[10px] text-[#666666]">
+                      Per-sample non-reference genotype overlap for {comparisonResult.sampleSummary.length} matching sample(s) is included in the report.
+                    </p>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
+          {/* Organized VCF Header accordion */}
+          {activeResultTool === 'header' && outputResult?.headerText && (
+            <section className="vr-surface-card vr-view-enter mx-4 mt-3 shrink-0 overflow-hidden rounded-[3px] bg-[#18191c]">
+              <div className="flex h-9 items-center gap-1.5 px-2">
+                <button
+                  type="button"
+                  onClick={() => setIsHeaderExpanded((expanded) => !expanded)}
+                  aria-expanded={isHeaderExpanded}
+                  className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[2px] px-2 text-left text-[11.5px] font-medium text-[#e0e2e6] transition-colors hover:bg-[#222429]"
+                >
+                  <ChevronDown size={13.5} className={`shrink-0 text-[#92969e] transition-transform duration-200 ${isHeaderExpanded ? '' : '-rotate-90'}`} />
+                  <span className="truncate">Organized VCF header</span>
+                  <span className="ml-1 shrink-0 rounded-[2px] bg-[#24262b] px-1.5 py-0.5 font-mono text-[9.5px] font-normal text-[#b4b7bd]">
+                    {outputResult.headerText.split('\n').length} lines
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenTextInFileReader?.(`${exportBaseName}_header.txt`, outputResult.headerText)}
+                  className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[2px] bg-[#222429] px-2.5 text-[10.5px] font-medium text-[#c8cbd0] transition-colors hover:bg-[#2d3036] hover:text-white"
+                  title="Open organized header in File Reader"
+                >
+                  <FileText size={11.5} /> Open
+                </button>
+              </div>
+              <div className="vr-accordion" data-open={isHeaderExpanded ? 'true' : 'false'}>
+                <div className="vr-accordion-inner">
+                  <pre className="max-h-[min(28vh,220px)] overflow-auto bg-white px-4 py-3 font-mono text-[10.5px] leading-relaxed text-[#222222] selection:bg-[#d4d4d8] selection:text-[#111111]">{outputResult.headerText}</pre>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {activeResultTool === 'compare' && !comparisonResult && (
+            <div className="vr-view-enter flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-[4px] bg-[#1c1d21]">
+                <Table2 size={20} className="text-[#686c74]" />
+              </div>
+              <div className="text-[12.5px] font-medium text-[#c8cbd0]">Ready to compare VCFs</div>
+              <p className="max-w-xs text-[11px] leading-relaxed text-[#7c8087]">
+                Open at least two VCF files, then run a comparison from the Compare panel.
+              </p>
+            </div>
+          )}
+          {!['header', 'filters', 'compare'].includes(activeResultTool) && (
+            <div className="vr-view-enter flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-[4px] bg-[#1c1d21]">
+                <Dna size={20} className="text-[#686c74]" />
+              </div>
+              <div className="text-[12.5px] font-medium text-[#c8cbd0]">Variant Review</div>
+              <p className="max-w-xs text-[11px] leading-relaxed text-[#7c8087]">
+                Choose Header, Filters, or Compare on the right rail to inspect results.
+              </p>
+            </div>
+          )}
+
+          {/* Variant Preview Table */}
+          {(activeResultTool === 'header' || activeResultTool === 'filters') && (
+            <div key={`${activeResultTool}-${previewView}`} className="vr-view-enter mt-3 flex min-h-0 flex-1 flex-col overflow-hidden bg-[#141414]">
+              <div className="flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 bg-[#16171a] px-4 py-2">
+                <span className="text-[11.5px] font-semibold text-[#e0e2e6]">
+                  {previewView === 'annotations' ? 'Annotations' : 'Variants'}
+                </span>
+                {previewCount !== undefined && (
+                  <span className="rounded-[2px] bg-[#22242a] px-2 py-0.5 font-mono text-[10px] font-medium text-[#c4c8cf]">
+                    {formatNumber(previewCount)} total · showing {rows.length}
+                  </span>
+                )}
+                {sampleNames.length > 0 && (
+                  <span className="hidden max-w-[340px] truncate text-[10.5px] text-[#92969e] lg:inline" title={sampleNames.join(', ')}>
+                    Samples: <span className="font-mono text-[#d0d3d8]">{sampleNames.length}{sampleNames.length === 1 ? ` · ${sampleNames[0]}` : ''}</span>
+                  </span>
+                )}
+                {rows.length > 0 && (
+                  <div className="ml-auto flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpenTextInFileReader?.(`${exportBaseName}.txt`, variantsText, 'table')}
+                      className="inline-flex h-7 items-center gap-1 rounded-[2px] bg-[#222429] px-2 text-[10.5px] font-medium text-[#c8cbd0] transition-colors hover:bg-[#2d3036] hover:text-white"
+                      title="Open the displayed variant list in File Reader"
+                    >
+                      <FileText size={11} /> Open
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(exporting)}
+                      onClick={() => void exportVariants('csv')}
+                      className="inline-flex h-7 items-center gap-1 rounded-[2px] bg-[#222429] px-2 text-[10.5px] font-medium text-[#c8cbd0] transition-colors hover:bg-[#2d3036] hover:text-white disabled:opacity-50"
+                      title="Download displayed variants as CSV"
+                    >
+                      {exporting === 'csv' ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />} CSV
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(exporting)}
+                      onClick={() => void exportVariants('xlsx')}
+                      className="inline-flex h-7 items-center gap-1 rounded-[2px] bg-[#222429] px-2 text-[10.5px] font-medium text-[#c8cbd0] transition-colors hover:bg-[#2d3036] hover:text-white disabled:opacity-50"
+                      title="Download displayed variants as XLSX"
+                    >
+                      {exporting === 'xlsx' ? <Loader2 size={11} className="animate-spin" /> : <Table2 size={11} />} XLSX
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(exporting)}
+                      onClick={() => void exportVariants('pdf')}
+                      className="inline-flex h-7 items-center gap-1 rounded-[2px] bg-[#222429] px-2 text-[10.5px] font-medium text-[#c8cbd0] transition-colors hover:bg-[#2d3036] hover:text-white disabled:opacity-50"
+                      title="Download displayed variants as PDF"
+                    >
+                      {exporting === 'pdf' ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />} PDF
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto bg-white">
+                {rows.length ? previewView === 'vcf' ? (
+                  <table className="w-max min-w-full border-collapse bg-white text-left text-[11.5px] text-[#1f1f1f]">
+                    <thead className="sticky top-0 z-10 bg-[#f2f2f2] text-[#525252]">
+                      <tr>
+                        {tableHeaders.map((heading, index) => (
+                          <th
+                            key={`${heading}-${index}`}
+                            className={`px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.05em] ${heading === 'INFO' ? 'min-w-[320px]' : heading === 'FORMAT' ? 'min-w-[120px]' : index >= 9 ? 'min-w-[150px]' : 'whitespace-nowrap'}`}
+                          >
+                            {heading}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row, index) => (
+                        <tr
+                          key={`${row.chrom}-${row.pos}-${index}`}
+                          role="button"
+                          tabIndex={0}
+                          title={`Open ${row.chrom}:${row.pos} in IGV`}
+                          onClick={() => openVariantInIgv(row)}
+                          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') openVariantInIgv(row); }}
+                          className="cursor-pointer bg-white transition-colors even:bg-[#f8f8f8] hover:bg-[#ededed]"
+                        >
+                          {tableHeaders.map((heading, columnIndex) => {
+                            const cellValue = row.record?.[columnIndex] || '.';
+                            const isPass = heading === 'FILTER' && String(cellValue).toUpperCase() === 'PASS';
+                            return (
+                              <td
+                                key={`${heading}-${columnIndex}`}
+                                className={`max-w-[520px] px-3 py-2 font-mono text-[11px] ${isPass ? 'font-semibold text-[#111111]' : 'text-[#222222]'} ${columnIndex < 7 ? 'whitespace-nowrap' : 'break-all'} ${heading === 'POS' || heading === 'QUAL' ? 'tabular-nums' : ''}`}
+                              >
+                                {cellValue}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className="w-max min-w-full border-collapse bg-white text-left text-[11.5px] text-[#1f1f1f]">
+                    <thead className="sticky top-0 z-10 bg-[#f2f2f2] text-[#525252]">
+                      <tr>
+                        {annotationHeaders.map((heading) => (
+                          <th key={heading} className="whitespace-nowrap px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.05em]">
+                            {heading}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row, index) => (
+                        <tr
+                          key={`annotation-${row.chrom}-${row.pos}-${index}`}
+                          className="bg-white transition-colors even:bg-[#f8f8f8] hover:bg-[#ededed]"
+                        >
+                          {annotationCells[index].map((value, cellIndex) => {
+                            const isType = cellIndex === 3;
+                            const isGene = cellIndex === 4;
+                            const isConsequence = cellIndex === 5;
+                            const isFilterPass = cellIndex === 7 && String(value).toUpperCase() === 'PASS';
+                            return (
+                              <td
+                                key={`${annotationHeaders[cellIndex]}-${cellIndex}`}
+                                className={`max-w-[520px] px-3 py-2 text-[11px] ${cellIndex < 3 || cellIndex === 6 || cellIndex >= 8 ? 'whitespace-nowrap font-mono tabular-nums text-[#222222]' : ''} ${isGene ? 'font-medium text-[#111111]' : ''} ${isConsequence ? 'max-w-[260px] truncate text-[#4a4a4a]' : ''} ${isFilterPass ? 'font-semibold text-[#111111]' : ''}`}
+                                title={value}
+                              >
+                                {isType ? (
+                                  <span className="inline-block rounded-[2px] bg-[#ebebeb] px-1.5 py-0.5 text-[10px] font-medium text-[#222222]">
+                                    {value}
+                                  </span>
+                                ) : value}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <div className="flex h-full min-h-48 flex-col items-center justify-center gap-2.5 bg-white px-6 text-center">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-[4px] bg-[#f2f2f4]">
+                      <Dna size={20} className="text-[#666666]" />
+                    </div>
+                    <div className="text-[12.5px] font-medium text-[#222222]">
+                      {filteredResult
+                        ? 'No variants matched the selected filter thresholds.'
+                        : organizedResult
+                          ? 'The VCF contains no variant records.'
+                          : selectedFile
+                            ? 'Organize the VCF header to validate the file and preview variants.'
+                            : 'Select a VCF file to begin.'}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto bg-[#1a1a1a]">
+                {rows.length ? previewView === 'vcf' ? (
+                  <table className="w-max min-w-full border-collapse bg-white text-left text-[11.5px] text-[#222222]">
+                    <thead className="sticky top-0 z-10 bg-[#f1f1f1] text-[#555555]">
+                      <tr>
+                        {tableHeaders.map((heading, index) => (
+                          <th key={`${heading}-${index}`} className={`border-b border-[#dddddd] px-3 py-2.5 text-[10.5px] font-semibold tracking-wide ${heading === 'INFO' ? 'min-w-[320px]' : heading === 'FORMAT' ? 'min-w-[120px]' : index >= 9 ? 'min-w-[150px]' : 'whitespace-nowrap'}`}>{heading}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row, index) => (
+                        <tr
+                          key={`${row.chrom}-${row.pos}-${index}`}
+                          role="button"
+                          tabIndex={0}
+                          title={`Open ${row.chrom}:${row.pos} in IGV`}
+                          onClick={() => openVariantInIgv(row)}
+                          onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') openVariantInIgv(row); }}
+                          className="cursor-pointer border-b border-[#e7e7e7] transition-colors even:bg-[#fafafa] hover:bg-[#f0f0f0]"
+                        >
+                          {tableHeaders.map((heading, columnIndex) => (
+                            <td key={`${heading}-${columnIndex}`} className={`max-w-[520px] border-b border-[#e7e7e7] px-3 py-2 font-mono text-[11px] text-[#222222] ${columnIndex < 7 ? 'whitespace-nowrap' : 'break-all'} ${heading === 'POS' || heading === 'QUAL' ? 'tabular-nums' : ''}`}>
+                              {row.record?.[columnIndex] || '.'}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className="w-max min-w-full border-collapse bg-white text-left text-[11.5px] text-[#222222]">
+                    <thead className="sticky top-0 z-10 bg-[#f1f1f1] text-[#555555]">
+                      <tr>{annotationHeaders.map((heading) => <th key={heading} className="whitespace-nowrap border-b border-[#dddddd] px-3 py-2.5 text-[10.5px] font-semibold tracking-wide">{heading}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row, index) => <tr key={`annotation-${row.chrom}-${row.pos}-${index}`} className="border-b border-[#e7e7e7] even:bg-[#fafafa] hover:bg-[#f0f0f0]">
+                        {annotationCells[index].map((value, cellIndex) => <td key={`${annotationHeaders[cellIndex]}-${cellIndex}`} className={`max-w-[520px] border-b border-[#e7e7e7] px-3 py-2 text-[11px] text-[#222222] ${cellIndex < 3 || cellIndex === 6 ? 'whitespace-nowrap font-mono' : cellIndex === 5 ? 'max-w-[260px] truncate' : ''}`} title={value}>{value}</td>)}
+                      </tr>)}
+                    </tbody>
+                  </table>
+                ) : (
+                  <div className="flex h-full min-h-44 flex-col items-center justify-center gap-2.5 px-6 text-center">
+                    <Dna size={24} className="text-[#525252]" />
+                    <div className="text-[12.5px] font-medium text-[#b8b8b8]">
+                      {filteredResult
+                        ? 'No variants matched the selected filter thresholds.'
+                        : organizedResult
+                          ? 'The VCF contains no variant records.'
+                          : selectedFile
+                            ? 'Organize the VCF header to validate the file and preview variants.'
+                            : 'Select a VCF file to begin.'}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
-        </div>
-      </div>
-      )}
-      </main>
+        </main>
       </div>
     </section>
   );

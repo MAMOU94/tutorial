@@ -9,7 +9,7 @@ import DraggableWindow from './components/DraggableWindow';
 import RichTextEditor from './components/ui/RichTextEditor';
 import {
   Activity, Moon, Sun, Table as TableIcon, Trash2, X, Plus, Save, FileText, Pencil,
-  AlertCircle, CheckCircle, CheckCircle2, Check, HelpCircle, ChevronRight, ChevronDown, Copy, Undo2,
+  AlertCircle, CheckCircle, CheckCircle2, Check, HelpCircle, Loader2, ChevronRight, ChevronDown, Copy, Undo2,
   Filter, Download, Package, Maximize2, Minimize2, Minus, Square, RefreshCw, Wrench, Cpu,
   PieChart, TrendingUp, Network, Search, Calendar, DollarSign, Clock,
   ArrowUp, ArrowDown, ArrowLeft, ExternalLink, Zap, Key, Layout, Settings, LogIn, LogOut, User, Users,
@@ -28,6 +28,7 @@ import EditorOpenedFilesBar from './components/EditorOpenedFilesBar';
 import DataExplorerAIAgent from './components/DataExplorerAIAgent.jsx';
 import useSnakemake from './hooks/useSnakemake';
 import useMicromamba from './hooks/useMicromamba';
+import useTabPillGlide from './hooks/useTabPillGlide';
 import GenomeBrowserPanel from './components/GenomeBrowserPanel';
 import VariantReviewPanel from './components/VariantReviewPanel';
 import DnaSeqVariantCallingPanel from './components/DnaSeqVariantCallingPanel';
@@ -569,6 +570,25 @@ const findAllRMarkdownChunks = (source = '') => {
   }
 
   return chunks;
+};
+
+const replaceRMarkdownChunkByIndex = (source = '', chunkIndex, replacementText = '', { raw = false } = {}) => {
+  const text = String(source || '');
+  const chunk = findAllRMarkdownChunks(text).find((item) => item.index === chunkIndex);
+  if (!chunk) return null;
+  let replacement = '';
+  if (raw) {
+    replacement = String(replacementText ?? '');
+  } else {
+    const normalized = String(replacementText ?? '').replace(/\r\n/g, '\n').replace(/\n+$/, '');
+    replacement = normalized ? `${normalized}\n` : '';
+  }
+  return {
+    from: chunk.from,
+    to: chunk.to,
+    replacement,
+    nextText: `${text.slice(0, chunk.from)}${replacement}${text.slice(chunk.to)}`
+  };
 };
 
 const extractRMarkdownCode = (source = '') => {
@@ -1327,54 +1347,92 @@ const RnaSeqVolcanoPlotIcon = ({ size = 182, className = '', ...props }) => (
     aria-hidden="true"
     {...props}
   >
-    <path d="M22 18v90m0 0h140" stroke="#888888" strokeWidth="1.35" strokeLinecap="round" />
-    <path d="M22 88h140M22 68h140M22 48h140M57 18v90m35-90v90m35-90v90" stroke="#494949" strokeWidth="0.55" opacity="0.42" />
+    {/* Subtle gridlines */}
+    <path d="M23 80h144M23 56h144M23 32h144M59 14v90m36-90v90m36-90v90" stroke="#4f4f4f" strokeWidth="0.5" opacity="0.3" />
+    {/* Significance threshold lines (|log2FC| and -log10(p) cutoffs) */}
+    <path d="M23 80h144" stroke="#8a8a8a" strokeWidth="0.85" strokeDasharray="2.5 2.5" opacity="0.72" />
+    <path d="M77 14v90M113 14v90" stroke="#8a8a8a" strokeWidth="0.85" strokeDasharray="2.5 2.5" opacity="0.72" />
+    {/* Axes and ticks */}
+    <path d="M23 14v90h144" stroke="#9e9e9e" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M23 104v3m36-3v3m36-3v3m36-3v3m36-3v3M20 104h3m-3-24h3m-3-24h3m-3-24h3" stroke="#9e9e9e" strokeWidth="0.9" />
+
+    {/* Non-significant base cloud (concentrated around log2FC = 0 and below p cutoff) */}
+    <g fill="#737373" opacity="0.88">
+      <circle cx="95" cy="101" r="1.25" /><circle cx="91" cy="100" r="1.2" /><circle cx="99" cy="100" r="1.2" />
+      <circle cx="87" cy="101" r="1.2" /><circle cx="103" cy="101" r="1.2" /><circle cx="83" cy="99" r="1.25" />
+      <circle cx="107" cy="99" r="1.2" /><circle cx="79" cy="101" r="1.2" /><circle cx="111" cy="100" r="1.2" />
+      <circle cx="93" cy="97" r="1.2" /><circle cx="97" cy="97" r="1.25" /><circle cx="89" cy="96" r="1.2" />
+      <circle cx="101" cy="96" r="1.2" /><circle cx="85" cy="95" r="1.2" /><circle cx="105" cy="95" r="1.2" />
+      <circle cx="81" cy="96" r="1.2" /><circle cx="109" cy="96" r="1.2" /><circle cx="77" cy="97" r="1.15" />
+      <circle cx="113" cy="97" r="1.15" /><circle cx="95" cy="93" r="1.2" /><circle cx="90" cy="92" r="1.2" />
+      <circle cx="100" cy="92" r="1.2" /><circle cx="86" cy="91" r="1.15" /><circle cx="104" cy="91" r="1.2" />
+      <circle cx="82" cy="92" r="1.15" /><circle cx="108" cy="92" r="1.15" /><circle cx="94" cy="89" r="1.2" />
+      <circle cx="98" cy="88" r="1.15" /><circle cx="91" cy="87" r="1.15" /><circle cx="103" cy="87" r="1.15" />
+      <circle cx="87" cy="86" r="1.15" /><circle cx="106" cy="85" r="1.15" /><circle cx="83" cy="84" r="1.15" />
+      <circle cx="96" cy="84" r="1.2" /><circle cx="92" cy="83" r="1.15" /><circle cx="101" cy="83" r="1.15" />
+      <circle cx="79" cy="87" r="1.1" /><circle cx="111" cy="86" r="1.1" /><circle cx="89" cy="81" r="1.1" />
+      <circle cx="104" cy="81" r="1.1" />
+      {/* Low-significance points in the tails (below horizontal cutoff) */}
+      <circle cx="73" cy="99" r="1.15" /><circle cx="69" cy="96" r="1.15" /><circle cx="65" cy="100" r="1.15" />
+      <circle cx="60" cy="97" r="1.1" /><circle cx="56" cy="101" r="1.1" /><circle cx="52" cy="95" r="1.1" />
+      <circle cx="47" cy="99" r="1.1" /><circle cx="42" cy="97" r="1.05" /><circle cx="72" cy="91" r="1.15" />
+      <circle cx="67" cy="89" r="1.15" /><circle cx="62" cy="91" r="1.1" /><circle cx="57" cy="88" r="1.1" />
+      <circle cx="51" cy="90" r="1.1" /><circle cx="74" cy="85" r="1.15" /><circle cx="69" cy="84" r="1.1" />
+      <circle cx="63" cy="83" r="1.1" /><circle cx="55" cy="83" r="1.05" /><circle cx="48" cy="85" r="1.05" />
+      <circle cx="117" cy="99" r="1.15" /><circle cx="121" cy="96" r="1.15" /><circle cx="125" cy="100" r="1.15" />
+      <circle cx="130" cy="97" r="1.1" /><circle cx="134" cy="101" r="1.1" /><circle cx="138" cy="95" r="1.1" />
+      <circle cx="143" cy="99" r="1.1" /><circle cx="148" cy="97" r="1.05" /><circle cx="118" cy="91" r="1.15" />
+      <circle cx="123" cy="89" r="1.15" /><circle cx="128" cy="91" r="1.1" /><circle cx="133" cy="88" r="1.1" />
+      <circle cx="139" cy="90" r="1.1" /><circle cx="116" cy="85" r="1.15" /><circle cx="121" cy="84" r="1.1" />
+      <circle cx="127" cy="83" r="1.1" /><circle cx="135" cy="83" r="1.05" /><circle cx="142" cy="85" r="1.05" />
+      {/* Sparse high-p points near center (|log2FC| < 1) */}
+      <circle cx="85" cy="77" r="1.1" /><circle cx="94" cy="76" r="1.1" /><circle cx="102" cy="75" r="1.1" />
+      <circle cx="108" cy="77" r="1.1" /><circle cx="82" cy="71" r="1.1" /><circle cx="99" cy="70" r="1.05" />
+      <circle cx="109" cy="66" r="1.05" /><circle cx="81" cy="63" r="1.05" /><circle cx="90" cy="69" r="1.05" />
+    </g>
+
+    {/* Down-regulated significant plume (flares up and left) */}
     <g fill="#bdbdbd">
-      <circle cx="63" cy="103" r="1.45" /><circle cx="68" cy="99" r="1.5" /><circle cx="73" cy="104" r="1.5" />
-      <circle cx="77" cy="98" r="1.45" /><circle cx="81" cy="102" r="1.5" /><circle cx="85" cy="97" r="1.5" />
-      <circle cx="89" cy="103" r="1.5" /><circle cx="93" cy="99" r="1.5" /><circle cx="97" cy="103" r="1.5" />
-      <circle cx="101" cy="98" r="1.45" /><circle cx="105" cy="102" r="1.5" /><circle cx="110" cy="97" r="1.5" />
-      <circle cx="115" cy="103" r="1.5" /><circle cx="120" cy="99" r="1.5" /><circle cx="57" cy="101" r="1.45" />
-      <circle cx="60" cy="95" r="1.4" /><circle cx="65" cy="92" r="1.5" /><circle cx="70" cy="96" r="1.45" />
-      <circle cx="74" cy="91" r="1.45" /><circle cx="79" cy="94" r="1.45" /><circle cx="84" cy="90" r="1.5" />
-      <circle cx="89" cy="94" r="1.45" /><circle cx="94" cy="90" r="1.5" /><circle cx="99" cy="94" r="1.45" />
-      <circle cx="104" cy="91" r="1.45" /><circle cx="109" cy="95" r="1.4" /><circle cx="114" cy="90" r="1.5" />
-      <circle cx="119" cy="94" r="1.45" /><circle cx="124" cy="99" r="1.4" /><circle cx="68" cy="86" r="1.35" />
-      <circle cx="74" cy="83" r="1.4" /><circle cx="80" cy="86" r="1.35" /><circle cx="86" cy="82" r="1.4" />
-      <circle cx="93" cy="85" r="1.4" /><circle cx="100" cy="82" r="1.35" /><circle cx="107" cy="86" r="1.4" />
-      <circle cx="113" cy="83" r="1.35" /><circle cx="119" cy="87" r="1.4" />
+      <circle cx="74" cy="76" r="1.35" /><circle cx="69" cy="75" r="1.35" /><circle cx="64" cy="77" r="1.3" />
+      <circle cx="59" cy="74" r="1.3" /><circle cx="72" cy="69" r="1.4" /><circle cx="66" cy="68" r="1.4" />
+      <circle cx="61" cy="70" r="1.35" /><circle cx="55" cy="67" r="1.35" /><circle cx="49" cy="71" r="1.3" />
+      <circle cx="68" cy="62" r="1.4" /><circle cx="62" cy="61" r="1.45" /><circle cx="56" cy="63" r="1.4" />
+      <circle cx="51" cy="59" r="1.4" /><circle cx="45" cy="62" r="1.35" /><circle cx="63" cy="54" r="1.4" />
+      <circle cx="57" cy="53" r="1.45" /><circle cx="52" cy="51" r="1.45" /><circle cx="46" cy="54" r="1.45" />
+      <circle cx="40" cy="56" r="1.4" /><circle cx="56" cy="45" r="1.45" /><circle cx="50" cy="43" r="1.5" />
+      <circle cx="44" cy="46" r="1.5" /><circle cx="38" cy="48" r="1.45" /><circle cx="34" cy="51" r="1.35" />
+      <circle cx="49" cy="36" r="1.5" /><circle cx="43" cy="37" r="1.55" /><circle cx="37" cy="39" r="1.5" />
+      <circle cx="32" cy="42" r="1.45" /><circle cx="42" cy="29" r="1.6" /><circle cx="36" cy="31" r="1.6" />
+      <circle cx="30" cy="33" r="1.5" /><circle cx="35" cy="22" r="1.75" /><circle cx="29" cy="25" r="1.65" />
+      <circle cx="31" cy="18" r="1.85" />
     </g>
-    <g fill="#5f8df1">
-      <circle cx="25" cy="98" r="1.45" /><circle cx="29" cy="92" r="1.5" /><circle cx="33" cy="84" r="1.5" />
-      <circle cx="36" cy="77" r="1.55" /><circle cx="40" cy="70" r="1.55" /><circle cx="44" cy="62" r="1.6" />
-      <circle cx="48" cy="55" r="1.6" /><circle cx="52" cy="46" r="1.65" /><circle cx="56" cy="38" r="1.65" />
-      <circle cx="30" cy="78" r="1.4" /><circle cx="35" cy="68" r="1.45" /><circle cx="42" cy="83" r="1.45" />
-      <circle cx="46" cy="76" r="1.5" /><circle cx="50" cy="68" r="1.5" /><circle cx="54" cy="60" r="1.5" />
-      <circle cx="58" cy="52" r="1.55" /><circle cx="32" cy="98" r="1.4" /><circle cx="39" cy="95" r="1.45" />
-      <circle cx="46" cy="91" r="1.45" /><circle cx="52" cy="85" r="1.45" /><circle cx="25" cy="86" r="1.4" />
-      <circle cx="43" cy="53" r="1.5" /><circle cx="49" cy="42" r="1.55" /><circle cx="59" cy="77" r="1.4" />
-      <circle cx="61" cy="69" r="1.4" /><circle cx="62" cy="59" r="1.4" /><circle cx="61" cy="49" r="1.4" />
-      <circle cx="39" cy="58" r="1.4" /><circle cx="34" cy="87" r="1.4" /><circle cx="55" cy="94" r="1.4" />
-      <circle cx="27" cy="72" r="1.35" /><circle cx="45" cy="36" r="1.45" />
+
+    {/* Up-regulated significant plume (flares up and right) */}
+    <g fill="#e6e6e6">
+      <circle cx="116" cy="76" r="1.35" /><circle cx="121" cy="75" r="1.35" /><circle cx="126" cy="77" r="1.3" />
+      <circle cx="131" cy="74" r="1.3" /><circle cx="118" cy="69" r="1.4" /><circle cx="124" cy="68" r="1.4" />
+      <circle cx="129" cy="70" r="1.35" /><circle cx="135" cy="67" r="1.35" /><circle cx="141" cy="71" r="1.3" />
+      <circle cx="122" cy="62" r="1.4" /><circle cx="128" cy="61" r="1.45" /><circle cx="134" cy="63" r="1.4" />
+      <circle cx="139" cy="59" r="1.4" /><circle cx="145" cy="62" r="1.35" /><circle cx="127" cy="54" r="1.4" />
+      <circle cx="133" cy="53" r="1.45" /><circle cx="138" cy="51" r="1.45" /><circle cx="144" cy="54" r="1.45" />
+      <circle cx="150" cy="56" r="1.4" /><circle cx="134" cy="45" r="1.45" /><circle cx="140" cy="43" r="1.5" />
+      <circle cx="146" cy="46" r="1.5" /><circle cx="152" cy="48" r="1.45" /><circle cx="156" cy="51" r="1.35" />
+      <circle cx="141" cy="36" r="1.5" /><circle cx="147" cy="37" r="1.55" /><circle cx="153" cy="39" r="1.5" />
+      <circle cx="158" cy="42" r="1.45" /><circle cx="148" cy="29" r="1.6" /><circle cx="154" cy="31" r="1.6" />
+      <circle cx="160" cy="33" r="1.5" /><circle cx="155" cy="22" r="1.75" /><circle cx="161" cy="25" r="1.65" />
+      <circle cx="158" cy="17" r="1.9" />
     </g>
-    <g fill="#b52a25">
-      <circle cx="159" cy="98" r="1.45" /><circle cx="155" cy="92" r="1.5" /><circle cx="151" cy="84" r="1.5" />
-      <circle cx="148" cy="77" r="1.55" /><circle cx="144" cy="70" r="1.55" /><circle cx="140" cy="62" r="1.6" />
-      <circle cx="136" cy="55" r="1.6" /><circle cx="132" cy="46" r="1.65" /><circle cx="128" cy="38" r="1.65" />
-      <circle cx="154" cy="78" r="1.4" /><circle cx="149" cy="68" r="1.45" /><circle cx="142" cy="83" r="1.45" />
-      <circle cx="138" cy="76" r="1.5" /><circle cx="134" cy="68" r="1.5" /><circle cx="130" cy="60" r="1.5" />
-      <circle cx="126" cy="52" r="1.55" /><circle cx="152" cy="98" r="1.4" /><circle cx="145" cy="95" r="1.45" />
-      <circle cx="138" cy="91" r="1.45" /><circle cx="132" cy="85" r="1.45" /><circle cx="159" cy="86" r="1.4" />
-      <circle cx="141" cy="53" r="1.5" /><circle cx="135" cy="42" r="1.55" /><circle cx="125" cy="77" r="1.4" />
-      <circle cx="123" cy="69" r="1.4" /><circle cx="122" cy="59" r="1.4" /><circle cx="123" cy="49" r="1.4" />
-      <circle cx="145" cy="58" r="1.4" /><circle cx="150" cy="87" r="1.4" /><circle cx="129" cy="94" r="1.4" />
-      <circle cx="157" cy="72" r="1.35" /><circle cx="139" cy="36" r="1.45" />
+
+    {/* Axis tick labels and titles */}
+    <g fill="#b5b5b5" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="5.2" textAnchor="middle">
+      <text x="23" y="114">−4</text>
+      <text x="59" y="114">−2</text>
+      <text x="95" y="114">0</text>
+      <text x="131" y="114">2</text>
+      <text x="167" y="114">4</text>
+      <text x="95" y="125" fill="#c4c4c4" fontSize="5.6" fontWeight="600">log₂(FC)</text>
     </g>
-    <g fill="#aaaaaa" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="5" textAnchor="middle">
-      <text x="22" y="116">−10</text><text x="57" y="116">−5</text><text x="92" y="116">0</text>
-      <text x="127" y="116">5</text><text x="162" y="116">10</text><text x="92" y="126">logfc</text>
-    </g>
-    <text x="8" y="64" fill="#aaaaaa" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="4.7" textAnchor="middle" transform="rotate(-90 8 64)">−log10(p)</text>
+    <text x="9" y="59" fill="#c4c4c4" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="5.2" fontWeight="600" textAnchor="middle" transform="rotate(-90 9 59)">−log₁₀(p)</text>
   </svg>
 );
 
@@ -1654,6 +1712,18 @@ const normalizeRegressionStandardizePredictors = (value) => {
   if (['false', 'f', '0', 'no', 'n', 'off'].includes(normalized)) return false;
   return DEFAULT_REGRESSION_STANDARDIZE_PREDICTORS;
 };
+
+const PLOT_LEGEND_POINT_SYMBOLS = ['circle', 'square', 'diamond', 'triangle', 'down_arrow', 'plus', 'cross'];
+const normalizePlotLegendSymbol = (value) => {
+  const normalized = String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const canonical = ['arrow_down', 'downarrow', 'arrowdown', 'down_triangle', 'downward_arrow', 'downwards_arrow'].includes(normalized)
+    ? 'down_arrow'
+    : normalized;
+  return PLOT_LEGEND_POINT_SYMBOLS.includes(canonical) ? canonical : 'circle';
+};
+const getPlotLegendSymbolLabel = (symbol) => (
+  symbol === 'down_arrow' ? 'Down arrow' : `${String(symbol || 'circle').charAt(0).toUpperCase()}${String(symbol || 'circle').slice(1)}`
+);
 
 const DEFAULT_PLOT_EDITOR_STATE = Object.freeze({
   title: '',
@@ -2755,7 +2825,7 @@ const BIOINFORMATICS_MODE_OPTIONS = [
     icon: RnaSeqVolcanoPlotIcon,
     caption: 'Differential expression & transcriptomics',
     badge: 'Ready',
-    neonColor: '#ff5d5d',
+    neonColor: '#b8b8b8',
     styleId: 'rna_seq',
     activeCard: 'mode-card-active-red',
     activeIcon: 'mode-icon-active-red',
@@ -3074,70 +3144,290 @@ const parseAnalysisProgressToken = (line) => {
   };
 };
 
+const normalizeProgressStageState = (value) => (
+  ['pending', 'active', 'complete', 'error'].includes(value) ? value : null
+);
+
+const createBiostatRoadmapStage = (pass, test, percent) => ({
+  key: `${String(pass || '').trim()}::${String(test || '').trim()}`,
+  percent: clampProgressPercent(percent),
+  pass: String(pass || '').trim() || 'Pass',
+  test: String(test || '').trim() || 'Step',
+  path: ''
+});
+
+const resolveRawColumnLooksCategorical = (columnName, rows, numericColumns = []) => {
+  if (!columnName) return false;
+  const sampleRows = Array.isArray(rows) ? rows : [];
+  const limit = Math.min(sampleRows.length, 5000);
+  let observed = false;
+  for (let i = 0; i < limit; i += 1) {
+    const raw = sampleRows[i]?.[columnName];
+    if (raw === undefined || raw === null) continue;
+    const text = String(raw).trim();
+    if (!text) continue;
+    const lower = text.toLowerCase();
+    if (lower === 'na' || lower === 'nan') continue;
+    observed = true;
+    if (lower === 'true' || lower === 'false' || lower === 't' || lower === 'f') return false;
+    if (!Number.isFinite(Number(text))) return true;
+  }
+  if (observed) return false;
+  return !(Array.isArray(numericColumns) && numericColumns.includes(columnName));
+};
+
+const buildBiostatProgressRoadmap = ({
+  analysisMode = 'descriptive',
+  inferentialSubMode = 'group_comparison',
+  descriptiveSubMode = '',
+  multivariateSubMode = 'pca',
+  isPrediction = false,
+  responseVar = '',
+  groupVar = '',
+  groupVar2 = '',
+  rows = [],
+  numericColumns = []
+} = {}) => {
+  const pass0 = createBiostatRoadmapStage('Pass 0', 'Prepare dataset', 6);
+  const finalStage = createBiostatRoadmapStage('Pass Final', 'Result finalized', 100);
+  const isRawCategorical = (columnName) => resolveRawColumnLooksCategorical(columnName, rows, numericColumns);
+  let passes = [];
+  let tokenDriven = false;
+
+  if (isPrediction) {
+    passes = [
+      pass0,
+      createBiostatRoadmapStage('Pass 1', 'Prepare prediction data', 22),
+      createBiostatRoadmapStage('Pass 2', 'Apply prediction model', 50),
+      createBiostatRoadmapStage('Pass 3', 'Build prediction outputs', 78),
+      finalStage
+    ];
+  } else if (analysisMode === 'inferential') {
+    if (inferentialSubMode === 'correlation_matrix') {
+      passes = [
+        pass0,
+        createBiostatRoadmapStage('Pass 1', 'Correlation setup', 25),
+        createBiostatRoadmapStage('Pass 2', 'Compute correlations', 55),
+        createBiostatRoadmapStage('Pass 3', 'Build correlation outputs', 82),
+        finalStage
+      ];
+    } else if (inferentialSubMode === 'one_value_comparison') {
+      tokenDriven = true;
+      const categoricalTarget = isRawCategorical(responseVar);
+      passes = [
+        pass0,
+        createBiostatRoadmapStage('Pass 1', 'One-value setup', 12),
+        createBiostatRoadmapStage(
+          'Pass 2',
+          categoricalTarget ? 'Categorical proportion setup' : 'Shapiro-Wilk normality',
+          45
+        ),
+        createBiostatRoadmapStage('Pass 3', 'Test selection', 72),
+        createBiostatRoadmapStage('Pass 4', 'Final test summary', 90),
+        finalStage
+      ];
+    } else {
+      tokenDriven = true;
+      const factorial = inferentialSubMode === 'anova_factorial' && Boolean(groupVar2);
+      const chiSquareBranch = !factorial && isRawCategorical(responseVar) && isRawCategorical(groupVar);
+      if (chiSquareBranch) {
+        passes = [
+          pass0,
+          createBiostatRoadmapStage('Pass 1', 'Build contingency table', 18),
+          createBiostatRoadmapStage('Pass 2', 'Chi-square test', 72),
+          finalStage
+        ];
+      } else {
+        const hasPostHocPotential = factorial || (() => {
+          if (!groupVar || !Array.isArray(rows) || rows.length === 0) return false;
+          const levels = new Set();
+          const limit = Math.min(rows.length, 5000);
+          for (let i = 0; i < limit; i += 1) {
+            const raw = rows[i]?.[groupVar];
+            if (raw === undefined || raw === null) continue;
+            const value = String(raw).trim();
+            if (!value) continue;
+            levels.add(value);
+            if (levels.size > 2) return true;
+          }
+          return false;
+        })();
+        passes = [
+          pass0,
+          createBiostatRoadmapStage('Pass 1', 'Shapiro-Wilk normality', 20),
+          createBiostatRoadmapStage('Pass 2', 'Variance / sphericity checks', 40),
+          createBiostatRoadmapStage('Pass 3', 'Path selection', 60),
+          createBiostatRoadmapStage('Pass 4', 'Main test', 82)
+        ];
+        if (hasPostHocPotential) {
+          passes.push(createBiostatRoadmapStage('Pass 5', 'Post-hoc comparisons', 94));
+        }
+        passes.push(finalStage);
+      }
+    }
+  } else if (analysisMode === 'regression') {
+    passes = [
+      pass0,
+      createBiostatRoadmapStage('Pass 1', 'Prepare model data', 22),
+      createBiostatRoadmapStage('Pass 2', 'Fit regression model', 50),
+      createBiostatRoadmapStage('Pass 3', 'Model diagnostics & predictions', 78),
+      finalStage
+    ];
+  } else if (analysisMode === 'multivariate') {
+    const multivariateStep = {
+      pca: 'Compute principal components',
+      pca_biplot: 'Compute PCA biplot',
+      hclust: 'Compute hierarchical clustering',
+      clustering: 'Compute clustering',
+      kmeans: 'Compute k-means clustering',
+      ca: 'Compute correspondence analysis',
+      mca: 'Compute multiple correspondence analysis',
+      coinertia: 'Compute co-inertia analysis',
+      bca: 'Compute between-class analysis'
+    }[multivariateSubMode] || 'Compute multivariate model';
+    passes = [
+      pass0,
+      createBiostatRoadmapStage('Pass 1', 'Prepare multivariate data', 22),
+      createBiostatRoadmapStage('Pass 2', multivariateStep, 52),
+      createBiostatRoadmapStage('Pass 3', 'Build multivariate outputs', 80),
+      finalStage
+    ];
+  } else if (descriptiveSubMode === 'correlation_matrix') {
+    passes = [
+      pass0,
+      createBiostatRoadmapStage('Pass 1', 'Correlation setup', 25),
+      createBiostatRoadmapStage('Pass 2', 'Compute correlations', 55),
+      createBiostatRoadmapStage('Pass 3', 'Build correlation outputs', 82),
+      finalStage
+    ];
+  } else if (descriptiveSubMode === 'exploratory_univariate') {
+    passes = [
+      pass0,
+      createBiostatRoadmapStage('Pass 1', 'Summarize variables', 26),
+      createBiostatRoadmapStage('Pass 2', 'Build exploratory charts', 58),
+      createBiostatRoadmapStage('Pass 3', 'Assemble outputs', 84),
+      finalStage
+    ];
+  } else if (descriptiveSubMode === 'exploratory_bivariate') {
+    passes = [
+      pass0,
+      createBiostatRoadmapStage('Pass 1', 'Prepare paired variables', 26),
+      createBiostatRoadmapStage('Pass 2', 'Build bivariate charts', 58),
+      createBiostatRoadmapStage('Pass 3', 'Assemble outputs', 84),
+      finalStage
+    ];
+  } else {
+    passes = [
+      pass0,
+      createBiostatRoadmapStage('Pass 1', 'Run analysis', 42),
+      createBiostatRoadmapStage('Pass 2', 'Build outputs', 78),
+      finalStage
+    ];
+  }
+
+  return { passes, tokenDriven };
+};
+
+const advanceEstimatedProgressStages = (passes, percent) => {
+  if (!Array.isArray(passes) || passes.length === 0) return passes;
+  const lastIndex = passes.length - 1;
+  let activeIndex = 0;
+  for (let index = 1; index <= lastIndex; index += 1) {
+    if (index === lastIndex) break;
+    if (clampProgressPercent(passes[index].percent) <= percent) activeIndex = index;
+  }
+  return passes.map((item, index) => ({
+    ...item,
+    state: index < activeIndex ? 'complete' : index === activeIndex ? 'active' : 'pending'
+  }));
+};
+
 const AnalysisProgressPanel = ({ progress, loading = false }) => {
   const line = String(progress?.line || '');
   const passes = Array.isArray(progress?.passes) ? progress.passes : [];
   const percent = clampProgressPercent(progress?.percent);
   if (!loading && !line && passes.length === 0) return null;
-  return (
-    <div className="analysis-progress-shell w-full max-w-3xl mx-auto px-1 pt-1">
-      <div className="flex items-center justify-between gap-3 text-xs">
-        <span className="font-semibold text-zinc-300">
-          {line || (loading ? 'Running analysis...' : 'Ready')}
-        </span>
-        <span className="font-mono font-bold text-zinc-400">
-          {percent}%
-        </span>
-      </div>
-      <div className="analysis-progress-track mt-1.5 h-1.5 w-full rounded-full bg-[#1a1a1a] border-0 overflow-hidden">
-        <div
-          className="analysis-progress-fill h-full rounded-full bg-emerald-500 transition-[width] duration-300 ease-out"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-      {passes.length > 0 && (
-        <div className="mt-3 space-y-2">
-          {passes.map((item, idx) => {
-            const pathText = String(item.path || '').trim();
-            const pathLower = pathText.toLowerCase();
-            const shouldShowPathBadge = Boolean(pathText) && (
-              String(item.key || '').toLowerCase() === 'path'
-              || String(item.test || '').toLowerCase().includes('path selection')
-            );
-            const isNonParametric =
-              pathLower.includes('non-parametric') ||
-              pathLower.includes('non parametric');
-            const isParametric = !isNonParametric && pathLower.includes('parametric');
-            const pathClass = isNonParametric
-              ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
-              : isParametric
-                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
 
+  const isRunning = Boolean(loading || progress?.active);
+  const lineLower = line.toLowerCase();
+  const isFailure = !isRunning && (
+    lineLower.startsWith('failed')
+    || lineLower.startsWith('analysis stopped')
+    || lineLower.startsWith('analysis cancelled')
+  );
+  const status = isRunning ? 'running' : isFailure ? 'error' : 'success';
+  const headline = line || (loading ? 'Running analysis...' : 'Ready');
+  const stages = passes.length > 0
+    ? passes.map((item, idx) => {
+        const pathText = String(item.path || '').trim();
+        const shouldShowPath = Boolean(pathText) && (
+          String(item.key || '').toLowerCase() === 'path'
+          || String(item.test || '').toLowerCase().includes('path selection')
+        );
+        return {
+          id: `${item.key || 'pass'}-${idx}`,
+          label: String(item.test || item.pass || 'Step'),
+          detail: String(item.pass || ''),
+          pathText: shouldShowPath ? pathText : '',
+          percent: clampProgressPercent(item.percent),
+          state: normalizeProgressStageState(item.state)
+        };
+      })
+    : [{ id: 'analysis', label: headline, detail: '', pathText: '', percent, state: null }];
+  const activeIndex = Math.max(0, stages.length - 1);
+  const stageStates = stages.map((stage, index) => {
+    if (status === 'success') return 'complete';
+    if (stage.state) {
+      if (status === 'error' && stage.state === 'active') return 'error';
+      return stage.state;
+    }
+    if (status === 'error') {
+      return index === activeIndex ? 'error' : index < activeIndex ? 'complete' : 'pending';
+    }
+    return index < activeIndex ? 'complete' : index === activeIndex ? 'active' : 'pending';
+  });
+  return (
+    <div className="analysis-progress-shell mx-auto w-full px-1 pt-1" role="status" aria-live="polite">
+      <div className="flex items-center justify-between gap-3 text-xs">
+        <span className="flex min-w-0 items-center gap-2 truncate font-semibold text-zinc-300">
+          {status === 'success'
+            ? <Check size={13} className="shrink-0 text-[#d4d4d4]" />
+            : status === 'error'
+              ? <AlertCircle size={13} className="shrink-0 text-[#a3a3a3]" />
+              : <Loader2 size={13} className="shrink-0 animate-spin" />}
+          <span className="truncate">{headline}</span>
+        </span>
+        <span className="shrink-0 font-mono font-bold text-zinc-400">{percent}%</span>
+      </div>
+      <div className="relative mt-3 h-[88px] w-full">
+        <div className="pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2">
+          <div className="analysis-progress-track h-1.5 w-full overflow-hidden rounded-full">
+            <div
+              className="analysis-progress-fill h-full rounded-full transition-[width] duration-300 ease-out"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+        </div>
+        <div
+          className="relative grid h-full w-full items-center"
+          style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}
+        >
+          {stages.map((stage, index) => {
+            const stageState = stageStates[index];
+            const labelPosition = index % 2 === 0 ? 'top-0' : 'bottom-0';
             return (
-              <div
-                key={`${item.key || 'pass'}-${idx}`}
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-tight"
-              >
-                <span className="inline-flex items-center text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle2 size={12} />
+              <div key={stage.id} className="relative flex h-full min-w-0 justify-center" title={`${stage.label}${stage.detail ? ` — ${stage.detail}` : ''} (${stage.percent}%)`}>
+                <span className={`absolute ${labelPosition} left-0 z-10 w-full px-0.5 text-center text-[9px] font-semibold leading-tight break-words sm:text-[10px] ${stageState === 'pending' ? 'text-[#777777]' : 'text-[#e5e5e5]'}`}>
+                  {stage.label}
                 </span>
-                <span className="font-medium text-slate-700 dark:text-slate-200">
-                  {item.test}
-                </span>
-                {shouldShowPathBadge ? (
-                  <span className={`px-2 py-0.5 rounded-full font-semibold ${pathClass}`}>
-                    {item.path}
-                  </span>
-                ) : null}
-                <span className="ml-auto font-mono font-semibold text-slate-500 dark:text-slate-300">
-                  {clampProgressPercent(item.percent)}%
+                <span className={`relative z-10 inline-flex h-3.5 w-3.5 shrink-0 self-center items-center justify-center rounded-full border transition-colors ${stageState === 'complete' ? 'border-[#d4d4d4] bg-[#d4d4d4] text-[#111111]' : stageState === 'active' ? 'border-[#e5e5e5] bg-[#191919] text-[#e5e5e5]' : stageState === 'error' ? 'border-[#a3a3a3] bg-[#191919] text-[#d4d4d4]' : 'border-[#4a4a4a] bg-[#191919]'}`}>
+                  {stageState === 'complete' ? <Check size={8} strokeWidth={3.5} /> : stageState === 'active' ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#e5e5e5]" /> : stageState === 'error' ? <X size={8} strokeWidth={3.5} /> : null}
                 </span>
               </div>
             );
           })}
         </div>
-      )}
+      </div>
     </div>
   );
 };
@@ -3909,9 +4199,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
     const markType = ['point', 'line', 'box', 'boxplot', 'boxplot_solid', 'fill'].includes(String(source.markType || source.mark_type).toLowerCase())
       ? String(source.markType || source.mark_type).toLowerCase()
       : 'point';
-    const symbol = ['circle', 'square', 'diamond', 'triangle', 'plus', 'cross'].includes(String(source.symbol || '').toLowerCase())
-      ? String(source.symbol).toLowerCase()
-      : 'circle';
+    const symbol = normalizePlotLegendSymbol(source.symbol);
     const lineType = ['solid', 'dashed', 'dotted', 'dotdash', 'longdash', 'twodash'].includes(String(source.lineType || source.line_type).toLowerCase())
       ? String(source.lineType || source.line_type).toLowerCase()
       : 'solid';
@@ -4545,10 +4833,11 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     ['square', <rect x="3.7" y="3.7" width="8.6" height="8.6" rx="0.7" fill="currentColor" />],
                     ['diamond', <polygon points="8,2.4 13.6,8 8,13.6 2.4,8" fill="currentColor" />],
                     ['triangle', <polygon points="8,2.8 13.3,12.7 2.7,12.7" fill="currentColor" />],
+                    ['down_arrow', <path d="M6.7 2.5h2.6v5.3h2.9L8 13.5 3.8 7.8h2.9z" fill="currentColor" />],
                     ['plus', <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />],
                     ['cross', <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />]
                   ].map(([symbol, shape]) => (
-                    <button key={symbol} type="button" title={symbol[0].toUpperCase() + symbol.slice(1)} aria-label={`${symbol[0].toUpperCase() + symbol.slice(1)} symbol`} aria-pressed={(inlineItem.symbol || 'circle') === symbol} onClick={() => patchLegendItem(inlineItem.id, { symbol })} className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${(inlineItem.symbol || 'circle') === symbol ? 'border-cyan-400/70 bg-cyan-400/10' : 'border-white/10 bg-[#141414] hover:border-white/30'}`} style={{ color: inlineItem.color || '#cbd5e1' }}>
+                    <button key={symbol} type="button" title={getPlotLegendSymbolLabel(symbol)} aria-label={`${getPlotLegendSymbolLabel(symbol)} symbol`} aria-pressed={(inlineItem.symbol || 'circle') === symbol} onClick={() => patchLegendItem(inlineItem.id, { symbol })} className={`flex h-7 w-7 items-center justify-center rounded border transition-colors ${(inlineItem.symbol || 'circle') === symbol ? 'border-cyan-400/70 bg-cyan-400/10' : 'border-white/10 bg-[#141414] hover:border-white/30'}`} style={{ color: inlineItem.color || '#cbd5e1' }}>
                       <svg aria-hidden="true" viewBox="0 0 16 16" className="h-4 w-4">{shape}</svg>
                     </button>
                   ))}
@@ -5012,7 +5301,19 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   const markerX = markX + legendFontSize * 0.9;
                   const radius = legendFontSize * 0.25;
                   ctx.beginPath();
-                  if (item.symbol === 'diamond') {
+                  if (item.symbol === 'down_arrow') {
+                    const shaftHalf = radius * 0.4;
+                    const headHalf = radius * 1.05;
+                    const headTop = centerY - radius * 0.15;
+                    ctx.moveTo(markerX - shaftHalf, centerY - radius * 1.25);
+                    ctx.lineTo(markerX + shaftHalf, centerY - radius * 1.25);
+                    ctx.lineTo(markerX + shaftHalf, headTop);
+                    ctx.lineTo(markerX + headHalf, headTop);
+                    ctx.lineTo(markerX, centerY + radius * 1.25);
+                    ctx.lineTo(markerX - headHalf, headTop);
+                    ctx.lineTo(markerX - shaftHalf, headTop);
+                    ctx.closePath();
+                  } else if (item.symbol === 'diamond') {
                     ctx.moveTo(markerX, centerY - radius);
                     ctx.lineTo(markerX + radius, centerY);
                     ctx.lineTo(markerX, centerY + radius);
@@ -5165,7 +5466,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                                 style={{ color: editorDraft.legend.textColor || '#334155' }}
                               >
                                 <span className="relative flex h-3 w-6 shrink-0 items-center justify-center">
-                                  {isLine ? <span className="w-full" style={{ borderTop: `${Math.max(1, Number(item.lineWidth || 0.8) * 1.5)}px ${dash} ${item.color || '#2563eb'}` }} /> : isBoxplot ? <svg aria-hidden="true" viewBox="0 0 24 16" className="h-4 w-6"><path d="M12 1v3M12 12v3M9 1h6M9 15h6" fill="none" stroke={item.color || '#2563eb'} strokeWidth="1.5" /><rect x="8" y="4" width="8" height="8" fill={item.color || '#2563eb'} fillOpacity={isSolidBoxplot ? 1 : 0.25} stroke={item.color || '#2563eb'} strokeWidth="1.5" /><path d="M8 8h8" fill="none" stroke={item.color || '#2563eb'} strokeWidth="1.5" /></svg> : <span className="h-2.5 w-2.5" style={{ background: item.markType === 'fill' ? `${item.color || '#2563eb'}66` : item.color || '#2563eb', border: item.markType === 'box' ? `1px solid ${item.color || '#2563eb'}` : 'none', borderRadius: item.symbol === 'circle' ? '50%' : item.symbol === 'diamond' ? '1px' : '2px', transform: item.symbol === 'diamond' ? 'rotate(45deg)' : 'none' }} />}
+                                  {isLine ? <span className="w-full" style={{ borderTop: `${Math.max(1, Number(item.lineWidth || 0.8) * 1.5)}px ${dash} ${item.color || '#2563eb'}` }} /> : isBoxplot ? <svg aria-hidden="true" viewBox="0 0 24 16" className="h-4 w-6"><path d="M12 1v3M12 12v3M9 1h6M9 15h6" fill="none" stroke={item.color || '#2563eb'} strokeWidth="1.5" /><rect x="8" y="4" width="8" height="8" fill={item.color || '#2563eb'} fillOpacity={isSolidBoxplot ? 1 : 0.25} stroke={item.color || '#2563eb'} strokeWidth="1.5" /><path d="M8 8h8" fill="none" stroke={item.color || '#2563eb'} strokeWidth="1.5" /></svg> : item.symbol === 'down_arrow' ? <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3 w-3" style={{ color: item.color || '#2563eb' }}><path d="M6.7 2.5h2.6v5.3h2.9L8 13.5 3.8 7.8h2.9z" fill="currentColor" /></svg> : <span className="h-2.5 w-2.5" style={{ background: item.markType === 'fill' ? `${item.color || '#2563eb'}66` : item.color || '#2563eb', border: item.markType === 'box' ? `1px solid ${item.color || '#2563eb'}` : 'none', borderRadius: item.symbol === 'circle' ? '50%' : item.symbol === 'diamond' ? '1px' : '2px', transform: item.symbol === 'diamond' ? 'rotate(45deg)' : 'none' }} />}
                                 </span>
                                 <span className="min-w-0 break-words [overflow-wrap:anywhere]">{item.label || item.key}</span>
                               </button>
@@ -5783,14 +6084,15 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                               ['square', <rect x="3.7" y="3.7" width="8.6" height="8.6" rx="0.7" fill="currentColor" />],
                               ['diamond', <polygon points="8,2.4 13.6,8 8,13.6 2.4,8" fill="currentColor" />],
                               ['triangle', <polygon points="8,2.8 13.3,12.7 2.7,12.7" fill="currentColor" />],
+                              ['down_arrow', <path d="M6.7 2.5h2.6v5.3h2.9L8 13.5 3.8 7.8h2.9z" fill="currentColor" />],
                               ['plus', <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />],
                               ['cross', <path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />]
                             ].map(([symbol, shape]) => (
                               <button
                                 key={symbol}
                                 type="button"
-                                title={symbol[0].toUpperCase() + symbol.slice(1)}
-                                aria-label={`${symbol[0].toUpperCase() + symbol.slice(1)} symbol`}
+                                title={getPlotLegendSymbolLabel(symbol)}
+                                aria-label={`${getPlotLegendSymbolLabel(symbol)} symbol`}
                                 aria-pressed={(activeLegendItem.symbol || 'circle') === symbol}
                                 onClick={() => patchLegendItem(activeLegendItem.id, { symbol })}
                                 className={`flex h-8 w-8 items-center justify-center rounded border transition-colors ${(activeLegendItem.symbol || 'circle') === symbol ? 'border-cyan-400/70 bg-cyan-400/10' : 'border-white/10 bg-[#141414] hover:border-white/30'}`}
@@ -7840,6 +8142,23 @@ const toRStringLiteral = (value) => {
   return `"${safe}"`;
 };
 
+const escapeRegexLiteral = (value) => (
+  String(value ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+);
+
+const pickUniqueColumnName = (baseName, blockedColumns = []) => {
+  const base = String(baseName ?? '').trim() || 'Column';
+  const blocked = new Set(
+    (blockedColumns instanceof Set ? Array.from(blockedColumns) : (Array.isArray(blockedColumns) ? blockedColumns : []))
+      .map((columnName) => String(columnName ?? '').trim())
+      .filter(Boolean)
+  );
+  if (!blocked.has(base)) return base;
+  let suffix = 1;
+  while (blocked.has(`${base}_${suffix}`)) suffix += 1;
+  return `${base}_${suffix}`;
+};
+
 const buildDplyrTidyrTemplate = (availableColumns = [], preferredGroup = '', preferredValue = '') => {
   const cols = Array.isArray(availableColumns) ? availableColumns : [];
   const groupCol = preferredGroup && cols.includes(preferredGroup)
@@ -8438,6 +8757,47 @@ const formatTimestamp = (dateOrNum) => {
   }
 };
 
+const describeUsageReset = (resetsAt) => {
+  const ms = Number(resetsAt);
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return '';
+  const diffMs = date.getTime() - Date.now();
+  if (diffMs <= 0) return 'resets now';
+  const minutes = Math.max(1, Math.round(diffMs / 60000));
+  if (minutes < 60) return `resets in ${minutes}m`;
+  if (minutes < 48 * 60) return `resets in ${Math.round(minutes / 60)}h`;
+  return `resets in ${Math.round(minutes / (24 * 60))}d`;
+};
+
+const PROVIDER_USAGE_LABELS = Object.freeze({
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  claude: 'Claude Code',
+  antigravity: 'Antigravity',
+  openrouter: 'OpenRouter',
+  unorouter: 'UnoRouter',
+  openai: 'OpenAI',
+  cline: 'Cline',
+  anthropic: 'Anthropic',
+  nvidia: 'NVIDIA',
+  ollama: 'Ollama'
+});
+
+const PROVIDER_USAGE_KEY_BY_SOURCE = Object.freeze({
+  codex: 'codex',
+  opencode: 'opencode',
+  agent: 'claude',
+  antigravity: 'antigravity',
+  openrouter: 'openrouter',
+  unorouter: 'unorouter',
+  openai: 'openai',
+  cline: 'cline',
+  anthropic: 'anthropic',
+  nvidia: 'nvidia',
+  local: 'ollama'
+});
+
 const removeCloudWordFromModelLabel = (model = '') => String(model || '').replace(/[:\-_\s]*\bcloud\b/ig, '').replace(/\s+/g, ' ').trim();
 
 const formatModelDisplayName = (model = '') => {
@@ -8655,6 +9015,266 @@ const renderAIAnswerContent = (text, { onApplyCode = null, canApplyCode = null, 
     );
   });
 };
+
+const AI_PROVIDER_GROUP_TABS = [
+  { id: 'ollama', label: 'Ollama' },
+  { id: 'claude', label: 'Claude' },
+  { id: 'codex', label: 'Codex' },
+  { id: 'antigravity', label: 'Antigravity' },
+  { id: 'opencode', label: 'OpenCode' },
+  { id: 'cline', label: 'Cline' },
+  { id: 'api', label: 'API' }
+];
+
+const StartingRLogo = ({ size = 64, isLight = false }) => {
+  const ringStroke = isLight ? '#aaaab2' : '#a5a7b0';
+  const circleFill = isLight ? '#d6d7dc' : '#c5c6cf';
+  const rFill = isLight ? '#f4f4f5' : '#4c4e57';
+  const rStroke = isLight ? '#e4e4e7' : '#4c4e57';
+  const detailColor = isLight ? '#a5a5ad' : '#e8e8ed';
+  const counterFill = circleFill;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      fill="none"
+      aria-label="R logo"
+      className="select-none"
+    >
+      <circle
+        cx="50"
+        cy="50"
+        r="46"
+        fill={circleFill}
+        stroke={ringStroke}
+        strokeWidth="1"
+      />
+      {/* Bold geometric R */}
+      <path
+        d="M29 22H54.5C64.8 22 71.5 28.1 71.5 37.3C71.5 44.3 67.3 49.5 60.2 51.5L73.2 77H58.8L47.3 53.3H42.2V77H29V22Z"
+        fill={rFill}
+        stroke={rStroke}
+        strokeWidth="0.9"
+        strokeLinejoin="round"
+      />
+      {/* Inner counter cutout */}
+      <path
+        d="M42.2 33.2V43.4H53.4C57.6 43.4 60.1 41.3 60.1 38.3C60.1 35.3 57.6 33.2 53.4 33.2H42.2Z"
+        fill={counterFill}
+      />
+
+      {/* Top-left large gear */}
+      <g transform="translate(35.8 30.2)" stroke={detailColor} fill="none">
+        <circle cx="0" cy="0" r="3.4" strokeWidth="1.8" />
+        <circle cx="0" cy="0" r="1.1" fill={detailColor} stroke="none" />
+        <path
+          d="M0-5.1V-3.8M0 3.8V5.1M-5.1 0H-3.8M3.8 0H5.1M-3.6-3.6L-2.7-2.7M2.7 2.7L3.6 3.6M3.6-3.6L2.7-2.7M-2.7 2.7L-3.6 3.6"
+          strokeWidth="1.45"
+          strokeLinecap="round"
+        />
+      </g>
+
+      {/* Small gear below top-left */}
+      <g transform="translate(35.8 39.2)" stroke={detailColor} fill="none">
+        <circle cx="0" cy="0" r="1.6" strokeWidth="1.1" />
+        <path
+          d="M0-2.6V-1.9M0 1.9V2.6M-2.6 0H-1.9M1.9 0H2.6M-1.8-1.8L-1.3-1.3M1.3 1.3L1.8 1.8M1.8-1.8L1.3-1.3M-1.3 1.3L-1.8 1.8"
+          strokeWidth="0.95"
+          strokeLinecap="round"
+        />
+      </g>
+
+      {/* Top-middle small gear */}
+      <g transform="translate(46.2 27.6)" stroke={detailColor} fill="none">
+        <circle cx="0" cy="0" r="1.7" strokeWidth="1.15" />
+        <path
+          d="M0-2.7V-2M0 2V2.7M-2.7 0H-2M2 0H2.7M-1.9-1.9L-1.4-1.4M1.4 1.4L1.9 1.9M1.9-1.9L1.4-1.4M-1.4 1.4L-1.9 1.9"
+          strokeWidth="1"
+          strokeLinecap="round"
+        />
+      </g>
+
+      {/* Magnifying glass */}
+      <g stroke={detailColor} strokeWidth="1.45" strokeLinecap="round">
+        <circle cx="55.6" cy="27.3" r="2.7" />
+        <path d="M57.6 29.3L60.2 31.9" />
+      </g>
+
+      {/* Right-side bar chart */}
+      <g fill={detailColor}>
+        <rect x="61.8" y="42.5" width="1.7" height="3.2" rx="0.3" />
+        <rect x="64.3" y="40.3" width="1.7" height="5.4" rx="0.3" />
+        <rect x="66.8" y="38.2" width="1.7" height="7.5" rx="0.3" />
+        <path d="M61.2 46.2H69.1" stroke={detailColor} strokeWidth="0.9" strokeLinecap="round" />
+      </g>
+
+      {/* Mid-left rising chart */}
+      <g fill={detailColor}>
+        <rect x="31.8" y="54.2" width="1.8" height="3.3" rx="0.3" />
+        <rect x="34.5" y="52.4" width="1.8" height="5.1" rx="0.3" />
+        <rect x="37.2" y="50.5" width="1.8" height="7" rx="0.3" />
+        <path d="M31.2 58H39.6" stroke={detailColor} strokeWidth="0.9" strokeLinecap="round" />
+        <path d="M31.6 52.2L34.7 49.7L36.5 50.6L39.1 48" stroke={detailColor} strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M37.4 48H39.1V49.7" stroke={detailColor} strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+
+      {/* Crossbar network graph */}
+      <g stroke={detailColor} strokeWidth="1.15" strokeLinecap="round">
+        <path d="M44.5 51.4L48.6 49.1L52.6 52.2L56.4 49.2" />
+        <circle cx="44.5" cy="51.4" r="1.2" fill={detailColor} stroke="none" />
+        <circle cx="48.6" cy="49.1" r="1.2" fill={detailColor} stroke="none" />
+        <circle cx="52.6" cy="52.2" r="1.2" fill={detailColor} stroke="none" />
+        <circle cx="56.4" cy="49.2" r="1.2" fill={detailColor} stroke="none" />
+      </g>
+
+      {/* Bottom-left molecular link */}
+      <g stroke={detailColor} strokeWidth="1.15" strokeLinecap="round">
+        <path d="M32.4 71.8L35.4 68.8L38.6 65.4" />
+        <path d="M35.4 68.8L38.2 70.6" />
+        <circle cx="32.4" cy="71.8" r="1.2" fill={detailColor} stroke="none" />
+        <circle cx="35.4" cy="68.8" r="1.2" fill={detailColor} stroke="none" />
+        <circle cx="38.6" cy="65.4" r="1.2" fill={detailColor} stroke="none" />
+        <circle cx="38.2" cy="70.6" r="1.1" fill={detailColor} stroke="none" />
+      </g>
+
+      {/* Bottom-right gears */}
+      <g transform="translate(57.8 66.2)" stroke={detailColor} fill="none">
+        <circle cx="0" cy="0" r="2.3" strokeWidth="1.35" />
+        <circle cx="0" cy="0" r="0.8" fill={detailColor} stroke="none" />
+        <path
+          d="M0-3.6V-2.6M0 2.6V3.6M-3.6 0H-2.6M2.6 0H3.6M-2.5-2.5L-1.8-1.8M1.8 1.8L2.5 2.5M2.5-2.5L1.8-1.8M-1.8 1.8L-2.5 2.5"
+          strokeWidth="1.1"
+          strokeLinecap="round"
+        />
+      </g>
+      <g transform="translate(64.2 71.1)" stroke={detailColor} fill="none">
+        <circle cx="0" cy="0" r="1.5" strokeWidth="1.05" />
+        <path
+          d="M0-2.4V-1.7M0 1.7V2.4M-2.4 0H-1.7M1.7 0H2.4M-1.7-1.7L-1.2-1.2M1.2 1.2L1.7 1.7M1.7-1.7L1.2-1.2M-1.2 1.2L-1.7 1.7"
+          strokeWidth="0.9"
+          strokeLinecap="round"
+        />
+      </g>
+    </svg>
+  );
+};
+
+const API_SUB_PROVIDER_TABS = [
+  { id: 'openai', label: 'OpenAI' },
+  { id: 'anthropic', label: 'Anthropic' },
+  { id: 'nvidia', label: 'NVIDIA' },
+  { id: 'openrouter', label: 'OpenRouter' },
+  { id: 'unorouter', label: 'UnoRouter' }
+];
+
+function ProviderGroupTabBar({
+  isOpen,
+  activeGroup,
+  orchestrationMode,
+  orchestrationReviewer,
+  reviewerProviderGroup,
+  isConfigOpen,
+  inspectedGroup,
+  selectedLabel,
+  getAssistantLabel,
+  onSelectGroup
+}) {
+  const { containerRef, pillRef } = useTabPillGlide(isOpen ? activeGroup : '');
+  const titleText = orchestrationMode && orchestrationReviewer
+    ? `${selectedLabel} · Reviewer: ${getAssistantLabel(orchestrationReviewer)}`
+    : selectedLabel;
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative inline-flex items-center gap-0.5 rounded-[4px] p-0.5 transition-all shrink-0 whitespace-nowrap bg-[#1c1c1c] border border-[#262626]"
+      role="tablist"
+      aria-label="R editor AI provider group"
+    >
+      <span
+        ref={pillRef}
+        aria-hidden="true"
+        className="tab-pill-glide rounded-[3px] bg-[#2a2a2a]"
+      />
+      {AI_PROVIDER_GROUP_TABS.map(({ id, label }) => {
+        const isActive = activeGroup === id;
+        const isReviewerTab = orchestrationMode && Boolean(orchestrationReviewer) && reviewerProviderGroup === id;
+        const isInspectingTab = orchestrationMode && isConfigOpen && inspectedGroup === id && !isActive;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            data-tab-pill-key={id}
+            aria-selected={isActive}
+            onClick={(event) => onSelectGroup(id, event)}
+            className={`inline-flex h-[20px] items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors cursor-pointer ${isActive
+              ? 'bg-transparent text-[#f0f0f0] font-medium'
+              : (isInspectingTab
+                ? 'bg-[#222222] text-[#d4d4d4]'
+                : 'bg-transparent text-[#8c8c8c] hover:text-[#e0e0e0]')
+              }`}
+            title={titleText}
+          >
+            <span>{label}</span>
+            {isReviewerTab && (
+              <span className="rounded-[2px] bg-[#2a2a2a] px-1 text-[8px] font-medium uppercase tracking-wide text-[#c4c4c4]">
+                Rev
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function ApiSubProviderTabBar({
+  inspectedSource,
+  orchestrationMode,
+  rEditorAISource,
+  orchestrationReviewer,
+  onSelectProvider
+}) {
+  const { containerRef, pillRef } = useTabPillGlide(inspectedSource);
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative flex items-center gap-0.5 px-2.5 py-1.5 border-b shrink-0 overflow-x-auto custom-scrollbar"
+      style={{ background: '#141414', borderColor: '#242424' }}
+    >
+      <span
+        ref={pillRef}
+        aria-hidden="true"
+        className="tab-pill-glide rounded-[4px] bg-[#262626]"
+      />
+      {API_SUB_PROVIDER_TABS.map(({ id, label }) => {
+        const isActive = inspectedSource === id;
+        const isGenSub = orchestrationMode && rEditorAISource === id;
+        const isRevSub = orchestrationMode && orchestrationReviewer === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            data-tab-pill-key={id}
+            onClick={() => onSelectProvider(id)}
+            className={`inline-flex h-[22px] items-center gap-1 px-2 rounded-[4px] text-[11px] transition-colors whitespace-nowrap cursor-pointer ${isActive
+              ? 'bg-transparent text-[#f0f0f0] font-medium'
+              : 'bg-transparent text-[#8c8c8c] hover:text-[#e0e0e0]'
+              }`}
+          >
+            <span>{label}</span>
+            {isGenSub && <span className="rounded-[2px] bg-[#2a2a2a] px-1 text-[8px] font-medium text-[#c4c4c4]">Gen</span>}
+            {isRevSub && <span className="rounded-[2px] bg-[#2a2a2a] px-1 text-[8px] font-medium text-[#d4d4d4]">Rev</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 function App() {
   const [file, setFile] = useState(null);
@@ -9122,7 +9742,7 @@ function App() {
       color: isValidHexColor(color) ? color : '',
       colorOverride: source.colorOverride === true || source.color_override === true,
       markType: ['point', 'line', 'box', 'boxplot', 'boxplot_solid', 'fill'].includes(markTypeValue) ? markTypeValue : 'point',
-      symbol: ['circle', 'square', 'diamond', 'triangle', 'plus', 'cross'].includes(symbolValue) ? symbolValue : 'circle',
+      symbol: normalizePlotLegendSymbol(symbolValue),
       lineType: ['solid', 'dashed', 'dotted', 'dotdash', 'longdash', 'twodash'].includes(lineTypeValue) ? lineTypeValue : 'solid',
       lineWidth: Number.isFinite(lineWidthValue) ? Math.min(2, Math.max(0.2, lineWidthValue)) : 0.8,
       groupId: String(source.groupId ?? source.group_id ?? '').trim(),
@@ -9932,6 +10552,7 @@ function App() {
     if (!refreshedResult) {
       refreshedResult = await runAnalysis({
         ...safeRefreshOverrides,
+        targetPlotIndex: targetPlotGroupIndex,
         ...(isDeseq2Editor ? { mode: 'omics_deseq2' } : {}),
         colorOnly: true,
         targetPlotKey: safeTargetPlotKey,
@@ -12580,7 +13201,7 @@ function App() {
         return nextState;
       });
     },
-    onPreview: async (draftState) => refreshActiveFullscreenPlot(draftState)
+    onPreview: async (draftState) => refreshActiveFullscreenPlot(draftState, { forceFullAnalysis: true })
   };
 
   useEffect(() => {
@@ -13224,6 +13845,13 @@ function App() {
   const [isREditorConnectionSettingsOpen, setIsREditorConnectionSettingsOpen] = useState(false);
   const [rEditorPanelSource, setREditorPanelSource] = useState(null);
   const [clineAuthStatus, setClineAuthStatus] = useState({ loading: true, connected: false, available: false, error: '' });
+  const [providerUsageLimits, setProviderUsageLimits] = useState(() => (
+    Object.keys(PROVIDER_USAGE_LABELS).reduce((result, provider) => {
+      result[provider] = { loading: false, data: null, error: '', updatedAt: 0 };
+      return result;
+    }, {})
+  ));
+  const providerUsageRequestSeqRef = useRef({});
 
   const handleCheckOpenCodeAuth = async () => {
     setOpenCodeAuthStatus((previous) => ({ ...previous, loading: true, error: '' }));
@@ -15503,7 +16131,7 @@ function App() {
     }
   }, []);
 
-  const handleOpenTextInFileReader = useCallback((name, content) => {
+  const handleOpenTextInFileReader = useCallback((name, content, viewerType = 'text') => {
     const text = String(content || '');
     setFileReaderError('');
     setFileReaderLoading(false);
@@ -15513,7 +16141,7 @@ function App() {
       filePath: String(name || 'Variant review.txt'),
       extension: '.txt',
       content: text,
-      viewerType: 'text'
+      viewerType
     });
     setFileReaderEditing(false);
     setFileReaderSaveStatus('');
@@ -15727,6 +16355,243 @@ function App() {
 
     const isAgent = isREditorAgentMode || source === 'agent';
     return isAgent ? `${base} (${editorLanguageLabel} Agent)` : base;
+  };
+
+  const activeUsageProvider = PROVIDER_USAGE_KEY_BY_SOURCE[rEditorAISource] || '';
+
+  const fetchProviderUsageLimits = useCallback(async (provider, { silent = false } = {}) => {
+    const api = provider === 'codex'
+      ? window.electronAPI?.codexUsageLimits
+      : provider === 'opencode'
+        ? window.electronAPI?.openCodeUsageLimits
+        : provider === 'claude'
+          ? window.electronAPI?.claudeCodeUsageLimits
+          : provider === 'antigravity'
+            ? window.electronAPI?.antigravityUsageLimits
+            : provider === 'openrouter'
+              ? window.electronAPI?.openRouterUsageLimits
+              : (window.electronAPI?.providerUsageLimits
+                ? () => window.electronAPI.providerUsageLimits(provider)
+                : null);
+    if (!api) return;
+    const seq = (providerUsageRequestSeqRef.current[provider] || 0) + 1;
+    providerUsageRequestSeqRef.current[provider] = seq;
+    setProviderUsageLimits((previous) => ({
+      ...previous,
+      [provider]: {
+        ...(previous[provider] || {}),
+        loading: true,
+        ...(silent ? {} : { error: '' })
+      }
+    }));
+    try {
+      const result = await api();
+      if (providerUsageRequestSeqRef.current[provider] !== seq) return;
+      const failed = result?.success === false;
+      setProviderUsageLimits((previous) => ({
+        ...previous,
+        [provider]: {
+          loading: false,
+          data: failed ? (previous[provider]?.data || result || null) : result,
+          error: failed ? (result?.error || 'Could not read usage limits.') : '',
+          updatedAt: Date.now()
+        }
+      }));
+    } catch (error) {
+      if (providerUsageRequestSeqRef.current[provider] !== seq) return;
+      setProviderUsageLimits((previous) => ({
+        ...previous,
+        [provider]: {
+          ...(previous[provider] || {}),
+          loading: false,
+          error: error?.message || 'Could not read usage limits.'
+        }
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!activeUsageProvider) return undefined;
+    if (activeUsageProvider === 'codex' && codexAuthStatus.loading) return undefined;
+    if (activeUsageProvider === 'opencode' && openCodeAuthStatus.loading) return undefined;
+    if (activeUsageProvider === 'claude' && claudeCodeAuthStatus.loading) return undefined;
+    if (activeUsageProvider === 'antigravity' && antigravityAuthStatus.loading) return undefined;
+    if (activeUsageProvider === 'cline' && clineAuthStatus.loading) return undefined;
+    fetchProviderUsageLimits(activeUsageProvider);
+    const intervalId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      fetchProviderUsageLimits(activeUsageProvider, { silent: true });
+    }, 30000);
+    return () => clearInterval(intervalId);
+  }, [
+    activeUsageProvider,
+    codexAuthStatus.loading,
+    codexAuthStatus.loggedIn,
+    openCodeAuthStatus.loading,
+    openCodeAuthStatus.connected,
+    claudeCodeAuthStatus.loading,
+    claudeCodeAuthStatus.loggedIn,
+    claudeCodeAuthStatus.subscription,
+    antigravityAuthStatus.loading,
+    antigravityAuthStatus.connected,
+    clineAuthStatus.loading,
+    clineAuthStatus.connected,
+    fetchProviderUsageLimits
+  ]);
+
+  useEffect(() => {
+    const removeListener = window.electronAPI?.onCodexUsageLimitsUpdated?.((payload) => {
+      if (!payload) return;
+      providerUsageRequestSeqRef.current.codex = (providerUsageRequestSeqRef.current.codex || 0) + 1;
+      const failed = payload.success === false;
+      setProviderUsageLimits((previous) => ({
+        ...previous,
+        codex: {
+          loading: false,
+          data: failed ? (previous.codex?.data || payload || null) : payload,
+          error: failed ? (payload.error || 'Could not read usage limits.') : '',
+          updatedAt: Date.now()
+        }
+      }));
+    });
+    return () => {
+      if (typeof removeListener === 'function') removeListener();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!rEditorApiKeysLoaded || activeUsageProvider !== 'openrouter') return undefined;
+    const refreshTimer = setTimeout(() => {
+      fetchProviderUsageLimits('openrouter', { silent: true });
+    }, 250);
+    return () => clearTimeout(refreshTimer);
+  }, [
+    rEditorApiKeysLoaded,
+    rEditorOpenRouterApiKey,
+    activeUsageProvider,
+    fetchProviderUsageLimits
+  ]);
+
+  const renderProviderUsageRings = () => {
+    if (!activeUsageProvider) return null;
+    const state = providerUsageLimits[activeUsageProvider] || {};
+    const data = state.data || null;
+    const providerLabel = PROVIDER_USAGE_LABELS[activeUsageProvider] || activeUsageProvider;
+    const meters = Array.isArray(data?.meters)
+      ? data.meters.filter((meter) => meter && Number.isFinite(Number(meter.usedPercent)))
+      : [];
+    const loading = Boolean(state.loading);
+    const refresh = () => fetchProviderUsageLimits(activeUsageProvider);
+    const errorMessage = state.error || (data?.success === false ? (data?.error || `${providerLabel} usage limits are unavailable.`) : '');
+    if (!meters.length) {
+      if (loading) {
+        return (
+          <button
+            type="button"
+            onClick={refresh}
+            className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-transparent transition-opacity hover:opacity-80 cursor-pointer"
+            title={`Refreshing ${providerLabel} usage limits…`}
+            aria-label={`Refreshing ${providerLabel} usage limits`}
+          >
+            <svg width="15" height="15" viewBox="0 0 20 20" className="animate-spin" aria-hidden="true">
+              <circle cx="10" cy="10" r="6.5" fill="none" stroke="transparent" strokeWidth="2.4" />
+              <path d="M10 3.5a6.5 6.5 0 0 1 6.5 6.5" fill="none" stroke="#22c55e" strokeWidth="2.4" strokeLinecap="round" />
+            </svg>
+          </button>
+        );
+      }
+      if (errorMessage) {
+        return (
+          <button
+            type="button"
+            onClick={refresh}
+            className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-transparent transition-opacity hover:opacity-80 cursor-pointer"
+            title={`${providerLabel} usage limits unavailable: ${errorMessage} Click to retry.`}
+            aria-label={`${providerLabel} usage limits unavailable`}
+          >
+            <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="6.5" fill="none" stroke="#5a2d2d" strokeWidth="2.4" />
+              <path d="M10 6.5v4M10 13.2v.2" fill="none" stroke="#ef4444" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </button>
+        );
+      }
+      if (data && data.available === false) {
+        const message = data.message || `No ${providerLabel} usage limits are reported for this account.`;
+        return (
+          <button
+            type="button"
+            onClick={refresh}
+            className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-transparent transition-opacity hover:opacity-80 cursor-pointer"
+            title={`${providerLabel} source usage: ${message} Click to refresh.`}
+            aria-label={`${providerLabel} source usage unavailable: ${message}`}
+          >
+            <svg width="15" height="15" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="6.5" fill="none" stroke="#3a3a3d" strokeWidth="2.4" />
+              <path d="M7.5 10h5" fill="none" stroke="#777777" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </button>
+        );
+      }
+      return null;
+    }
+    return (
+      <div className="flex items-center gap-1" aria-label={`${providerLabel} source usage limits`}>
+        {meters.slice(0, 4).map((meter, index) => {
+          const percent = Math.max(0, Math.min(100, Math.round(Number(meter.usedPercent) || 0)));
+          const color = meter.limited || percent >= 90
+            ? '#ef4444'
+            : percent >= 70
+              ? '#f97316'
+              : percent >= 50
+                ? '#eab308'
+                : '#22c55e';
+          const radius = 6.5;
+          const circumference = 2 * Math.PI * radius;
+          const dashOffset = circumference * (1 - percent / 100);
+          const resetDescription = describeUsageReset(meter.resetsAt);
+          const detailText = meter.detail ? ` · ${meter.detail}` : '';
+          const resetText = resetDescription ? ` · ${resetDescription}` : '';
+          const refreshErrorText = state.error ? ` · refresh failed: ${state.error}` : '';
+          const title = meter.kind === 'budget' && Number.isFinite(Number(meter.limitUsd))
+            ? `${providerLabel} ${meter.title || meter.label || 'Budget'}: $${Number(meter.spentUsd || 0).toFixed(2)} of $${Number(meter.limitUsd).toFixed(2)} used (${percent}%)${detailText}${resetText}${refreshErrorText}. Click to refresh.`
+            : `${providerLabel} ${meter.title || meter.label || 'Usage'}: ${percent}% used${meter.limited ? ' · limit reached' : ''}${detailText}${resetText}${refreshErrorText}. Click to refresh.`;
+          return (
+            <button
+              key={meter.id || `${meter.label}-${index}`}
+              type="button"
+              onClick={refresh}
+              title={title}
+              aria-label={title}
+              className="group relative inline-flex h-[22px] w-[22px] items-center justify-center rounded-full bg-transparent transition-transform hover:scale-110 cursor-pointer"
+            >
+              <svg width="15" height="15" viewBox="0 0 20 20" className={`-rotate-90 shrink-0 ${loading ? 'animate-spin' : ''}`} aria-hidden="true">
+                <circle cx="10" cy="10" r={radius} fill="none" stroke={loading ? 'transparent' : '#3a3a3d'} strokeWidth="2.4" />
+                <circle
+                  cx="10"
+                  cy="10"
+                  r={radius}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                  style={{ transition: 'stroke-dashoffset 350ms ease, stroke 350ms ease' }}
+                />
+              </svg>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-[3px] bg-[#141414] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[#f0f0f0] opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+              >
+                {percent}%
+              </span>
+            </button>
+          );
+        })}
+        {loading && <RefreshCw size={10} className="mx-0.5 animate-spin text-[#737373]" aria-hidden="true" />}
+      </div>
+    );
   };
 
   const [copiedRIdeMessageId, setCopiedRIdeMessageId] = useState(null);
@@ -17376,49 +18241,18 @@ ${historyContext || '(none)'}`;
             : 'max-w-0 opacity-0 -translate-x-2 pointer-events-none'
             }`}
         >
-          {/* Compact Trigger Toolbar (Cursor Dark) */}
-          <div
-            className="inline-flex items-center gap-0.5 rounded-[4px] p-0.5 transition-all shrink-0 whitespace-nowrap bg-[#1c1c1c] border border-[#262626]"
-            role="tablist"
-            aria-label="R editor AI provider group"
-          >
-            {[
-              { id: 'ollama', label: 'Ollama' },
-              { id: 'claude', label: 'Claude' },
-              { id: 'codex', label: 'Codex' },
-              { id: 'antigravity', label: 'Antigravity' },
-              { id: 'opencode', label: 'OpenCode' },
-              { id: 'cline', label: 'Cline' },
-              { id: 'api', label: 'API' }
-            ].map(({ id, label }) => {
-              const isActive = activeProviderGroup === id;
-              const isReviewerTab = orchestrationMode && Boolean(orchestrationReviewer) && reviewerProviderGroup === id;
-              const isInspectingTab = orchestrationMode && isREditorAIConfigOpen && inspectedProviderGroup === id && !isActive;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={(event) => selectProviderGroup(id, event)}
-                  className={`inline-flex h-[20px] items-center gap-1 rounded-[3px] px-2 text-[11px] transition-colors cursor-pointer ${isActive
-                    ? 'bg-[#2a2a2a] text-[#f0f0f0] font-medium'
-                    : (isInspectingTab
-                      ? 'bg-[#222222] text-[#d4d4d4]'
-                      : 'bg-transparent text-[#8c8c8c] hover:text-[#e0e0e0] hover:bg-[#222222]')
-                    }`}
-                  title={orchestrationMode && orchestrationReviewer ? `${selectedLabel} · Reviewer: ${getREditorAssistantLabel(orchestrationReviewer)}` : selectedLabel}
-                >
-                  <span>{label}</span>
-                  {isReviewerTab && (
-                    <span className="rounded-[2px] bg-[#2a2a2a] px-1 text-[8px] font-medium uppercase tracking-wide text-[#c4c4c4]">
-                      Rev
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          <ProviderGroupTabBar
+            isOpen={isREditorAIBarOpen}
+            activeGroup={activeProviderGroup}
+            orchestrationMode={orchestrationMode}
+            orchestrationReviewer={orchestrationReviewer}
+            reviewerProviderGroup={reviewerProviderGroup}
+            isConfigOpen={isREditorAIConfigOpen}
+            inspectedGroup={inspectedProviderGroup}
+            selectedLabel={selectedLabel}
+            getAssistantLabel={getREditorAssistantLabel}
+            onSelectGroup={selectProviderGroup}
+          />
         </div>
 
         {isREditorAIConfigOpen && isREditorAIBarOpen && (() => {
@@ -17657,45 +18491,21 @@ ${historyContext || '(none)'}`;
 
               {/* API Provider Sub-Tabs (When API is selected) */}
               {inspectedProviderGroup === 'api' && (
-                <div
-                  className="flex items-center gap-0.5 px-2.5 py-1.5 border-b shrink-0 overflow-x-auto custom-scrollbar"
-                  style={{ background: '#141414', borderColor: '#242424' }}
-                >
-                  {[
-                    { id: 'openai', label: 'OpenAI' },
-                    { id: 'anthropic', label: 'Anthropic' },
-                    { id: 'nvidia', label: 'NVIDIA' },
-                    { id: 'openrouter', label: 'OpenRouter' },
-                    { id: 'unorouter', label: 'UnoRouter' }
-                  ].map(({ id, label }) => {
-                    const isActive = inspectedSource === id;
-                    const isGenSub = orchestrationMode && rEditorAISource === id;
-                    const isRevSub = orchestrationMode && orchestrationReviewer === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => {
-                          if (orchestrationMode) {
-                            setREditorPanelSource(id);
-                          } else {
-                            setREditorAISource(id);
-                            setREditorPanelSource(id);
-                          }
-                          setModelFilterQuery('');
-                        }}
-                        className={`inline-flex h-[22px] items-center gap-1 px-2 rounded-[4px] text-[11px] transition-colors whitespace-nowrap cursor-pointer ${isActive
-                          ? 'bg-[#262626] text-[#f0f0f0] font-medium'
-                          : 'text-[#8c8c8c] hover:text-[#e0e0e0] hover:bg-[#222222]'
-                          }`}
-                      >
-                        <span>{label}</span>
-                        {isGenSub && <span className="rounded-[2px] bg-[#2a2a2a] px-1 text-[8px] font-medium text-[#c4c4c4]">Gen</span>}
-                        {isRevSub && <span className="rounded-[2px] bg-[#2a2a2a] px-1 text-[8px] font-medium text-[#d4d4d4]">Rev</span>}
-                      </button>
-                    );
-                  })}
-                </div>
+                <ApiSubProviderTabBar
+                  inspectedSource={inspectedSource}
+                  orchestrationMode={orchestrationMode}
+                  rEditorAISource={rEditorAISource}
+                  orchestrationReviewer={orchestrationReviewer}
+                  onSelectProvider={(id) => {
+                    if (orchestrationMode) {
+                      setREditorPanelSource(id);
+                    } else {
+                      setREditorAISource(id);
+                      setREditorPanelSource(id);
+                    }
+                    setModelFilterQuery('');
+                  }}
+                />
               )}
 
               {/* Scrollable Body */}
@@ -19049,6 +19859,45 @@ ${historyContext || '(none)'}`;
     localStorage.setItem(`${editorLanguage}_editor_content`, next);
   };
 
+  const applyRMarkdownChunkCodeToTarget = ({
+    language = 'r',
+    tabId = '',
+    chunkIndex,
+    chunkCode = '',
+    rawReplacement = null,
+    focus = false
+  } = {}) => {
+    if (language !== 'r' || !Number.isInteger(chunkIndex)) return null;
+    const isActiveTarget = editorLanguageRef.current === language
+      && activeEditorTabIdRef.current === tabId;
+    const view = isActiveTarget ? getVisibleRConsoleEditor() : null;
+    const tabs = Array.isArray(editorOpenedTabsRef.current) ? editorOpenedTabsRef.current : [];
+    const targetTab = tabs.find((tab) => tab.id === tabId && tab.language === language) || null;
+    if (!isActiveTarget && !targetTab) return null;
+    const currentFullText = view
+      ? view.state.doc.toString()
+      : (targetTab && typeof targetTab.content === 'string'
+        ? targetTab.content
+        : String(editorContentsRef.current?.[language] ?? ''));
+    const replaced = rawReplacement != null
+      ? replaceRMarkdownChunkByIndex(currentFullText, chunkIndex, rawReplacement, { raw: true })
+      : replaceRMarkdownChunkByIndex(currentFullText, chunkIndex, chunkCode);
+    if (!replaced) return null;
+    if (view && replaced.nextText !== currentFullText) {
+      view.dispatch({ changes: { from: replaced.from, to: replaced.to, insert: replaced.replacement } });
+    }
+    setEditorContentForLanguage(language, replaced.nextText);
+    localStorage.setItem(`${language}_editor_content`, replaced.nextText);
+    if (focus && view) view.focus();
+    const currentTabs = Array.isArray(editorOpenedTabsRef.current) ? editorOpenedTabsRef.current : [];
+    const updatedTabs = currentTabs.map((tab) => tab.id === tabId && tab.language === language
+      ? { ...tab, content: replaced.nextText, isDirty: Boolean(tab.path) }
+      : tab);
+    editorOpenedTabsRef.current = updatedTabs;
+    setEditorOpenedTabs(updatedTabs);
+    return { ...replaced, previousText: currentFullText };
+  };
+
   const createRIdeMessage = (payload = {}) => ({
     id: `ide-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     timestamp: formatTimestamp(),
@@ -20123,7 +20972,7 @@ ${historyContext || '(none)'}`;
     typeNext();
   });
 
-  const streamCodeIntoREditor = (rawText, streamState) => {
+  const streamCodeIntoREditor = (rawText, streamState, options = {}) => {
     if (!streamState?.active || !rawText) return;
     const cleaned = sanitizeStreamingCode(rawText);
     if (!cleaned) return;
@@ -20133,6 +20982,18 @@ ${historyContext || '(none)'}`;
 
     const view = getVisibleRConsoleEditor();
     if (!view) {
+      if (Number.isInteger(options?.rmdChunkIndex)) {
+        const updated = applyRMarkdownChunkCodeToTarget({
+          language: 'r',
+          tabId: activeEditorTabIdRef.current,
+          chunkIndex: options.rmdChunkIndex,
+          chunkCode: nextText
+        });
+        if (updated) {
+          streamState.text = nextText;
+          return;
+        }
+      }
       streamState.text = nextText;
       setREditorContent(nextText);
       persistREditorText(nextText);
@@ -20140,7 +21001,10 @@ ${historyContext || '(none)'}`;
     }
 
     const currentText = view.state.doc.toString();
-    const activeChunk = getActiveRMarkdownChunk(view);
+    const requestedChunkIndex = Number.isInteger(options?.rmdChunkIndex) ? options.rmdChunkIndex : null;
+    const activeChunk = requestedChunkIndex != null
+      ? (findAllRMarkdownChunks(currentText).find((chunk) => chunk.index === requestedChunkIndex) || null)
+      : getActiveRMarkdownChunk(view);
     if (activeChunk) {
       view.dispatch({
         changes: { from: activeChunk.from, to: activeChunk.to, insert: nextText }
@@ -20148,6 +21012,10 @@ ${historyContext || '(none)'}`;
       streamState.text = nextText;
       persistREditorText(view.state.doc.toString());
       view.focus();
+      return;
+    }
+    if (requestedChunkIndex != null) {
+      streamState.text = nextText;
       return;
     }
 
@@ -20816,8 +21684,8 @@ ${historyContext || '(none)'}`;
     rIdeChatRequestKeysRef.current[requestLanguage] = requestKey;
     const chatStartTime = Date.now();
     let reviewPreviewMessageId = '';
+    let reviewBaseEditorContents = '';
     let genTaskMessageId = null;
-
     try {
       const wantsFreshContext = detectFreshContextInstruction(instruction);
       const cleanedInstruction = stripFreshContextDirective(instruction);
@@ -20932,10 +21800,14 @@ ${historyContext || '(none)'}`;
           'RNA-seq result output contract: write CSV files named DESeq2_all_results.csv, DESeq2_upregulated_genes.csv, DESeq2_downregulated_genes.csv, and deseq2_treated_vs_control.csv into the configured output_directory. Save volcano_plot.png and DEG_heatmap.png there when those plots can be produced. At the end, print message("DESEQ2_OUTPUT_DIR:", normalizePath(output_directory, winslash = "/", mustWork = FALSE)) and message("DESEQ2_RESULTS_READY:", as.numeric(Sys.time())) so the Omics results view can load the completed outputs.'
         ].filter(Boolean).join('\n');
       }
+      const originalEditorDocumentText = String(localRequestBundle.editorText || '');
       const activeChunk = getActiveRMarkdownChunk();
       const activeChunkCode = activeChunk
         ? String(rConsoleEditorRef.current.state.doc.sliceString(activeChunk.from, activeChunk.to) || '').trim()
         : '';
+      const requestRmdChunkIndex = requestLanguage === 'r' && activeChunk && Number.isInteger(activeChunk.index)
+        ? activeChunk.index
+        : null;
       const scopedEditorContext = activeChunkCode || localRequestBundle.context;
       const currentEditorText = activeChunk ? activeChunkCode : localRequestBundle.editorText;
       const hasExistingCode = Boolean(String(currentEditorText || '').trim());
@@ -21481,6 +22353,7 @@ ${attachmentPromptContext || '(none)'}`;
             prompt: promptText,
             model: orchestrationReviewerModel || rEditorAntigravityModel || undefined,
             effort: rEditorAntigravityEffort,
+            mode: 'review',
             cwd: getREditorWorkingDirectory()
           });
           if (!antigravityRes?.success) throw new Error(antigravityRes?.error || 'Antigravity reviewer request failed.');
@@ -21502,6 +22375,7 @@ ${attachmentPromptContext || '(none)'}`;
             requestKey: reviewKey,
             prompt: promptText,
             model: orchestrationReviewerModel || rEditorClineModel || undefined,
+            mode: 'review',
             cwd: getREditorWorkingDirectory()
           });
           if (!clineRes?.success) throw new Error(clineRes?.error || 'Cline reviewer request failed.');
@@ -21672,13 +22546,20 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
         }
         let verdict;
         try { verdict = JSON.parse(jsonText || ''); } catch { throw new Error(`${getREditorAssistantLabel(orchestrationReviewer)} returned an unreadable review; the response was withheld.`); }
-        if (typeof verdict.pass !== 'boolean' || !Array.isArray(verdict.issues)) {
+        if (!verdict || typeof verdict !== 'object' || Array.isArray(verdict)) {
           throw new Error(`${getREditorAssistantLabel(orchestrationReviewer)} returned an invalid review; the response was withheld.`);
         }
-        if (typeof verdict.correctedAnswer !== 'string') {
-          throw new Error(`${getREditorAssistantLabel(orchestrationReviewer)} did not return a corrected answer; the response was withheld.`);
+        const rawIssues = verdict.issues ?? [];
+        const rawCorrectedAnswer = verdict.correctedAnswer ?? '';
+        if (typeof verdict.pass !== 'boolean' || !Array.isArray(rawIssues) || typeof rawCorrectedAnswer !== 'string') {
+          throw new Error(`${getREditorAssistantLabel(orchestrationReviewer)} returned an invalid review; the response was withheld.`);
         }
-        return verdict;
+        return {
+          ...verdict,
+          pass: verdict.pass,
+          issues: rawIssues.map((issue) => String(issue ?? '').trim()).filter(Boolean),
+          correctedAnswer: rawCorrectedAnswer
+        };
       };
 
       const reviewAndCorrectAnswer = async (candidate) => {
@@ -21691,26 +22572,92 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
         const originalEditorTab = canStageInEditor
           ? (editorOpenedTabsRef.current || []).find((tab) => tab.id === requestEditorTabId && tab.language === requestLanguage)
           : null;
+        const reviewRMarkdownChunkIndex = !rIdeChatFreeMode
+          && requestLanguage === 'r'
+          && Number.isInteger(requestRmdChunkIndex)
+          ? requestRmdChunkIndex
+          : null;
+        const originalRMarkdownDocument = reviewRMarkdownChunkIndex != null
+          ? String((canStageInEditor ? originalEditorContents : originalEditorDocumentText) || '')
+          : '';
+        const liveOriginalChunk = reviewRMarkdownChunkIndex != null
+          ? (findAllRMarkdownChunks(originalRMarkdownDocument).find((chunk) => chunk.index === reviewRMarkdownChunkIndex) || null)
+          : null;
+        const originalChunkRawText = liveOriginalChunk
+          ? originalRMarkdownDocument.slice(liveOriginalChunk.from, liveOriginalChunk.to)
+          : null;
+        const originalBaseContents = reviewRMarkdownChunkIndex != null
+          ? String(liveOriginalChunk?.code ?? activeChunkCode ?? currentEditorText ?? '')
+          : String(canStageInEditor ? originalEditorContents : currentEditorText || '');
+        if (reviewRMarkdownChunkIndex != null) {
+          reviewBaseEditorContents = originalRMarkdownDocument || String(originalEditorDocumentText || '');
+        }
+        let currentRMarkdownDocument = originalRMarkdownDocument;
         let keepReviewedEditorContents = false;
+        let didStageEditorContents = false;
         const getInitialEditorContents = (answer) => {
-          const current = String(originalEditorContents || '');
+          const current = String(originalBaseContents || '');
           const patchBlocks = nextMode === 'patch' ? extractRIdeEditBlocks(answer) : [];
           if (patchBlocks.length > 0) {
             const patched = applyRIdeEditBlocksToText(current, patchBlocks);
-            return patched.appliedCount > 0 ? patched.updatedText : current;
+            if (patched.appliedCount !== patchBlocks.length) {
+              const missing = Array.isArray(patched.missingBlocks) && patched.missingBlocks.length > 0
+                ? ` (unmatched block${patched.missingBlocks.length === 1 ? '' : 's'}: ${patched.missingBlocks.join(', ')})`
+                : '';
+              throw new Error(`The generated ${editorLanguageLabel} patch matched only ${patched.appliedCount} of ${patchBlocks.length} blocks in the current code${missing}; the incomplete edit was not reviewed.`);
+            }
+            return patched.updatedText;
+          }
+          if (nextMode === 'patch' && /@@(?:SEARCH|REPLACE|END)\b/.test(String(answer || ''))) {
+            throw new Error('The generated patch markers are malformed, so the edit could not be reviewed.');
           }
           const cleanAnswer = sanitizeEditorCode(answer);
-          if (!cleanAnswer) return current;
+          if (!cleanAnswer) {
+            throw new Error(`The generated ${editorLanguageLabel} response did not contain usable code to review.`);
+          }
           if (nextMode === 'append' && current.trim()) return `${current.trimEnd()}\n\n${cleanAnswer}`;
           return cleanAnswer;
         };
         const normalizeReviewerCode = (answer) => {
-          const cleaned = sanitizeEditorCode(answer);
-          return cleaned || String(answer || '').trim();
+          const raw = String(answer ?? '').trim();
+          if (!raw) return '';
+          if (rIdeChatFreeMode) return raw;
+          const cleaned = sanitizeEditorCode(raw);
+          if (!cleaned) {
+            throw new Error(`${getREditorAssistantLabel(orchestrationReviewer)} returned a correction that did not contain usable ${editorLanguageLabel} code.`);
+          }
+          return cleaned;
         };
-        const stageEditorContents = (contents) => {
+        const stageEditorContents = (contents, options = {}) => {
           if (!canStageInEditor) return false;
-          const nextContents = String(contents || '');
+          const nextContents = String(contents ?? '');
+          if (reviewRMarkdownChunkIndex != null) {
+            const view = getVisibleRConsoleEditor();
+            const currentFullText = view ? view.state.doc.toString() : currentRMarkdownDocument;
+            const replaced = replaceRMarkdownChunkByIndex(
+              currentFullText,
+              reviewRMarkdownChunkIndex,
+              nextContents,
+              { raw: options.raw === true }
+            );
+            if (!replaced) {
+              if (options.allowMissing) return false;
+              throw new Error('The active R Markdown chunk is no longer available to stage the reviewed change.');
+            }
+            if (view && replaced.nextText !== currentFullText) {
+              view.dispatch({ changes: { from: replaced.from, to: replaced.to, insert: replaced.replacement } });
+            }
+            currentRMarkdownDocument = replaced.nextText;
+            setEditorContentForLanguage(requestLanguage, currentRMarkdownDocument);
+            localStorage.setItem(`${requestLanguage}_editor_content`, currentRMarkdownDocument);
+            const currentTabs = Array.isArray(editorOpenedTabsRef.current) ? editorOpenedTabsRef.current : [];
+            const updatedTabs = currentTabs.map((tab) => tab.id === requestEditorTabId
+              ? { ...tab, content: currentRMarkdownDocument }
+              : tab);
+            editorOpenedTabsRef.current = updatedTabs;
+            setEditorOpenedTabs(updatedTabs);
+            return true;
+          }
           const view = getVisibleRConsoleEditor();
           if (view) {
             view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nextContents } });
@@ -21746,36 +22693,35 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
           reviewedCandidate = rIdeChatFreeMode
             ? String(candidate || '').trim()
             : getInitialEditorContents(candidate);
-          stageEditorContents(reviewedCandidate);
+          if (stageEditorContents(reviewedCandidate)) didStageEditorContents = true;
           const firstReview = await reviewGeneratedAnswer(reviewedCandidate);
-          latestIssues = firstReview.issues.map(String);
+          latestIssues = firstReview.issues.map((issue) => String(issue));
           const firstCorrection = normalizeReviewerCode(firstReview.correctedAnswer);
           if (firstCorrection && firstCorrection !== reviewedCandidate.trim()) {
             reviewedCandidate = firstCorrection;
-            stageEditorContents(reviewedCandidate);
+            if (stageEditorContents(reviewedCandidate)) didStageEditorContents = true;
           }
 
           const secondReview = await reviewGeneratedAnswer(reviewedCandidate);
-          latestIssues = secondReview.issues.map(String);
+          latestIssues = secondReview.issues.map((issue) => String(issue));
           if (secondReview.pass && latestIssues.length === 0) {
             keepReviewedEditorContents = true;
             return reviewedCandidate;
           }
 
-          const finalCorrection = normalizeReviewerCode(secondReview.correctedAnswer);
-          if (finalCorrection && finalCorrection !== reviewedCandidate.trim()) {
-            reviewedCandidate = finalCorrection;
-            stageEditorContents(reviewedCandidate);
-            keepReviewedEditorContents = true;
-            return reviewedCandidate;
-          }
-
           const remainingIssues = latestIssues.map((issue) => `- ${String(issue)}`).join('\n')
-            || '- The reviewer did not return a correction.';
+            || '- The reviewer did not return a passing verdict or a list of issues.';
           throw new Error(`The reviewer could not produce a passing result in two review passes.\n${remainingIssues}`);
         } finally {
-          if (canStageInEditor && !keepReviewedEditorContents) {
-            stageEditorContents(originalEditorContents);
+          if (canStageInEditor && didStageEditorContents && !keepReviewedEditorContents) {
+            if (reviewRMarkdownChunkIndex != null) {
+              const restoreContents = originalChunkRawText != null
+                ? originalChunkRawText
+                : (originalBaseContents ? `${originalBaseContents}\n` : '');
+              stageEditorContents(restoreContents, { raw: true, allowMissing: true });
+            } else {
+              stageEditorContents(originalEditorContents);
+            }
             if (originalEditorTab) {
               const restoredTabs = (editorOpenedTabsRef.current || []).map((tab) => tab.id === requestEditorTabId
                 ? { ...tab, isDirty: Boolean(originalEditorTab.isDirty) }
@@ -21966,7 +22912,7 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
         if (editorLanguage !== 'sql'
             && editorLanguageRef.current === requestLanguage
             && activeEditorTabIdRef.current === requestEditorTabId) {
-          streamCodeIntoREditor(text, editorStreamState);
+          streamCodeIntoREditor(text, editorStreamState, { rmdChunkIndex: requestRmdChunkIndex });
         }
       };
       const finishCandidateStream = async (generatedDraft, finalCandidate) => {
@@ -22115,7 +23061,7 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
       const requestEditorIsActive = editorLanguageRef.current === requestLanguage
         && activeEditorTabIdRef.current === requestEditorTabId;
       const streamedEditorCode = Boolean(requestEditorIsActive && editorStreamState.active && editorStreamState.text);
-      if (streamedEditorCode) streamCodeIntoREditor(normalizedCode, editorStreamState);
+      if (streamedEditorCode) streamCodeIntoREditor(normalizedCode, editorStreamState, { rmdChunkIndex: requestRmdChunkIndex });
 
       // ── Mandatory Approval Flow for ALL models and modes (Replace, Patch, or Append) ──
       if (hasExistingCode) {
@@ -22157,6 +23103,9 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
         const proposalText = shouldReviewAnswer
           ? 'Reviewed modification ready. The generated code is shown in the editor; approve or reject the proposed change.'
           : `Proposed modification ready (${isPatchActuallyApplied ? 'surgical patch' : nextMode} mode). Review directly inside the code editor.`;
+        const pendingOriginalCode = requestRmdChunkIndex != null
+          ? String(reviewBaseEditorContents || originalEditorDocumentText || '')
+          : currentEditorText;
 
         setRIdePendingChange({
           messageId: proposalMessageId,
@@ -22167,7 +23116,8 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
           originalTabDirty: Boolean((editorOpenedTabsRef.current || []).find((tab) => tab.id === requestEditorTabId && tab.language === requestLanguage)?.isDirty),
           code: finalProposedCode,
           resolvedCode: finalProposedCode,
-          originalCode: currentEditorText,
+          originalCode: pendingOriginalCode,
+          ...(requestRmdChunkIndex != null ? { rmdChunkIndex: requestRmdChunkIndex } : {}),
           mode: 'replace', // Once approved, we replace the editor with the final result
           diffLines: diffResult.diffLines,
           unifiedDiff: diffResult.unifiedDiff,
@@ -22197,18 +23147,35 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
       }
 
       const finalApplyMode = shouldReviewAnswer ? 'replace' : nextMode;
-      const applyResult = streamedEditorCode
-        ? { applied: true, mode: finalApplyMode, code: normalizedCode, previousCode: currentEditorText }
-        : (requestEditorIsActive
-          ? await applyCodeToREditorFromChat(normalizedCode, instruction, finalApplyMode)
-          : {
-            applied: applyGeneratedCodeToEditorTab(requestLanguage, requestEditorTabId, normalizedCode, {
-              replace: finalApplyMode === 'replace' || finalApplyMode === 'patch'
-            }),
-            mode: finalApplyMode,
-            code: normalizedCode,
-            previousCode: currentEditorText
-          });
+      const originalDocumentForRevert = requestRmdChunkIndex != null
+        ? String(reviewBaseEditorContents || originalEditorDocumentText || '')
+        : currentEditorText;
+      let applyResult;
+      if (streamedEditorCode) {
+        applyResult = { applied: true, mode: finalApplyMode, code: normalizedCode, previousCode: originalDocumentForRevert };
+      } else if (requestRmdChunkIndex != null) {
+        const rmdApplyResult = applyRMarkdownChunkCodeToTarget({
+          language: requestLanguage,
+          tabId: requestEditorTabId,
+          chunkIndex: requestRmdChunkIndex,
+          chunkCode: normalizedCode,
+          focus: requestEditorIsActive
+        });
+        applyResult = rmdApplyResult
+          ? { applied: true, mode: finalApplyMode, code: normalizedCode, previousCode: originalDocumentForRevert }
+          : { applied: false, mode: finalApplyMode, code: normalizedCode, previousCode: originalDocumentForRevert };
+      } else if (requestEditorIsActive) {
+        applyResult = await applyCodeToREditorFromChat(normalizedCode, instruction, finalApplyMode);
+      } else {
+        applyResult = {
+          applied: applyGeneratedCodeToEditorTab(requestLanguage, requestEditorTabId, normalizedCode, {
+            replace: finalApplyMode === 'replace' || finalApplyMode === 'patch'
+          }),
+          mode: finalApplyMode,
+          code: normalizedCode,
+          previousCode: originalDocumentForRevert
+        };
+      }
       if (requestId !== rIdeChatRequestIdRef.current[requestLanguage]) return;
 
       if (!applyResult.applied) {
@@ -22298,6 +23265,10 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
       if (requestId === rIdeChatRequestIdRef.current[requestLanguage]) {
         setIsRIdeChatLoading(false);
         setIsRIdeChatRequestActive(false);
+        const postChatUsageProvider = PROVIDER_USAGE_KEY_BY_SOURCE[rEditorAISource];
+        if (postChatUsageProvider) {
+          fetchProviderUsageLimits(postChatUsageProvider, { silent: true });
+        }
         if (rIdeChatRequestKeysRef.current[requestLanguage] === requestKey) {
           rIdeChatRequestKeysRef.current[requestLanguage] = '';
         }
@@ -22383,20 +23354,39 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
     setRIdePendingChange(null);
 
     try {
-      let applyResult = await applyCodeToREditorFromChat(
-        pending.code,
-        pending.instruction,
-        pending.mode
-      );
+      let applyResult;
+      if (Number.isInteger(pending.rmdChunkIndex)) {
+        const rmdApplied = applyRMarkdownChunkCodeToTarget({
+          language: pending.language || 'r',
+          tabId: pending.editorTabId,
+          chunkIndex: pending.rmdChunkIndex,
+          chunkCode: pending.code,
+          focus: true
+        });
+        applyResult = rmdApplied
+          ? {
+            applied: true,
+            mode: pending.mode || 'replace',
+            code: String(pending.code || '').trim(),
+            previousCode: String(pending.originalCode || '')
+          }
+          : { applied: false };
+      } else {
+        applyResult = await applyCodeToREditorFromChat(
+          pending.code,
+          pending.instruction,
+          pending.mode
+        );
 
-      // Fallback for approved full-script proposals: apply the resolved code directly
-      // when sanitizer-driven apply returns empty/false.
-      if (!applyResult.applied && pending.mode === 'replace') {
-        const resolved = String(pending.resolvedCode || pending.code || '').trim();
-        if (resolved) {
-          const nextChunk = resolved.endsWith('\n') ? resolved : `${resolved}\n`;
-          await typeCodeIntoREditor(nextChunk, 'replace');
-          applyResult = { applied: true, mode: 'replace', code: resolved };
+        // Fallback for approved full-script proposals: apply the resolved code directly
+        // when sanitizer-driven apply returns empty/false.
+        if (!applyResult.applied && pending.mode === 'replace') {
+          const resolved = String(pending.resolvedCode || pending.code || '').trim();
+          if (resolved) {
+            const nextChunk = resolved.endsWith('\n') ? resolved : `${resolved}\n`;
+            await typeCodeIntoREditor(nextChunk, 'replace');
+            applyResult = { applied: true, mode: 'replace', code: resolved };
+          }
         }
       }
 
@@ -22445,21 +23435,59 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
     if (pending.language && pending.editorTabId) {
       const currentTabs = Array.isArray(editorOpenedTabsRef.current) ? editorOpenedTabsRef.current : [];
       if (currentTabs.some((tab) => tab.id === pending.editorTabId && tab.language === pending.language)) {
-        const restoredCode = String(pending.originalCode || '');
-        if (editorLanguageRef.current === pending.language && activeEditorTabIdRef.current === pending.editorTabId) {
-          const view = getVisibleRConsoleEditor();
-          if (view) {
-            view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: restoredCode } });
-            persistREditorText(restoredCode);
+        if (Number.isInteger(pending.rmdChunkIndex)) {
+          const originalDoc = String(pending.originalCode || '');
+          const originalChunk = findAllRMarkdownChunks(originalDoc).find((chunk) => chunk.index === pending.rmdChunkIndex);
+          const originalChunkText = originalChunk
+            ? originalDoc.slice(originalChunk.from, originalChunk.to)
+            : null;
+          const restoredRmd = originalChunkText != null
+            ? applyRMarkdownChunkCodeToTarget({
+              language: pending.language,
+              tabId: pending.editorTabId,
+              chunkIndex: pending.rmdChunkIndex,
+              rawReplacement: originalChunkText
+            })
+            : null;
+          if (restoredRmd) {
+            const restoredTabs = (editorOpenedTabsRef.current || []).map((tab) => tab.id === pending.editorTabId
+              ? { ...tab, isDirty: Boolean(pending.originalTabDirty) }
+              : tab);
+            editorOpenedTabsRef.current = restoredTabs;
+            setEditorOpenedTabs(restoredTabs);
+          } else {
+            const restoredCode = originalDoc;
+            if (editorLanguageRef.current === pending.language && activeEditorTabIdRef.current === pending.editorTabId) {
+              const view = getVisibleRConsoleEditor();
+              if (view) {
+                view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: restoredCode } });
+              }
+            }
+            const restoredTabs = currentTabs.map((tab) => tab.id === pending.editorTabId
+              ? { ...tab, content: restoredCode, isDirty: Boolean(pending.originalTabDirty) }
+              : tab);
+            editorOpenedTabsRef.current = restoredTabs;
+            setEditorOpenedTabs(restoredTabs);
+            setEditorContentForLanguage(pending.language, restoredCode);
+            localStorage.setItem(`${pending.language}_editor_content`, restoredCode);
           }
+        } else {
+          const restoredCode = String(pending.originalCode || '');
+          if (editorLanguageRef.current === pending.language && activeEditorTabIdRef.current === pending.editorTabId) {
+            const view = getVisibleRConsoleEditor();
+            if (view) {
+              view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: restoredCode } });
+              persistREditorText(restoredCode);
+            }
+          }
+          const restoredTabs = currentTabs.map((tab) => tab.id === pending.editorTabId
+            ? { ...tab, content: restoredCode, isDirty: Boolean(pending.originalTabDirty) }
+            : tab);
+          editorOpenedTabsRef.current = restoredTabs;
+          setEditorOpenedTabs(restoredTabs);
+          setEditorContentForLanguage(pending.language, restoredCode);
+          localStorage.setItem(`${pending.language}_editor_content`, restoredCode);
         }
-        const restoredTabs = currentTabs.map((tab) => tab.id === pending.editorTabId
-          ? { ...tab, content: restoredCode, isDirty: Boolean(pending.originalTabDirty) }
-          : tab);
-        editorOpenedTabsRef.current = restoredTabs;
-        setEditorOpenedTabs(restoredTabs);
-        setEditorContentForLanguage(pending.language, restoredCode);
-        localStorage.setItem(`${pending.language}_editor_content`, restoredCode);
       }
     }
     setRIdeChatMessages((prev) => {
@@ -23023,11 +24051,12 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
                 <button
                   type="button"
                   onClick={() => setIsREditorAIConfigOpen((prev) => !prev)}
-                  className="truncate text-[11px] font-medium rounded-[4px] px-1.5 py-0.5 text-[#a3a3a3] hover:text-[#ececec] hover:bg-[#2a2a2a] transition-colors cursor-pointer inline-flex items-center gap-1"
+                  className="min-w-0 truncate text-[11px] font-medium rounded-[4px] px-1.5 py-0.5 text-[#a3a3a3] hover:text-[#ececec] hover:bg-[#2a2a2a] transition-colors cursor-pointer inline-flex items-center gap-1"
                   title={`Active Model: ${rEditorActiveModel ? formatModelDisplayName(rEditorActiveModel) : 'None'} (Click to change Provider & Model)`}
                 >
                   <span className="truncate">{rEditorActiveModel ? formatModelDisplayName(rEditorActiveModel) : 'No model'}</span>
                 </button>
+                {renderProviderUsageRings()}
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button
@@ -32562,16 +33591,37 @@ except Exception as _ngr_error:
     }
   }, []);
 
-  const startAnalysisProgress = useCallback((line = 'Preparing analysis...') => {
+  const startAnalysisProgress = useCallback((line = 'Preparing analysis...', initialPasses = null, tokenDriven = false) => {
     stopAnalysisProgressTimer();
     analysisLogBufferRef.current = '';
+    const roadmapSeeded = Array.isArray(initialPasses) && initialPasses.length > 0;
+    const seededPasses = roadmapSeeded
+      ? initialPasses.map((item, index) => ({
+          key: String(item.key || `${item.pass || 'Pass'}::${item.test || 'Step'}`),
+          percent: clampProgressPercent(item.percent),
+          pass: String(item.pass || 'Pass'),
+          test: String(item.test || 'Step'),
+          path: String(item.path || ''),
+          emitted: index === 0,
+          state: index === 0 ? 'active' : 'pending'
+        }))
+      : [{
+          key: 'prep',
+          percent: 6,
+          pass: 'Pass 0',
+          test: 'Prepare dataset',
+          path: '',
+          emitted: true,
+          state: 'active'
+        }];
     setAnalysisProgress({
       active: true,
       percent: 6,
       line,
-      passes: [
-        { key: 'prep', percent: 6, pass: 'Pass 0', test: 'Prepare dataset', path: '' }
-      ]
+      passes: seededPasses,
+      roadmapSeeded,
+      tokenDriven: Boolean(roadmapSeeded && tokenDriven),
+      estimatedStages: Boolean(roadmapSeeded && !tokenDriven)
     });
     analysisProgressTimerRef.current = setInterval(() => {
       setAnalysisProgress((prev) => {
@@ -32582,7 +33632,10 @@ except Exception as _ngr_error:
         );
         return {
           ...prev,
-          percent: nextPercent
+          percent: nextPercent,
+          passes: prev.estimatedStages
+            ? advanceEstimatedProgressStages(prev.passes, nextPercent)
+            : prev.passes
         };
       });
     }, 900);
@@ -32591,27 +33644,62 @@ except Exception as _ngr_error:
   const pushAnalysisProgressToken = useCallback((token) => {
     if (!token) return;
     setAnalysisProgress((prev) => {
-      const passKey = `${token.pass}::${token.test}`.toLowerCase();
-      const existingIndex = prev.passes.findIndex((item) => item.key === passKey);
-      const nextPass = {
-        key: passKey,
-        percent: clampProgressPercent(token.percent),
-        pass: token.pass,
-        test: token.test,
-        path: token.path || ''
-      };
-      const nextPasses = [...prev.passes];
-      if (existingIndex >= 0) {
-        nextPasses[existingIndex] = { ...nextPasses[existingIndex], ...nextPass };
-      } else {
-        nextPasses.push(nextPass);
+      const tokenPercent = clampProgressPercent(token.percent);
+      const tokenPass = String(token.pass || 'Pass').trim() || 'Pass';
+      const tokenTest = String(token.test || 'Step').trim() || 'Step';
+      const tokenPath = String(token.path || '').trim();
+      const exactKey = `${tokenPass}::${tokenTest}`.toLowerCase();
+      const passes = Array.isArray(prev.passes) ? [...prev.passes] : [];
+      const normalizedPassLabel = tokenPass.toLowerCase();
+
+      let matchedIndex = passes.findIndex((item) => String(item.key || '').toLowerCase() === exactKey);
+      if (matchedIndex < 0 && prev.roadmapSeeded) {
+        matchedIndex = passes.findIndex(
+          (item) => String(item.pass || '').trim().toLowerCase() === normalizedPassLabel
+        );
       }
-      nextPasses.sort((a, b) => a.percent - b.percent);
+
+      if (matchedIndex >= 0) {
+        passes[matchedIndex] = {
+          ...passes[matchedIndex],
+          percent: tokenPercent,
+          pass: tokenPass,
+          test: tokenTest,
+          path: tokenPath || passes[matchedIndex].path || '',
+          emitted: true
+        };
+      } else {
+        const newPass = {
+          key: exactKey,
+          percent: tokenPercent,
+          pass: tokenPass,
+          test: tokenTest,
+          path: tokenPath,
+          emitted: true
+        };
+        const insertAt = passes.findIndex((item) => clampProgressPercent(item.percent) > tokenPercent);
+        matchedIndex = insertAt >= 0 ? insertAt : passes.length;
+        passes.splice(matchedIndex, 0, newPass);
+      }
+
+      const nextPasses = passes.map((item, index) => {
+        if (index === matchedIndex) {
+          return {
+            ...item,
+            emitted: true,
+            state: tokenPercent >= 100 ? 'complete' : 'active'
+          };
+        }
+        if (index < matchedIndex) return { ...item, emitted: true, state: 'complete' };
+        return { ...item, state: 'pending' };
+      }).slice(-12);
+
       return {
+        ...prev,
         active: true,
-        percent: Math.max(prev.percent, clampProgressPercent(token.percent)),
-        line: `${token.pass}: ${token.test}${token.path ? ` (${token.path})` : ''}`,
-        passes: nextPasses.slice(-12)
+        percent: Math.max(prev.percent, tokenPercent),
+        line: `${tokenPass}: ${tokenTest}${tokenPath ? ` (${tokenPath})` : ''}`,
+        passes: nextPasses
       };
     });
   }, []);
@@ -32619,26 +33707,48 @@ except Exception as _ngr_error:
   const finalizeAnalysisProgress = useCallback((resultPayload = null) => {
     stopAnalysisProgressTimer();
     setAnalysisProgress((prev) => {
-      const inferentialPasses = resultPayload?.mode === 'inferential'
-        ? buildCompletedInferentialPasses(resultPayload)
-        : null;
-      const nextPasses = inferentialPasses || [
-        ...(prev.passes || []),
-        {
-          key: 'finalize',
-          percent: 100,
-          pass: 'Pass Final',
-          test: 'Result finalized',
-          path: resultPayload?.path_taken ? String(resultPayload.path_taken) : ''
-        }
-      ];
+      const prevPasses = Array.isArray(prev.passes) ? prev.passes : [];
+      const finalStage = {
+        key: 'finalize',
+        percent: 100,
+        pass: 'Pass Final',
+        test: 'Result finalized',
+        path: resultPayload?.path_taken ? String(resultPayload.path_taken) : '',
+        emitted: true,
+        state: 'complete'
+      };
+      let nextPasses;
+      if (resultPayload?.mode === 'inferential') {
+        nextPasses = buildCompletedInferentialPasses(resultPayload).map((item) => ({
+          ...item,
+          state: 'complete'
+        }));
+      } else if (prev.roadmapSeeded) {
+        const hasFinalStage = prevPasses.some((item) => (
+          String(item.pass || '').trim().toLowerCase() === 'pass final'
+          || String(item.key || '').toLowerCase().includes('final')
+        ));
+        nextPasses = [
+          ...prevPasses.map((item) => ({ ...item, emitted: true, state: 'complete' })),
+          ...(hasFinalStage ? [] : [finalStage])
+        ];
+      } else {
+        nextPasses = [
+          ...prevPasses.map((item) => ({ ...item, state: 'complete' })),
+          finalStage
+        ];
+      }
       const pathText = resultPayload?.path_taken ? ` (${resultPayload.path_taken})` : '';
       const testText = resolvePrimaryTestLabel(resultPayload);
       return {
+        ...prev,
         active: false,
         percent: 100,
         line: `Completed: ${testText}${pathText}`,
-        passes: nextPasses
+        passes: nextPasses,
+        roadmapSeeded: false,
+        tokenDriven: false,
+        estimatedStages: false
       };
     });
   }, [stopAnalysisProgressTimer]);
@@ -32649,7 +33759,10 @@ except Exception as _ngr_error:
       ...prev,
       active: false,
       percent: prev.percent > 0 ? prev.percent : 0,
-      line: message
+      line: message,
+      passes: (Array.isArray(prev.passes) ? prev.passes : []).map((item) => (
+        item.state === 'active' ? { ...item, state: 'error' } : item
+      ))
     }));
   }, [stopAnalysisProgressTimer]);
 
@@ -33018,13 +34131,35 @@ except Exception as _ngr_error:
     if (!overrides?.colorOnly) {
       setResult(null);
     }
-    startAnalysisProgress('Preparing analysis input...');
+    const biostatProgressRoadmap = !isOmicsDeseq2Mode
+      ? buildBiostatProgressRoadmap({
+          analysisMode,
+          inferentialSubMode,
+          descriptiveSubMode,
+          multivariateSubMode,
+          isPrediction,
+          responseVar,
+          groupVar,
+          groupVar2,
+          rows: analysisRowsForTypeDetection,
+          numericColumns
+        })
+      : null;
+    startAnalysisProgress(
+      'Preparing analysis input...',
+      biostatProgressRoadmap?.passes || null,
+      Boolean(biostatProgressRoadmap?.tokenDriven)
+    );
 
     try {
       if (!isOmicsDeseq2Mode && !overrides?.colorOnly && window.electronAPI?.prepareRAnalysisPackages) {
         const cachedAt = rPackagePreparationRef.current[rVersion] || 0;
         if (Date.now() - cachedAt > 6 * 60 * 60 * 1000) {
-          startAnalysisProgress(`Checking required packages for R ${rVersion}...`);
+          startAnalysisProgress(
+            `Checking required packages for R ${rVersion}...`,
+            biostatProgressRoadmap?.passes || null,
+            Boolean(biostatProgressRoadmap?.tokenDriven)
+          );
           const packageCheck = await window.electronAPI.prepareRAnalysisPackages('check');
           if (!packageCheck?.success) {
             throw new Error(packageCheck?.error || `Could not check packages for R ${rVersion}.`);
@@ -33050,7 +34185,11 @@ except Exception as _ngr_error:
               failAnalysisProgress('Analysis cancelled: R packages were not prepared.');
               return null;
             }
-            startAnalysisProgress(`Installing packages for R ${packageCheck.version || rVersion}...`);
+            startAnalysisProgress(
+              `Installing packages for R ${packageCheck.version || rVersion}...`,
+              biostatProgressRoadmap?.passes || null,
+              Boolean(biostatProgressRoadmap?.tokenDriven)
+            );
             const installResult = await window.electronAPI.prepareRAnalysisPackages('install');
             if (!installResult?.success) {
               throw new Error(installResult?.error || `Could not install packages for R ${rVersion}.`);
@@ -33196,7 +34335,7 @@ except Exception as _ngr_error:
         }
 
         // Add color_only flag if we're updating plot colors
-        if (overrides.colorOnly) {
+        if (overrides.colorOnly && (!overrides.forceFullAnalysis || isOmicsDeseq2Mode)) {
           modeString = modeString + '_color_only';
         }
 
@@ -33523,6 +34662,7 @@ except Exception as _ngr_error:
         }
         const plotLabelsToSend = {
           target_plot: requestedTargetPlotKey,
+          target_plot_index: Math.max(1, Math.floor(Number(overrides?.targetPlotIndex) || 1)),
           labels_by_plot: labelsByPlot
         };
         if (isOmicsDeseq2Mode) {
@@ -36158,23 +37298,6 @@ except Exception as _ngr_error:
       return fail('dplyr/tidyr transform API is not available in this build.');
     }
 
-    let pipelineText = String(pipeline || '').trim();
-    if (!pipelineText) {
-      return fail('Pipeline is empty.');
-    }
-    let groupedSplitColumnName = '';
-    if (respectStudioGroupBy && studioGroupByEnabled && resolvedStudioGroupByColumns.length > 0) {
-      const groupRefs = resolvedStudioGroupByColumns.map((columnName) => toRColumnRef(columnName)).join(', ');
-      if (resolvedStudioGroupByColumns.length === 1) {
-        groupedSplitColumnName = String(resolvedStudioGroupByColumns[0] || '').trim();
-        const groupRef = toRColumnRef(groupedSplitColumnName);
-        const rowIdRef = toRColumnRef('__group_row_id');
-        pipelineText = `dplyr::group_by(${groupRef}) %>% ${pipelineText} %>% dplyr::mutate(${rowIdRef} = dplyr::row_number()) %>% dplyr::ungroup() %>% tidyr::pivot_wider(id_cols = c(${rowIdRef}), names_from = ${groupRef}, values_from = -c(${groupRef}, ${rowIdRef}), names_sep = "__") %>% dplyr::arrange(${rowIdRef}) %>% dplyr::select(-${rowIdRef})`;
-      } else {
-        pipelineText = `dplyr::group_by(${groupRefs}) %>% ${pipelineText} %>% dplyr::ungroup()`;
-      }
-    }
-
     setIsApplyingDplyrTidyr(true);
     try {
       const scopedRowSet = Array.isArray(scopeRowIndices)
@@ -36202,29 +37325,81 @@ except Exception as _ngr_error:
       if (transformInput.length === 0) {
         return fail('No selected rows are available for this operation.');
       }
+
+      let pipelineText = String(pipeline || '').trim();
+      if (!pipelineText) {
+        return fail('Pipeline is empty.');
+      }
+      let groupedSplitColumnName = '';
+      const groupColumnsInScope = resolvedStudioGroupByColumns.every((columnName) => (
+        !scopedColumnSet || scopedColumnSet.has(columnName)
+      ));
+      if (respectStudioGroupBy && studioGroupByEnabled && resolvedStudioGroupByColumns.length > 0 && groupColumnsInScope) {
+        const groupRefs = resolvedStudioGroupByColumns.map((columnName) => toRColumnRef(columnName)).join(', ');
+        if (resolvedStudioGroupByColumns.length === 1) {
+          groupedSplitColumnName = String(resolvedStudioGroupByColumns[0] || '').trim();
+          const groupRef = toRColumnRef(groupedSplitColumnName);
+          const existingColumns = new Set(
+            Array.isArray(columns) && columns.length > 0
+              ? columns.map((columnName) => String(columnName))
+              : Object.keys(transformInput[0] || {})
+          );
+          let groupRowIdColumn = '__group_row_id';
+          let groupRowIdSuffix = 1;
+          while (existingColumns.has(groupRowIdColumn) || pipelineText.includes(groupRowIdColumn)) {
+            groupRowIdColumn = `__group_row_id_${groupRowIdSuffix}`;
+            groupRowIdSuffix += 1;
+          }
+          const rowIdRef = toRColumnRef(groupRowIdColumn);
+          const groupNameLiteral = toRStringLiteral(groupedSplitColumnName);
+          const rowIdNameLiteral = toRStringLiteral(groupRowIdColumn);
+          pipelineText = [
+            `dplyr::group_by(${groupRef}) %>% ${pipelineText} %>% dplyr::mutate(${rowIdRef} = dplyr::row_number()) %>% dplyr::ungroup() %>% {`,
+            `  if (${groupNameLiteral} %in% names(.) && nrow(.) > 0 && length(setdiff(names(.), c(${groupNameLiteral}, ${rowIdNameLiteral}))) > 0) {`,
+            `    tidyr::pivot_wider(., id_cols = c(${rowIdRef}), names_from = ${groupRef}, values_from = -c(${groupRef}, ${rowIdRef}), names_sep = "__") %>%`,
+            `      dplyr::arrange(${rowIdRef}) %>%`,
+            `      dplyr::select(-${rowIdRef})`,
+            '  } else {',
+            `    dplyr::select(., -${rowIdRef})`,
+            '  }',
+            '}'
+          ].join('\n');
+        } else {
+          pipelineText = `dplyr::group_by(${groupRefs}) %>% ${pipelineText} %>% dplyr::ungroup()`;
+        }
+      }
+
       const response = await window.electronAPI.runDplyrTidyrTransform(transformInput, pipelineText);
       if (!response?.success) {
         return fail(response?.error || 'Failed to apply dplyr/tidyr pipeline.');
       }
 
       const nextRows = normalizeRowArray(response.rows);
-      const nextColumns = Array.isArray(response.columns)
+      let nextColumns = Array.isArray(response.columns)
         ? response.columns.map((col) => String(col))
         : null;
       const rowCount = Number.isFinite(Number(response.n_rows)) ? Number(response.n_rows) : nextRows.length;
       const columnCount = Number.isFinite(Number(response.n_cols))
         ? Number(response.n_cols)
         : (nextColumns ? nextColumns.length : 0);
+      const resolvedNextColumns = (
+        (!Array.isArray(nextColumns) || nextColumns.length === 0)
+        && nextRows.length === 0
+        && Array.isArray(columns)
+        && columns.length > 0
+      )
+        ? columns.map((columnName) => String(columnName))
+        : nextColumns;
 
-      const applied = applyTransformedDataset(nextRows, nextColumns, studioOperationKey, { overwrite });
+      const applied = applyTransformedDataset(nextRows, resolvedNextColumns, studioOperationKey, { overwrite });
       if (!applied?.applied) return fail('Transformation returned an empty table with no columns.');
 
       if (typeof onSuccess === 'function') {
-        onSuccess({ response, nextRows, nextColumns, rowCount, columnCount });
+        onSuccess({ response, nextRows, nextColumns: resolvedNextColumns, rowCount, columnCount });
       }
 
       const noticeText = typeof successText === 'function'
-        ? successText({ response, nextRows, nextColumns, rowCount, columnCount })
+        ? successText({ response, nextRows, nextColumns: resolvedNextColumns, rowCount, columnCount })
         : successText;
       const groupedSplitNote = groupedSplitColumnName
         ? ` Group levels from "${groupedSplitColumnName}" were expanded into columns.`
@@ -36253,11 +37428,23 @@ except Exception as _ngr_error:
     const newCol = String(overrides?.newColumn ?? overrides?.new_column ?? mergeColumnName).trim();
     if (!colA || !colB) {
       setViewerNotice({ type: 'error', text: 'Select two columns to merge.' });
-      return;
+      return false;
+    }
+    if (!columns.includes(colA)) {
+      setViewerNotice({ type: 'error', text: `Column "${colA}" was not found.` });
+      return false;
+    }
+    if (!columns.includes(colB)) {
+      setViewerNotice({ type: 'error', text: `Column "${colB}" was not found.` });
+      return false;
     }
     if (!newCol) {
       setViewerNotice({ type: 'error', text: 'Enter a name for the merged column.' });
-      return;
+      return false;
+    }
+    if (columns.includes(newCol)) {
+      setViewerNotice({ type: 'error', text: `Column "${newCol}" already exists. Choose another name.` });
+      return false;
     }
 
     const newColRef = toRColumnRef(newCol);
@@ -36266,29 +37453,30 @@ except Exception as _ngr_error:
     const secondColumn = isReverseOrder ? colA : colB;
     const firstRef = toRColumnRef(firstColumn);
     const secondRef = toRColumnRef(secondColumn);
-    const pipeline = [
-      '{',
-      `  first_vals <- as.character(${firstRef})`,
-      `  second_vals <- as.character(${secondRef})`,
-      '  first_vals[trimws(first_vals) == ""] <- NA',
-      '  second_vals[trimws(second_vals) == ""] <- NA',
-      `  mutate(${newColRef} = ifelse(!is.na(first_vals), first_vals, second_vals))`,
-      '}'
-    ].join('\n');
+    const firstCleanExpr = `ifelse(is.na(${firstRef}) | trimws(as.character(${firstRef})) == "", NA_character_, as.character(${firstRef}))`;
+    const secondCleanExpr = `ifelse(is.na(${secondRef}) | trimws(as.character(${secondRef})) == "", NA_character_, as.character(${secondRef}))`;
+    const pipeline = `dplyr::mutate(${newColRef} = dplyr::coalesce(${firstCleanExpr}, ${secondCleanExpr}))`;
 
     const orderText = isReverseOrder ? `${colB} then ${colA}` : `${colA} then ${colB}`;
-    await runBackgroundTransform({
+    return runBackgroundTransform({
       pipeline,
       scopeRowIndices: overrides?.scopeRowIndices,
       scopeColumnNames: overrides?.scopeColumnNames,
       studioOperationKey: 'merge',
       successText: `Merged "${colA}" and "${colB}" into "${newCol}" (${orderText}, rows preserved).`,
-      onSuccess: () => {
+      onSuccess: ({ nextColumns }) => {
         setMergeColumnName('');
-        setSelectedColumns((prev) => orderSelectedColumnsByReference(
-          prev.includes(newCol) ? prev : [...prev, newCol],
-          [...columns, newCol]
-        ));
+        const available = Array.isArray(nextColumns) && nextColumns.length > 0
+          ? nextColumns.map((columnName) => String(columnName))
+          : columns.map((columnName) => String(columnName));
+        setSelectedColumns((prev) => {
+          const prevList = (Array.isArray(prev) ? prev : [])
+            .filter((columnName) => available.includes(columnName));
+          const nextSelection = available.includes(newCol) && !prevList.includes(newCol)
+            ? [...prevList, newCol]
+            : prevList;
+          return orderSelectedColumnsByReference(nextSelection, available);
+        });
       }
     });
   };
@@ -36398,9 +37586,8 @@ except Exception as _ngr_error:
     }
     setFullData((prev) => ([...(Array.isArray(prev) ? prev : []), nextRow]));
     setDatasetRowNames((prev) => {
-      const names = Array.isArray(prev) && prev.length === fullData.length ? [...prev] : [];
-      names.push('');
-      return names;
+      if (!Array.isArray(prev) || prev.length !== fullData.length) return [];
+      return [...prev, ''];
     });
     setAddRowValue('');
     setResult(null);
@@ -36663,9 +37850,13 @@ except Exception as _ngr_error:
 
   const handleFilterRows = async (overrides = {}) => {
     const targetColumn = overrides?.column ?? filterColumn;
-    if (targetColumn === null || targetColumn === undefined) {
+    if (targetColumn === null || targetColumn === undefined || String(targetColumn).trim() === '') {
       setViewerNotice({ type: 'error', text: 'Select a column to filter.' });
-      return;
+      return false;
+    }
+    if (!columns.includes(targetColumn)) {
+      setViewerNotice({ type: 'error', text: `Column "${targetColumn}" was not found.` });
+      return false;
     }
 
     const operator = overrides?.operator || filterOperator || 'equals';
@@ -36688,11 +37879,11 @@ except Exception as _ngr_error:
     } else if (operator === 'between') {
       if (!rawValue || !rawValue2) {
         setViewerNotice({ type: 'error', text: 'Enter both bounds for the interval filter.' });
-        return;
+        return false;
       }
     } else if (!rawValue) {
       setViewerNotice({ type: 'error', text: 'Enter a filter value.' });
-      return;
+      return false;
     }
 
     let condition = '';
@@ -36705,7 +37896,7 @@ except Exception as _ngr_error:
       const num2 = Number(rawValue2);
       if (!Number.isFinite(num1) || (operator === 'between' && !Number.isFinite(num2))) {
         setViewerNotice({ type: 'error', text: 'Enter valid numeric values for the filter.' });
-        return;
+        return false;
       }
       const numExpr = `suppressWarnings(as.numeric(${colRef}))`;
       if (operator === 'between') {
@@ -36730,7 +37921,7 @@ except Exception as _ngr_error:
       } else if (operator === 'not_equals') {
         condition = `as.character(${colRef}) != ${valueLiteral}`;
       } else if (operator === 'contains') {
-        condition = `grepl(${valueLiteral}, as.character(${colRef}), fixed = TRUE, ignore.case = TRUE)`;
+        condition = `grepl(tolower(${valueLiteral}), tolower(as.character(${colRef})), fixed = TRUE)`;
       } else if (operator === 'starts_with') {
         condition = `startsWith(as.character(${colRef}), ${valueLiteral})`;
       } else if (operator === 'ends_with') {
@@ -36739,7 +37930,7 @@ except Exception as _ngr_error:
         const tokens = rawValue.split(',').map((value) => value.trim()).filter(Boolean);
         if (tokens.length === 0) {
           setViewerNotice({ type: 'error', text: 'Enter a comma-separated list of values.' });
-          return;
+          return false;
         }
         const listLiteral = `c(${tokens.map(toRStringLiteral).join(', ')})`;
         condition = `as.character(${colRef}) %in% ${listLiteral}`;
@@ -37387,18 +38578,61 @@ except Exception as _ngr_error:
     return true;
   };
 
+  const syncStudioColumnReferences = (remainingColumns) => {
+    const previousColumns = Array.isArray(columns) ? columns.map((columnName) => String(columnName)) : [];
+    const availableColumns = Array.isArray(remainingColumns)
+      ? remainingColumns.map((columnName) => String(columnName))
+      : previousColumns;
+    const allowed = new Set(availableColumns);
+    const keepAllowed = (columnName) => (allowed.has(columnName) ? columnName : '');
+    setDeleteColumnTarget((prev) => keepAllowed(prev));
+    setRenameColumnNameFrom((prev) => keepAllowed(prev));
+    setRenameColumnNameTo('');
+    setMergeColumnA((prev) => keepAllowed(prev));
+    setMergeColumnB((prev) => keepAllowed(prev));
+    setMergeColumnName((prev) => (previousColumns.includes(prev) && !allowed.has(prev) ? '' : prev));
+    setFilterColumn((prev) => keepAllowed(prev));
+    setSortColumn((prev) => keepAllowed(prev));
+    setReshapeIdColumn((prev) => keepAllowed(prev));
+    setSeparateSourceColumn((prev) => keepAllowed(prev));
+    setGroupByColumn((prev) => keepAllowed(prev));
+    setGroupByColumns((prev) => (Array.isArray(prev)
+      ? Array.from(new Set(prev.map((columnName) => keepAllowed(columnName)).filter(Boolean)))
+      : []));
+    setGroupBySummaryColumn((prev) => keepAllowed(prev));
+    setGroupVar((prev) => keepAllowed(prev));
+    setGroupVar2((prev) => keepAllowed(prev));
+    setResponseVar((prev) => keepAllowed(prev));
+    setSubjectVar((prev) => keepAllowed(prev));
+    setScatterVarX((prev) => keepAllowed(prev));
+    setScatterVarY((prev) => keepAllowed(prev));
+    setExploratoryXVar((prev) => keepAllowed(prev));
+    setExploratoryYVar((prev) => keepAllowed(prev));
+    setPredictors((prev) => (Array.isArray(prev)
+      ? Array.from(new Set(prev.filter((columnName) => allowed.has(columnName))))
+      : []));
+    setDplyrTidyrPipeline(buildDplyrTidyrTemplate(
+      availableColumns,
+      keepAllowed(groupVar),
+      keepAllowed(responseVar)
+    ));
+  };
+
   const handleDeleteSelectedVariables = async (overrides = {}) => {
     const requestedColumns = Array.isArray(overrides?.columns) ? overrides.columns : selectedColumns;
-    const targets = (Array.isArray(requestedColumns) ? requestedColumns : [])
-      .filter((col) => columns.includes(col));
+    const targets = Array.from(new Set(
+      (Array.isArray(requestedColumns) ? requestedColumns : [])
+        .map((col) => String(col ?? '').trim())
+        .filter((col) => col && columns.includes(col))
+    ));
 
     if (targets.length === 0) {
       setViewerNotice({ type: 'error', text: 'Select at least one variable in View & Filter before deleting.' });
-      return;
+      return false;
     }
     if (targets.length >= columns.length) {
       setViewerNotice({ type: 'error', text: 'Cannot delete all variables. Keep at least one column.' });
-      return;
+      return false;
     }
 
     const refs = targets.map((col) => toRColumnRef(col)).join(', ');
@@ -37406,46 +38640,46 @@ except Exception as _ngr_error:
       ? `select(-${refs})`
       : `select(-c(${refs}))`;
 
-    await runBackgroundTransform({
+    return runBackgroundTransform({
       pipeline,
+      scopeRowIndices: overrides?.scopeRowIndices,
+      scopeColumnNames: overrides?.scopeColumnNames,
       studioOperationKey: 'drop',
       successText: `Deleted ${targets.length} variable(s).`,
-      onSuccess: () => {
-        setDeleteColumnTarget('');
-        setRenameColumnNameFrom((prev) => (targets.includes(prev) ? '' : prev));
-        setRenameColumnNameTo('');
-        setSeparateSourceColumn((prev) => (targets.includes(prev) ? '' : prev));
-        setGroupByColumn((prev) => (targets.includes(prev) ? '' : prev));
-        setGroupBySummaryColumn((prev) => (targets.includes(prev) ? '' : prev));
+      onSuccess: ({ nextColumns }) => {
+        syncStudioColumnReferences(nextColumns);
       }
     });
   };
 
   const handleKeepSelectedColumns = async (overrides = {}) => {
     const requestedColumns = Array.isArray(overrides?.columns) ? overrides.columns : selectedColumns;
-    const targets = (Array.isArray(requestedColumns) ? requestedColumns : [])
-      .filter((col) => columns.includes(col));
+    const targets = Array.from(new Set(
+      (Array.isArray(requestedColumns) ? requestedColumns : [])
+        .map((col) => String(col ?? '').trim())
+        .filter((col) => col && columns.includes(col))
+    ));
 
     if (targets.length === 0) {
       setViewerNotice({ type: 'error', text: 'Select at least one variable to keep.' });
-      return;
+      return false;
     }
     if (targets.length === columns.length) {
       setViewerNotice({ type: 'success', text: 'All columns are already selected.' });
-      return;
+      return true;
     }
 
     const refs = targets.map((col) => toRColumnRef(col)).join(', ');
     const pipeline = `select(${refs})`;
 
-    await runBackgroundTransform({
+    return runBackgroundTransform({
       pipeline,
+      scopeRowIndices: overrides?.scopeRowIndices,
+      scopeColumnNames: overrides?.scopeColumnNames,
       studioOperationKey: 'keep',
       successText: `Kept ${targets.length} column(s) from the selection.`,
-      onSuccess: () => {
-        setSeparateSourceColumn((prev) => (targets.includes(prev) ? prev : ''));
-        setGroupByColumn((prev) => (targets.includes(prev) ? prev : ''));
-        setGroupBySummaryColumn((prev) => (targets.includes(prev) ? prev : ''));
+      onSuccess: ({ nextColumns }) => {
+        syncStudioColumnReferences(nextColumns);
       }
     });
   };
@@ -37498,10 +38732,12 @@ except Exception as _ngr_error:
   };
 
   const handleDistinctRows = async (overrides = {}) => {
-    const requestedColumns = Array.isArray(overrides?.columns)
+    const hasRequestedColumns = Array.isArray(overrides?.columns);
+    const requestedColumns = hasRequestedColumns
       ? overrides.columns.map((columnName) => String(columnName || '').trim()).filter(Boolean)
       : null;
-    const useSelected = requestedColumns ? requestedColumns.length > 0 : Boolean(overrides?.useSelected ?? distinctUseSelected);
+    const useSelected = hasRequestedColumns
+      || Boolean(overrides?.useSelected ?? distinctUseSelected);
     const keepAll = overrides?.keepAll === undefined ? Boolean(distinctKeepAll) : Boolean(overrides.keepAll);
     let pipeline = '';
 
@@ -37510,7 +38746,7 @@ except Exception as _ngr_error:
         .filter((col) => columns.includes(col));
       if (targets.length === 0) {
         setViewerNotice({ type: 'error', text: 'Select at least one column for distinct rows.' });
-        return;
+        return false;
       }
       const refs = targets.map((col) => toRColumnRef(col)).join(', ');
       pipeline = keepAll
@@ -37520,7 +38756,7 @@ except Exception as _ngr_error:
       pipeline = 'distinct()';
     }
 
-    await runBackgroundTransform({
+    return runBackgroundTransform({
       pipeline,
       scopeRowIndices: overrides?.scopeRowIndices,
       scopeColumnNames: overrides?.scopeColumnNames,
@@ -37530,12 +38766,14 @@ except Exception as _ngr_error:
   };
 
   const handleReshapeWideToLong = async (overrides = {}) => {
-    const idCol = overrides?.idColumn ?? overrides?.id_column ?? reshapeIdColumn;
-    const factorCol = String(overrides?.factorColumn ?? overrides?.factor_column ?? reshapeFactorName).trim() || groupVar || 'Condition';
-    const valueCol = String(overrides?.valueColumn ?? overrides?.value_column ?? reshapeValueName).trim() || responseVar || 'Value';
+    const idCol = String(overrides?.idColumn ?? overrides?.id_column ?? reshapeIdColumn ?? '').trim();
     if (!idCol) {
       setViewerNotice({ type: 'error', text: 'Select an ID column before reshaping.' });
-      return;
+      return false;
+    }
+    if (!columns.includes(idCol)) {
+      setViewerNotice({ type: 'error', text: `Column "${idCol}" was not found.` });
+      return false;
     }
 
     const prefix = String(overrides?.prefix ?? reshapePrefix).trim();
@@ -37543,47 +38781,117 @@ except Exception as _ngr_error:
     const requestedWideColumns = Array.isArray(overrides?.columns)
       ? overrides.columns.map((columnName) => String(columnName || '').trim()).filter(Boolean)
       : [];
+    const missingWideColumn = requestedWideColumns.find((columnName) => !columns.includes(columnName));
+    if (missingWideColumn) {
+      setViewerNotice({ type: 'error', text: `Column "${missingWideColumn}" was not found.` });
+      return false;
+    }
     if (requestedWideColumns.length > 0) {
-      wideCols = requestedWideColumns.filter((columnName) => columns.includes(columnName));
+      wideCols = requestedWideColumns;
     } else if (prefix) {
       wideCols = columns.filter((col) => col !== idCol && String(col).startsWith(prefix));
     } else {
-      wideCols = selectedColumns.filter((col) => col !== idCol);
+      wideCols = (Array.isArray(selectedColumns) ? selectedColumns : []).filter((col) => col !== idCol);
     }
     wideCols = Array.from(new Set(wideCols));
 
+    if (wideCols.includes(idCol)) {
+      setViewerNotice({ type: 'error', text: 'The ID column cannot also be selected as a wide column.' });
+      return false;
+    }
     if (wideCols.length < 2) {
       setViewerNotice({
         type: 'error',
         text: 'Select at least 2 wide columns (or set a prefix) to reshape to long format.'
       });
-      return;
+      return false;
+    }
+
+    const remainingColumns = columns.filter((col) => !wideCols.includes(col));
+    const remainingColumnSet = new Set(remainingColumns);
+    const hasFactorOverride = overrides?.factorColumn !== undefined || overrides?.factor_column !== undefined;
+    const rawFactor = String(hasFactorOverride
+      ? (overrides?.factorColumn ?? overrides?.factor_column ?? '')
+      : reshapeFactorName).trim();
+    let factorCol = rawFactor;
+    if (!factorCol || (!hasFactorOverride && factorCol === groupVar && remainingColumnSet.has(groupVar))) {
+      const groupCanBeFactor = Boolean(
+        groupVar
+        && columns.includes(groupVar)
+        && !remainingColumnSet.has(groupVar)
+        && groupVar !== idCol
+      );
+      factorCol = groupCanBeFactor
+        ? groupVar
+        : pickUniqueColumnName('Condition', new Set([...remainingColumnSet, idCol].filter(Boolean)));
+    }
+
+    const hasValueOverride = overrides?.valueColumn !== undefined || overrides?.value_column !== undefined;
+    const rawValue = String(hasValueOverride
+      ? (overrides?.valueColumn ?? overrides?.value_column ?? '')
+      : reshapeValueName).trim();
+    let valueCol = rawValue;
+    if (!valueCol || (!hasValueOverride && valueCol === responseVar && remainingColumnSet.has(responseVar))) {
+      const responseCanBeValue = Boolean(
+        responseVar
+        && columns.includes(responseVar)
+        && !remainingColumnSet.has(responseVar)
+        && responseVar !== idCol
+        && responseVar !== factorCol
+      );
+      valueCol = responseCanBeValue
+        ? responseVar
+        : pickUniqueColumnName('Value', new Set([...remainingColumnSet, idCol, factorCol].filter(Boolean)));
     }
 
     if (factorCol === valueCol || factorCol === idCol || valueCol === idCol) {
       setViewerNotice({ type: 'error', text: 'ID, Condition, and Value column names must be different.' });
-      return;
+      return false;
+    }
+    if (remainingColumnSet.has(factorCol)) {
+      setViewerNotice({ type: 'error', text: `Column "${factorCol}" already exists. Choose a different Factor name.` });
+      return false;
+    }
+    if (remainingColumnSet.has(valueCol)) {
+      setViewerNotice({ type: 'error', text: `Column "${valueCol}" already exists. Choose a different Value name.` });
+      return false;
     }
 
     const wideRefs = wideCols.map((col) => toRColumnRef(col)).join(', ');
     const factorLiteral = toRStringLiteral(factorCol);
     const valueLiteral = toRStringLiteral(valueCol);
     const pipeline = `pivot_longer(cols = c(${wideRefs}), names_to = ${factorLiteral}, values_to = ${valueLiteral})`;
+    const wideColumnSet = new Set(wideCols);
+    const pivotsStudioGroupColumn = Array.isArray(resolvedStudioGroupByColumns)
+      && resolvedStudioGroupByColumns.some((columnName) => wideColumnSet.has(columnName));
 
-    await runBackgroundTransform({
+    return runBackgroundTransform({
       pipeline,
       scopeRowIndices: overrides?.scopeRowIndices,
       scopeColumnNames: overrides?.scopeColumnNames,
+      respectStudioGroupBy: !pivotsStudioGroupColumn,
       studioOperationKey: 'reshape',
       successText: ({ rowCount }) =>
         `Reshaped to long format (${rowCount} rows). Group="${factorCol}", Response="${valueCol}", Subject="${idCol}".`,
-      onSuccess: () => {
-        setGroupVar(factorCol);
-        setResponseVar(valueCol);
-        setSubjectVar(idCol);
-        setAnalysisMode('inferential');
-        setInferentialSubMode('group_comparison');
-        setIsPaired(true);
+      onSuccess: ({ nextColumns }) => {
+        setReshapeFactorName(factorCol);
+        setReshapeValueName(valueCol);
+        const available = new Set(
+          Array.isArray(nextColumns) && nextColumns.length > 0
+            ? nextColumns
+            : columns
+        );
+        const hasFactor = available.has(factorCol);
+        const hasValue = available.has(valueCol);
+        const hasId = available.has(idCol);
+        if (hasFactor) setGroupVar(factorCol);
+        if (hasValue) setResponseVar(valueCol);
+        if (hasId) setSubjectVar(idCol);
+        if (hasFactor && hasValue) {
+          setAnalysisMode('inferential');
+          setInferentialSubMode('group_comparison');
+        }
+        if (hasId) setIsPaired(true);
       }
     });
   };
@@ -37609,15 +38917,15 @@ except Exception as _ngr_error:
 
     if (!sourceColumn) {
       setViewerNotice({ type: 'error', text: 'Select a source column to split.' });
-      return;
+      return false;
     }
     if (!columns.includes(sourceColumn)) {
       setViewerNotice({ type: 'error', text: `Column "${sourceColumn}" was not found.` });
-      return;
+      return false;
     }
     if (outputNames.some((name) => !name)) {
       setViewerNotice({ type: 'error', text: 'Enter a name for each output column.' });
-      return;
+      return false;
     }
     const normalizedOutputNames = outputNames.map((name) => String(name).toLowerCase());
     const duplicateOutputName = outputNames.find((name, index) => (
@@ -37625,12 +38933,12 @@ except Exception as _ngr_error:
     ));
     if (duplicateOutputName) {
       setViewerNotice({ type: 'error', text: `Output name "${duplicateOutputName}" is repeated.` });
-      return;
+      return false;
     }
     const sourceKey = sourceColumn.toLowerCase();
     if (normalizedOutputNames.some((name) => name === sourceKey)) {
       setViewerNotice({ type: 'error', text: 'Output names must be different from the source column name.' });
-      return;
+      return false;
     }
     const existingOtherColumns = columns
       .filter((columnName) => String(columnName).toLowerCase() !== sourceKey)
@@ -37638,21 +38946,22 @@ except Exception as _ngr_error:
     const conflictingOutputName = outputNames.find((name) => existingOtherColumns.includes(String(name).toLowerCase()));
     if (conflictingOutputName) {
       setViewerNotice({ type: 'error', text: `Column "${conflictingOutputName}" already exists.` });
-      return;
+      return false;
     }
     if (separatorValue.length === 0) {
       setViewerNotice({ type: 'error', text: 'Separator cannot be empty. Use space, comma, or another delimiter.' });
-      return;
+      return false;
     }
 
     const sourceRef = toRColumnRef(sourceColumn);
     const intoLiteral = outputNames.map((name) => toRStringLiteral(name)).join(', ');
-    const separatorLiteral = toRStringLiteral(separatorValue);
+    // separate() treats `sep` as a regular expression; escape literal separators.
+    const separatorLiteral = toRStringLiteral(escapeRegexLiteral(separatorValue));
     const removeOriginal = overrides?.removeOriginal ?? separateRemoveOriginal;
     const removeLiteral = removeOriginal ? 'TRUE' : 'FALSE';
     const pipeline = `tidyr::separate(col = ${sourceRef}, into = c(${intoLiteral}), sep = ${separatorLiteral}, remove = ${removeLiteral})`;
 
-    await runBackgroundTransform({
+    return runBackgroundTransform({
       pipeline,
       scopeRowIndices: overrides?.scopeRowIndices,
       scopeColumnNames: overrides?.scopeColumnNames,
@@ -37660,10 +38969,15 @@ except Exception as _ngr_error:
       successText: ({ rowCount }) =>
         `Split "${sourceColumn}" into ${outputNames.length} column(s) (${rowCount} rows).`,
       onSuccess: ({ nextColumns }) => {
+        const available = Array.isArray(nextColumns) && nextColumns.length > 0
+          ? nextColumns.map((columnName) => String(columnName))
+          : columns.map((columnName) => String(columnName));
         setSelectedColumns((prev) => {
-          const prevList = Array.isArray(prev) ? prev : [];
-          const withTargets = Array.from(new Set([...prevList, ...outputNames]));
-          return orderSelectedColumnsByReference(withTargets, Array.isArray(nextColumns) ? nextColumns : columns);
+          const prevList = (Array.isArray(prev) ? prev : [])
+            .filter((columnName) => available.includes(columnName));
+          const withTargets = Array.from(new Set([...prevList, ...outputNames]))
+            .filter((columnName) => available.includes(columnName));
+          return orderSelectedColumnsByReference(withTargets, available);
         });
       }
     });
@@ -37695,12 +39009,12 @@ except Exception as _ngr_error:
 
     if (groupColumns.length === 0) {
       setViewerNotice({ type: 'error', text: 'Select at least one group-by column.' });
-      return;
+      return false;
     }
     const missingGroupColumn = groupColumns.find((columnName) => !columns.includes(columnName));
     if (missingGroupColumn) {
       setViewerNotice({ type: 'error', text: `Column "${missingGroupColumn}" was not found.` });
-      return;
+      return false;
     }
 
     const validFns = ['count', 'n_distinct', 'mean', 'sum', 'median', 'min', 'max'];
@@ -37711,15 +39025,15 @@ except Exception as _ngr_error:
     if (needsSummaryColumn) {
       if (!summaryColumn) {
         setViewerNotice({ type: 'error', text: 'Select a summary column for this aggregation.' });
-        return;
+        return false;
       }
       if (!columns.includes(summaryColumn)) {
         setViewerNotice({ type: 'error', text: `Column "${summaryColumn}" was not found.` });
-        return;
+        return false;
       }
       if (needsNumericColumn && !detectNumericColumn(summaryColumn)) {
         setViewerNotice({ type: 'error', text: `Column "${summaryColumn}" must be numeric for ${resolvedFn}.` });
-        return;
+        return false;
       }
     }
 
@@ -37737,14 +39051,14 @@ except Exception as _ngr_error:
     let resultName = sanitizedBaseResultName;
     if (groupColumns.some((columnName) => String(columnName).toLowerCase() === resultName.toLowerCase())) {
       setViewerNotice({ type: 'error', text: `Result name "${resultName}" cannot match a group-by column.` });
-      return;
+      return false;
     }
     if (outputMode === 'new_column') {
       const existingColumns = new Set(columns.map((columnName) => String(columnName).toLowerCase()));
       if (normalizedResultName) {
         if (existingColumns.has(resultName.toLowerCase())) {
           setViewerNotice({ type: 'error', text: `Column "${resultName}" already exists. Choose another result name.` });
-          return;
+          return false;
         }
       } else {
         let suffix = 1;
@@ -37778,11 +39092,12 @@ except Exception as _ngr_error:
       : `group_by(${groupRefs}) %>% summarise(${resultRef} = ${summaryExpr}, .groups = "drop") %>% arrange(${orderExpr})`;
     const groupsLabel = groupColumns.map((columnName) => `"${columnName}"`).join(', ');
 
-    await runBackgroundTransform({
+    return runBackgroundTransform({
       pipeline,
       scopeRowIndices: options?.scopeRowIndices,
       scopeColumnNames: options?.scopeColumnNames,
       respectStudioGroupBy: false,
+      studioOperationKey: 'summarize',
       successText: ({ rowCount }) =>
       (outputMode === 'new_column'
         ? `Grouped by ${groupsLabel} using ${resolvedFn}. Added "${resultName}" to ${rowCount} row(s).`
@@ -37826,13 +39141,13 @@ except Exception as _ngr_error:
     const normalizedColumn = String(columnName || '').trim();
     if (!normalizedColumn || !columns.includes(normalizedColumn)) {
       setViewerNotice({ type: 'error', text: 'Choose a valid grouping column before renaming levels.' });
-      return { ok: false, renamedRows: 0 };
+      return false;
     }
 
     const nextLevelName = String(replacementLevel ?? '').trim();
     if (!nextLevelName) {
       setViewerNotice({ type: 'error', text: 'Enter a new level name before applying.' });
-      return { ok: false, renamedRows: 0 };
+      return false;
     }
 
     const normalizedTargets = Array.from(new Set(
@@ -37842,7 +39157,7 @@ except Exception as _ngr_error:
     ));
     if (normalizedTargets.length === 0) {
       setViewerNotice({ type: 'error', text: 'Select at least one level to rename.' });
-      return { ok: false, renamedRows: 0 };
+      return false;
     }
 
     const targetSet = new Set(normalizedTargets);
@@ -37865,7 +39180,7 @@ except Exception as _ngr_error:
 
     if (renamedRows === 0) {
       setViewerNotice({ type: 'error', text: 'No rows matched the selected level(s).' });
-      return { ok: false, renamedRows: 0 };
+      return false;
     }
 
     markSheetDatasetDirty();
@@ -38143,6 +39458,8 @@ except Exception as _ngr_error:
     if (cols.length === 0) {
       setMergeColumnA('');
       setMergeColumnB('');
+      setFilterColumn('');
+      setSortColumn('');
       setAddColumnName('');
       setAddColumnValue('');
       setRenameColumnNameFrom('');
@@ -38155,6 +39472,8 @@ except Exception as _ngr_error:
       setGroupBySummaryColumn('');
       return;
     }
+    setFilterColumn((prev) => (prev && cols.includes(prev) ? prev : ''));
+    setSortColumn((prev) => (prev && cols.includes(prev) ? prev : ''));
     setMergeMode((prev) => (validMergeModes.includes(prev) ? prev : 'stack_ab'));
     setMergeColumnA((prev) => (cols.includes(prev) ? prev : cols[0]));
     setMergeColumnB((prev) => {
@@ -38211,16 +39530,53 @@ except Exception as _ngr_error:
   }, [columns, groupVar, subjectVar, responseVar, groupByColumn, groupByColumns]);
   useEffect(() => {
     const cols = Array.isArray(columns) ? columns : [];
-    if (groupVar && cols.includes(groupVar) && (reshapeFactorName === '' || reshapeFactorName === 'Condition')) {
-      setReshapeFactorName(groupVar);
+    const idCol = String(reshapeIdColumn || '').trim();
+    const prefix = String(reshapePrefix || '').trim();
+    const wideCols = prefix
+      ? cols.filter((col) => col !== idCol && String(col).startsWith(prefix))
+      : (Array.isArray(selectedColumns) ? selectedColumns : [])
+        .filter((col) => col !== idCol && cols.includes(col));
+    const wideColumnSet = new Set(wideCols);
+    const remainingColumns = cols.filter((col) => !wideColumnSet.has(col));
+    const unavailable = new Set([...remainingColumns, idCol].filter(Boolean));
+
+    const currentFactor = String(reshapeFactorName || '').trim();
+    const currentValue = String(reshapeValueName || '').trim();
+    const factorIsAuto = currentFactor === ''
+      || currentFactor === 'Condition'
+      || Boolean(groupVar && currentFactor === groupVar);
+    const valueIsAuto = currentValue === ''
+      || currentValue === 'Value'
+      || Boolean(responseVar && currentValue === responseVar);
+
+    const hasGroupPreference = Boolean(groupVar && cols.includes(groupVar));
+    const hasResponsePreference = Boolean(responseVar && cols.includes(responseVar));
+
+    let nextFactor = currentFactor;
+    if (factorIsAuto && hasGroupPreference) {
+      const groupIsAvailable = Boolean(
+        !unavailable.has(groupVar)
+        && groupVar !== currentValue
+      );
+      nextFactor = groupIsAvailable
+        ? groupVar
+        : pickUniqueColumnName('Condition', new Set([...unavailable, currentValue].filter(Boolean)));
     }
-  }, [groupVar, columns, reshapeFactorName]);
-  useEffect(() => {
-    const cols = Array.isArray(columns) ? columns : [];
-    if (responseVar && cols.includes(responseVar) && (reshapeValueName === '' || reshapeValueName === 'Value')) {
-      setReshapeValueName(responseVar);
+
+    let nextValue = currentValue;
+    if (valueIsAuto && hasResponsePreference) {
+      const responseIsAvailable = Boolean(
+        !unavailable.has(responseVar)
+        && responseVar !== nextFactor
+      );
+      nextValue = responseIsAvailable
+        ? responseVar
+        : pickUniqueColumnName('Value', new Set([...unavailable, nextFactor].filter(Boolean)));
     }
-  }, [responseVar, columns, reshapeValueName]);
+
+    if (nextFactor !== currentFactor) setReshapeFactorName(nextFactor);
+    if (nextValue !== currentValue) setReshapeValueName(nextValue);
+  }, [columns, groupVar, responseVar, reshapeFactorName, reshapeValueName, reshapeIdColumn, reshapePrefix, selectedColumns]);
   const elbowKFallback = result?.optimization_data ? computeElbowK(result.optimization_data) : null;
   const elbowK = Number.isFinite(Number(result?.elbow_k)) ? Number(result.elbow_k) : elbowKFallback;
   const optimalK = Number.isFinite(Number(result?.optimal_k)) ? Number(result.optimal_k) : null;
@@ -38793,15 +40149,27 @@ except Exception as _ngr_error:
   const headerLibraryButtonClass = isVsCodeBlueHeaderTheme
     ? 'from-[#242936] to-[#1f2430] border-[#313747]/80 text-[#e6e1cf]'
     : 'from-slate-900/85 to-slate-800/85 border-slate-600/70 text-slate-100';
-  const mainBarActiveClass = isAyuDarkTheme
-    ? 'border-transparent bg-[#262626] text-[#f0f0f0]'
-    : 'border-cyan-500/45 bg-cyan-500/18 text-cyan-100';
-  const mainBarIdleClass = isAyuDarkTheme
-    ? 'border-transparent bg-transparent text-[#a3a3a3] hover:bg-[#222222] hover:text-[#ececec] hover:border-transparent'
-    : 'border-transparent bg-slate-900/55 text-slate-300 hover:bg-slate-800/80 hover:text-white';
-  const mainBarDisabledClass = isAyuDarkTheme
-    ? 'bg-transparent text-[#555555] border-transparent cursor-not-allowed'
-    : 'bg-slate-700/50 text-slate-400 border-slate-600/60 cursor-not-allowed';
+  const isLightTheme = theme === 'cursor-light';
+  const mainBarActiveClass = isLightTheme
+    ? 'border-transparent bg-transparent text-[#111827]'
+    : isAyuDarkTheme
+      ? 'border-transparent bg-transparent text-[#f0f0f0]'
+      : 'border-transparent bg-transparent text-cyan-100';
+  const mainBarIdleClass = isLightTheme
+    ? 'border-transparent bg-transparent text-[#4b5563] hover:text-[#111827]'
+    : isAyuDarkTheme
+      ? 'border-transparent bg-transparent text-[#a3a3a3] hover:text-[#ececec]'
+      : 'border-transparent bg-transparent text-slate-300 hover:text-white';
+  const mainBarPillClass = isLightTheme
+    ? 'border-transparent bg-[#e4e4ea]'
+    : isAyuDarkTheme
+      ? 'border-transparent bg-[#262626]'
+      : 'border-cyan-500/45 bg-cyan-500/18';
+  const mainBarDisabledClass = isLightTheme
+    ? 'bg-transparent text-[#9ca3af] border-transparent cursor-not-allowed'
+    : isAyuDarkTheme
+      ? 'bg-transparent text-[#555555] border-transparent cursor-not-allowed'
+      : 'bg-slate-700/50 text-slate-400 border-slate-600/60 cursor-not-allowed';
   const renderPlotEditorIcon = (size = 18) => (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
       <ImageIcon size={size} strokeWidth={2.2} />
@@ -38828,6 +40196,12 @@ except Exception as _ngr_error:
   ];
   const activeLateralPanelMeta = lateralPanelItems.find((item) => item.key === activeLateralPanel) || lateralPanelItems[0];
   const ActiveLateralIcon = activeLateralPanelMeta.icon;
+  const isLateralItemActive = (itemKey) => {
+    if (itemKey === 'plots') return isPlotsOverlayOpen;
+    if (itemKey === 'plot_editor') return Boolean(selectedImage && !selectedImage.galleryEmbedded);
+    if (itemKey === 'terminal') return showCliTerminal;
+    return isLateralPanelOpen && activeLateralPanel === itemKey;
+  };
   const isConsoleLateralPanelOpen = isLateralPanelOpen && activeLateralPanel === 'console';
   const isGenomeBrowserPanelOpen = isLateralPanelOpen && activeLateralPanel === 'genome_browser';
   const isVariantReviewPanelOpen = isLateralPanelOpen && activeLateralPanel === 'variant_review';
@@ -38965,7 +40339,45 @@ except Exception as _ngr_error:
     handleMicromambaMenuToggle,
     handleOpenMicromambaEnvScript
   } = useMicromamba();
-  const snakemakeStatus = useSnakemake();
+  const {
+    snakemakeStatus,
+    isSnakemakeChecking,
+    snakemakeWorkflows,
+    isSnakemakeMenuOpen,
+    isSnakemakeListLoading,
+    handleSnakemakeMenuToggle,
+    handleOpenSnakemakeWorkflow
+  } = useSnakemake();
+
+  const handleSaveSnakemakeWorkflow = useCallback(async () => {
+    const workflowPath = String(fileReaderDocument?.snakemakeWorkflowPath || '').trim();
+    if (!workflowPath || !fileReaderDocument?.isSnakemakeWorkflow) return;
+    if (!window.electronAPI?.saveSnakemakeWorkflow) {
+      setFileReaderError('Saving Snakemake workflows is unavailable in this build.');
+      return;
+    }
+    setFileReaderError('');
+    setFileReaderSaveStatus('');
+    setFileReaderSaving(true);
+    try {
+      const result = await window.electronAPI.saveSnakemakeWorkflow({ workflowPath, content: fileReaderDraftContent });
+      if (!result?.success) {
+        setFileReaderError(result?.error || 'Could not save this Snakemake workflow.');
+        return;
+      }
+      setFileReaderDocument((previous) => previous ? {
+        ...previous,
+        content: fileReaderDraftContent,
+        filePath: result.workflowPath || previous.filePath
+      } : previous);
+      setFileReaderEditing(false);
+      setFileReaderSaveStatus('Saved');
+    } catch (error) {
+      setFileReaderError(error?.message || 'Could not save this Snakemake workflow.');
+    } finally {
+      setFileReaderSaving(false);
+    }
+  }, [fileReaderDocument, fileReaderDraftContent]);
 
   const handleSaveMicromambaEnvScript = useCallback(async () => {
     const environmentName = String(fileReaderDocument?.micromambaEnvironmentName || '').trim();
@@ -39084,8 +40496,9 @@ except Exception as _ngr_error:
         } else {
           setIsFastqcRunning(false);
           appendFastqcLog(`\n[FastQC exited with code ${data.code}; output: ${data.outputPath}]\n`);
+          if (data.error) appendFastqcLog(`[${data.error}]\n`);
           // On success, scan for HTML reports and open the FQC panel automatically
-          if (data.code === 0 && window.electronAPI?.scanFastqcReports) {
+          if (data.code === 0 && !data.error && window.electronAPI?.scanFastqcReports) {
             window.electronAPI.scanFastqcReports().then((result) => {
               if (!result?.success || !result.files?.length) return;
               setFastqcHtmlFiles(result.files);
@@ -39868,7 +41281,7 @@ except Exception as _ngr_error:
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {fileReaderSaveStatus && <span className="text-[10px] font-medium text-emerald-300">{fileReaderSaveStatus}</span>}
-                  {(fileReaderDocument.isAgentInstructionFile || fileReaderDocument.isMicromambaEnvScript) && !fileReaderEditing && (
+                  {(fileReaderDocument.isAgentInstructionFile || fileReaderDocument.isMicromambaEnvScript || fileReaderDocument.isSnakemakeWorkflow) && !fileReaderEditing && (
                     <button
                       type="button"
                       onClick={() => {
@@ -39881,7 +41294,7 @@ except Exception as _ngr_error:
                       Edit
                     </button>
                   )}
-                  {(fileReaderDocument.isAgentInstructionFile || fileReaderDocument.isMicromambaEnvScript) && fileReaderEditing && (
+                  {(fileReaderDocument.isAgentInstructionFile || fileReaderDocument.isMicromambaEnvScript || fileReaderDocument.isSnakemakeWorkflow) && fileReaderEditing && (
                     <>
                       <button
                         type="button"
@@ -39898,7 +41311,11 @@ except Exception as _ngr_error:
                       </button>
                       <button
                         type="button"
-                        onClick={fileReaderDocument.isMicromambaEnvScript ? handleSaveMicromambaEnvScript : handleSaveAgentInstructions}
+                        onClick={fileReaderDocument.isMicromambaEnvScript
+                          ? handleSaveMicromambaEnvScript
+                          : fileReaderDocument.isSnakemakeWorkflow
+                            ? handleSaveSnakemakeWorkflow
+                            : handleSaveAgentInstructions}
                         disabled={fileReaderSaving}
                         className="rounded-md border border-sky-500/60 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-100 transition-colors hover:bg-sky-500/25 disabled:cursor-wait disabled:opacity-60"
                       >
@@ -39916,7 +41333,13 @@ except Exception as _ngr_error:
                     className="h-full w-full border-0 bg-white"
                     onError={() => setFileReaderError('This PDF could not be rendered by the built-in viewer. Try opening it with the system viewer.')}
                   />
-                ) : fileReaderDocument.isMicromambaEnvScript ? (
+                ) : fileReaderDocument.viewerType === 'table' ? (
+                  <pre
+                    role="table"
+                    aria-label={`Tabular document: ${fileReaderDocument.name}`}
+                    className="file-reader-content h-full w-full overflow-auto whitespace-pre p-5 font-mono text-[12px] leading-6 custom-scrollbar"
+                  >{fileReaderDocument.content || ''}</pre>
+                ) : fileReaderDocument.isMicromambaEnvScript || fileReaderDocument.isSnakemakeWorkflow ? (
                   <CodeMirror
                     value={fileReaderEditing ? fileReaderDraftContent : (fileReaderDocument.content || '')}
                     onChange={fileReaderEditing ? (value) => {
@@ -39924,8 +41347,8 @@ except Exception as _ngr_error:
                       setFileReaderSaveStatus('');
                     } : undefined}
                     height="100%"
-                    theme={[activeCodeMirrorTheme, shellSyntaxHighlighting]}
-                    extensions={[shellEditorLanguage]}
+                    theme={fileReaderDocument.isSnakemakeWorkflow ? activeCodeMirrorTheme : [activeCodeMirrorTheme, shellSyntaxHighlighting]}
+                    extensions={[fileReaderDocument.isSnakemakeWorkflow ? python() : shellEditorLanguage]}
                     readOnly={!fileReaderEditing}
                     basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: fileReaderEditing }}
                     className="file-reader-content h-full w-full overflow-auto font-mono text-[13px] leading-6"
@@ -46668,6 +48091,43 @@ except Exception as _ngr_error:
     );
   };
 
+  const topBarGlideActiveKey = activeTopMenu === 'File'
+    ? 'file'
+    : activeTopMenu === 'Agents'
+      ? 'agents'
+      : isRWrapperMenuOpen
+          ? 'r-wrapper'
+          : isRVersionPickerOpen
+            ? 'r-version'
+            : isMicromambaMenuOpen
+              ? 'micromamba'
+              : isSnakemakeMenuOpen
+                ? 'snakemake'
+                : databasePanelOpen
+                  ? 'database'
+                  : showWrapperEditor
+                    ? 'r-wrapper'
+                    : isBiostatsModeEnabled
+                  ? 'biostats'
+                  : isBioinformaticsModeEnabled
+                    ? 'omics'
+                    : '';
+  const sidebarGlideActiveKey = isFilesOverlayOpen
+    ? 'files'
+    : showViewer
+      ? 'data-explorer'
+      : (isLateralPanelOpen && lateralPanelItems.some((item) => item.key === activeLateralPanel)
+        ? activeLateralPanel
+        : isLateralItemActive('plot_editor')
+          ? 'plot_editor'
+          : isPlotsOverlayOpen
+            ? 'plots'
+            : showCliTerminal
+              ? 'terminal'
+              : '');
+  const { containerRef: topBarGlideRef, pillRef: topBarGlidePillRef } = useTabPillGlide(topBarGlideActiveKey);
+  const { containerRef: sidebarGlideRef, pillRef: sidebarGlidePillRef } = useTabPillGlide(sidebarGlideActiveKey);
+
   return (
     <div
       className="app-shell min-h-screen flex flex-col transition-colors duration-500 font-sans relative overflow-x-hidden bg-[#202020] text-gray-900 dark:text-gray-100"
@@ -46704,36 +48164,43 @@ except Exception as _ngr_error:
 
       {showSplash && (
         <div
-          className={`fixed inset-0 z-[9999] flex items-center justify-center transition-opacity duration-500 ${splashFading ? 'opacity-0' : 'opacity-100'
+          className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center gap-4 transition-opacity duration-500 ${splashFading ? 'opacity-0' : 'opacity-100'
             }`}
           style={{
-            background:
-              'radial-gradient(circle at top, rgb(var(--primary-rgb) / 0.18), transparent 36%), linear-gradient(160deg, rgb(var(--background-rgb) / 0.78), rgb(var(--background-rgb) / 0.32))',
-            backdropFilter: 'blur(28px) saturate(150%)',
-            WebkitBackdropFilter: 'blur(28px) saturate(150%)'
+            background: isLightTheme ? '#f6f6f8' : '#181818'
           }}
         >
-          <div className="absolute inset-0 bg-gradient-to-b from-white/0 via-transparent to-black/0" />
-          <div className="flex flex-col items-center gap-6">
-            <div className="w-[480px] h-[480px] flex items-center justify-center">
-              <img src={rLogo} alt="R logo" className="w-[420px] h-[420px] object-contain drop-shadow-[0_22px_70px_rgba(0,0,0,0.6)]" />
-            </div>
-            <div className="text-[11px] uppercase tracking-[0.35em] text-cyan-100/80 font-bold">
-              Loading Workspace
-            </div>
-            <div className="text-[12px] uppercase tracking-[0.22em] text-cyan-100/70 font-semibold">
-              Next Generation R Analytics
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="h-6 w-6 rounded-full border-2 border-cyan-300/30 border-t-cyan-200 animate-spin" />
-              <div className="text-xs text-slate-200/70">Initializing modules</div>
-            </div>
+          <StartingRLogo size={68} isLight={isLightTheme} />
+          <div className="flex flex-col items-center gap-2.5 select-none">
+            <div
+              className="splash-rule h-px w-20"
+              style={{
+                background: isLightTheme
+                  ? 'linear-gradient(90deg, transparent, rgba(113,113,122,0.4), transparent)'
+                  : 'linear-gradient(90deg, transparent, rgba(161,161,170,0.35), transparent)'
+              }}
+            />
+            <p
+              className="splash-message text-[12px] tracking-[0.2em] font-normal lowercase"
+              style={{
+                backgroundImage: isLightTheme
+                  ? 'linear-gradient(110deg, #71717a 0%, #71717a 38%, #18181b 50%, #71717a 62%, #71717a 100%)'
+                  : 'linear-gradient(110deg, #71717a 0%, #71717a 38%, #e4e4e7 50%, #71717a 62%, #71717a 100%)'
+              }}
+            >
+              just check your <span className="font-serif italic tracking-[0.12em] text-[13.5px]">output</span>
+            </p>
           </div>
         </div>
       )}
 
       <header className="fixed top-0 left-14 right-0 z-[220] h-12 border-b border-[#242424] bg-[#141414]">
-        <div className="h-full px-3 sm:px-4 flex items-center gap-1 overflow-visible">
+        <div ref={topBarGlideRef} className="relative h-full px-3 sm:px-4 flex items-center gap-1 overflow-visible">
+          <span
+            ref={topBarGlidePillRef}
+            aria-hidden="true"
+            className={`tab-pill-glide rounded-[4px] border ${mainBarPillClass}`}
+          />
           <div ref={topMenuRef} className="relative flex items-center gap-0.5 shrink-0">
             {['File', 'Database'].map((label) => {
               const isFileMenu = label === 'File';
@@ -46743,6 +48210,7 @@ except Exception as _ngr_error:
                 <div key={label} className="relative shrink-0">
                   <button
                     type="button"
+                    data-tab-pill-key={isFileMenu ? 'file' : 'database'}
                     onClick={() => {
                       if (isFileMenu) {
                         setActiveTopMenu((prev) => (prev === label ? '' : label));
@@ -46845,6 +48313,7 @@ except Exception as _ngr_error:
           <div className="relative shrink-0" ref={rWrapperMenuRef}>
             <button
               type="button"
+              data-tab-pill-key="r-wrapper"
               onClick={() => setIsRWrapperMenuOpen((open) => !open)}
               aria-haspopup="menu"
               aria-expanded={isRWrapperMenuOpen}
@@ -46933,6 +48402,7 @@ except Exception as _ngr_error:
 
           <button
             type="button"
+            data-tab-pill-key="install-r"
             onClick={handleUpdateRVersion}
             disabled={isRVersionUpdating}
             className={"h-8 px-2.5 rounded-[4px] border inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide transition-colors shrink-0 " + (
@@ -46949,6 +48419,7 @@ except Exception as _ngr_error:
           <div className="relative shrink-0">
             <button
               type="button"
+              data-tab-pill-key="r-version"
               onClick={() => setIsRVersionPickerOpen((open) => !open)}
               disabled={isRVersionLoading || isRVersionUpdating}
               aria-haspopup="menu"
@@ -46985,6 +48456,7 @@ except Exception as _ngr_error:
           <div className="relative flex shrink-0 items-center gap-1">
             <button
               type="button"
+              data-tab-pill-key="micromamba"
               onClick={handleMicromambaMenuToggle}
               disabled={isMicromambaChecking}
               aria-haspopup="menu"
@@ -46999,20 +48471,82 @@ except Exception as _ngr_error:
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${micromambaStatus === null ? 'bg-[#555555]' : micromambaStatus.found ? 'bg-[#4ec9b0]' : 'bg-[#f14c4c]'}`} />
               <ChevronDown size={11} />
             </button>
-            <span
-              title={snakemakeStatus === null
-                ? 'Checking Snakemake installation'
-                : snakemakeStatus.found
-                  ? `Snakemake ${snakemakeStatus.version} is installed`
-                  : snakemakeStatus.error || 'Snakemake is not installed'}
-              className="inline-flex h-8 items-center gap-1.5 px-1 text-[11px] font-medium text-[#a3a3a3]"
-            >
-              <span>Snakemake</span>
-              <span
-                aria-label={snakemakeStatus?.found ? 'installed' : snakemakeStatus === null ? 'checking' : 'not installed'}
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${snakemakeStatus === null ? 'bg-[#555555]' : snakemakeStatus.found ? 'bg-[#4ec9b0]' : 'bg-[#f14c4c]'}`}
-              />
-            </span>
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                data-tab-pill-key="snakemake"
+                onClick={handleSnakemakeMenuToggle}
+                disabled={isSnakemakeChecking}
+                aria-haspopup="menu"
+                aria-expanded={isSnakemakeMenuOpen}
+                title={snakemakeStatus?.found
+                  ? `Snakemake ${snakemakeStatus.version || ''} · Click to list workflows`
+                  : snakemakeStatus?.error || 'Click to check Snakemake and list workflows'}
+                aria-label="List Snakemake workflows"
+                className={`h-8 px-2.5 rounded-[4px] border inline-flex items-center justify-center gap-1.5 text-[11px] font-medium tracking-wide transition-colors shrink-0 ${mainBarIdleClass} ${isSnakemakeChecking || isSnakemakeListLoading ? 'cursor-wait' : ''}`}
+              >
+                Snakemake
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${snakemakeStatus === null ? 'bg-[#555555]' : snakemakeStatus.found ? 'bg-[#4ec9b0]' : 'bg-[#f14c4c]'}`} />
+                <ChevronDown size={11} />
+              </button>
+              {isSnakemakeMenuOpen && (
+                <div role="menu" aria-label="Snakemake workflows" className="absolute left-0 top-full z-[260] mt-1 w-72 max-w-[calc(100vw-24px)] overflow-hidden rounded-[8px] border border-[#262626] bg-[#161616] shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
+                  <div className="border-b border-[#242424] bg-[#141414] px-3 py-2">
+                    <div className="text-[11px] font-medium text-[#c4c4c4]">Workflows</div>
+                    {snakemakeStatus?.version
+                      ? <div className="mt-0.5 truncate text-[10px] text-[#737373]">Snakemake {snakemakeStatus.version}</div>
+                      : !snakemakeStatus?.found && <div className="mt-0.5 truncate text-[10px] text-[#f14c4c]">Snakemake was not found on PATH</div>}
+                  </div>
+                  <div className="max-h-72 overflow-y-auto p-1 custom-scrollbar">
+                    {isSnakemakeListLoading ? (
+                      <div className="px-3 py-3 text-[11px] text-[#808080]">Loading workflows…</div>
+                    ) : snakemakeWorkflows.length ? (
+                      [...snakemakeWorkflows]
+                        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')) || String(a.path || '').localeCompare(String(b.path || '')))
+                        .map((workflow) => (
+                          <button
+                            key={workflow.path}
+                            type="button"
+                            role="menuitem"
+                            onClick={async () => {
+                              const result = await handleOpenSnakemakeWorkflow(workflow);
+                              if (!result?.success) return;
+                              const content = String(result.content || '');
+                              const openedWorkflow = result.workflow || workflow;
+                              setFileReaderError('');
+                              setFileReaderDocument({
+                                success: true,
+                                name: openedWorkflow.fileName || 'Snakefile',
+                                filePath: openedWorkflow.path,
+                                extension: '',
+                                viewerType: 'text',
+                                content,
+                                isSnakemakeWorkflow: true,
+                                snakemakeWorkflowPath: openedWorkflow.path
+                              });
+                              setFileReaderDraftContent(content);
+                              setFileReaderEditing(false);
+                              setFileReaderSaveStatus('');
+                              setIsPlotsOverlayOpen(false);
+                              setIsFilesOverlayOpen(false);
+                              setActiveLateralPanel('file_reader');
+                              setIsLateralPanelOpen(true);
+                            }}
+                            className="block w-full rounded-[4px] px-2.5 py-1.5 text-left transition-colors hover:bg-[#1f1f1f]"
+                            title={`Open ${workflow.fileName || 'Snakefile'} · ${workflow.path}`}
+                          >
+                            <span className="block text-[11.5px] font-medium text-[#e0e0e0]">{workflow.name}</span>
+                            <span className="mt-0.5 block truncate text-[10px] text-[#737373]">{workflow.relativePath || workflow.path}</span>
+                          </button>
+                        ))
+                    ) : (
+                      <div className="px-3 py-3 text-[11px] text-[#808080]">No Snakemake workflows were found.</div>
+                    )}
+                  </div>
+                  <div className="border-t border-[#242424] bg-[#141414] px-3 py-1.5 text-[10px] text-[#737373]">Choose a workflow to inspect its Snakefile.</div>
+                </div>
+              )}
+            </div>
             {isMicromambaMenuOpen && (
               <div role="menu" aria-label="Micromamba environments" className="absolute left-0 top-full z-[260] mt-1 w-72 max-w-[calc(100vw-24px)] overflow-hidden rounded-[8px] border border-[#262626] bg-[#161616] shadow-[0_12px_32px_rgba(0,0,0,0.55)]">
                 <div className="border-b border-[#242424] bg-[#141414] px-3 py-2">
@@ -47071,6 +48605,7 @@ except Exception as _ngr_error:
           <div ref={agentsMenuRef} className="relative shrink-0">
             <button
               type="button"
+              data-tab-pill-key="agents"
               onClick={() => setActiveTopMenu((previous) => previous === 'Agents' ? '' : 'Agents')}
               aria-haspopup="menu"
               aria-expanded={activeTopMenu === 'Agents'}
@@ -47122,6 +48657,7 @@ except Exception as _ngr_error:
 
           <button
             type="button"
+            data-tab-pill-key="biostats"
             onClick={toggleBiostatsMode}
             className={"h-8 px-2.5 rounded-[4px] border inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide transition-colors shrink-0 " + (
               isBiostatsModeEnabled
@@ -47136,6 +48672,7 @@ except Exception as _ngr_error:
 
           <button
             type="button"
+            data-tab-pill-key="omics"
             onClick={toggleBioinformaticsMode}
             className={"h-8 px-2.5 rounded-[4px] border inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide transition-colors shrink-0 " + (
               isBioinformaticsModeEnabled
@@ -47303,13 +48840,19 @@ except Exception as _ngr_error:
       />
 
       {/* Lateral Tool Bar (Cursor Dark, icon sizes preserved) */}
-      <aside className="fixed left-0 top-0 z-[170] h-screen w-14 rounded-none border-r border-[#242424] bg-[#141414] flex flex-col items-center py-2">
+      <aside ref={sidebarGlideRef} className="fixed left-0 top-0 z-[170] h-screen w-14 rounded-none border-r border-[#242424] bg-[#141414] flex flex-col items-center py-2">
+        <span
+          ref={sidebarGlidePillRef}
+          aria-hidden="true"
+          className={`tab-pill-glide rounded-[6px] border ${mainBarPillClass}`}
+        />
         <div className="mt-1 mb-2 h-11 w-11 flex items-center justify-center">
           <img src={rLogo} alt="R logo" className="w-9 h-9 object-contain shrink-0" />
         </div>
 
         <button
           type="button"
+          data-tab-pill-key="files"
           onClick={handleFilesOverlayToggle}
           className={`lateral-bar-action h-10 w-10 rounded-[6px] inline-flex items-center justify-center border transition-colors ${isFilesOverlayOpen
             ? mainBarActiveClass
@@ -47323,6 +48866,7 @@ except Exception as _ngr_error:
 
         <button
           type="button"
+          data-tab-pill-key="data-explorer"
           onClick={handleDataExplorerIconClick}
           disabled={!hasLoadedDataset && !isDatasetSwitching}
           className={`lateral-bar-action relative mt-2 h-10 w-10 rounded-[6px] inline-flex items-center justify-center border text-[11px] font-bold uppercase tracking-[0.03em] transition-colors ${showViewer
@@ -47348,17 +48892,12 @@ except Exception as _ngr_error:
         <div className="flex flex-1 flex-col items-center gap-1.5 overflow-y-auto custom-scrollbar px-1">
           {lateralPanelItems.filter((item) => item.key !== 'files').map((item) => {
             const ItemIcon = item.icon;
-            const isActive = item.key === 'plots'
-              ? isPlotsOverlayOpen
-              : item.key === 'plot_editor'
-                ? Boolean(selectedImage && !selectedImage.galleryEmbedded)
-              : item.key === 'terminal'
-                ? showCliTerminal
-              : isLateralPanelOpen && activeLateralPanel === item.key;
+            const isActive = isLateralItemActive(item.key);
             return (
               <div key={item.key} className="relative">
                 <button
                   type="button"
+                  data-tab-pill-key={item.key}
                   onClick={() => {
                     if (item.key === 'terminal') {
                       setIsLateralPanelOpen(false);

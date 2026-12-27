@@ -2041,9 +2041,9 @@ export default function DataExplorerAIAgent({
             scrollBehavior: 'auto'
           }}
         >
-          {/* Empty state – opacity-25, centered, single line */}
+          {/* Empty state – dimmed, centered, single line */}
           {messages.length === 0 && (
-            <div className="flex flex-col items-center justify-center h-full gap-3 select-none" style={{ opacity: 0.25 }}>
+            <div className="flex flex-col items-center justify-center h-full gap-3 select-none" style={{ opacity: 0.85 }}>
               <span className="text-[11px] font-medium tracking-wide text-zinc-400">
                 {chatMode === 'free'
                   ? systemPrompt ? 'Ask for a complete FastQC module review…' : additionalContext ? 'Ask about the supplied report…' : 'Chat freely with the AI — no data context sent…'
@@ -2206,6 +2206,7 @@ export default function DataExplorerAIAgent({
           height: 100%;
           min-height: 0;
           overflow: hidden;
+          color: #f5f5f5;
           font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
@@ -2266,17 +2267,17 @@ export default function DataExplorerAIAgent({
           white-space: nowrap;
           transition: background-color .15s ease, color .15s ease;
           background: transparent;
-          color: #8c8c8c;
+          color: #c4c4c4;
         }
         .de-ai-agent .de-ai-src-btn.active {
           border-color: transparent;
           background: #262626;
-          color: #f0f0f0;
+          color: #ffffff;
           box-shadow: none;
         }
         .de-ai-agent .de-ai-src-btn:hover {
           background: #222222;
-          color: #ececec;
+          color: #ffffff;
         }
         .de-ai-agent .de-ai-provider-panel { animation: de-ai-provider-slide-down .15s ease-out; }
         @keyframes de-ai-provider-slide-down {
@@ -2303,7 +2304,7 @@ export default function DataExplorerAIAgent({
           padding: 9px 16px;
           background: #262626 !important;
           border: 1px solid rgba(255,255,255,0.06) !important;
-          color: #f4f4f5 !important;
+          color: #ffffff !important;
           box-shadow: none;
           font-size: 12px;
           line-height: 1.5;
@@ -2318,12 +2319,12 @@ export default function DataExplorerAIAgent({
           background: transparent !important;
           border: 0 !important;
           box-shadow: none;
-          color: #f4f4f5 !important;
+          color: #ffffff !important;
         }
         .de-ai-agent .ai-agent-bubble-text {
           font-size: 12px;
           line-height: 1.6;
-          color: #e4e4e7;
+          color: #f5f5f5;
           white-space: pre-wrap;
           word-break: break-words;
         }
@@ -2335,7 +2336,7 @@ export default function DataExplorerAIAgent({
           padding: 12px;
           background: #141414 !important;
           border: 1px solid #262626 !important;
-          color: #a1a1aa !important;
+          color: #e5e5e5 !important;
           font-size: 11px;
           font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
           white-space: pre-wrap;
@@ -2351,12 +2352,12 @@ export default function DataExplorerAIAgent({
           border: 0;
           background: transparent;
           cursor: pointer;
-          color: #71717a;
+          color: #b0b0b0;
           font-size: 12px;
           margin-bottom: 6px;
           transition: color .15s;
         }
-        .de-ai-agent .ai-agent-thought-row:hover { color: #e4e4e7; }
+        .de-ai-agent .ai-agent-thought-row:hover { color: #ffffff; }
         .de-ai-agent .ai-agent-thought-row svg { transition: transform .2s ease; }
         .de-ai-agent .ai-agent-thought-row svg.is-expanded { transform: rotate(90deg); }
         .de-ai-agent .ai-agent-thought-detail {
@@ -2365,7 +2366,7 @@ export default function DataExplorerAIAgent({
           border: 1px solid #262626;
           border-radius: 12px;
           background: #141414;
-          color: #d4d4d8;
+          color: #f5f5f5;
           font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
           white-space: pre-wrap;
         }
@@ -2376,7 +2377,7 @@ export default function DataExplorerAIAgent({
           align-items: center;
           gap: 10px;
           margin-top: 10px;
-          color: #71717a;
+          color: #b0b0b0;
           font-size: 11px;
         }
         .de-ai-agent .ai-agent-message-footer button {
@@ -2389,12 +2390,12 @@ export default function DataExplorerAIAgent({
           border: 0;
           border-radius: 5px;
           background: transparent;
-          color: #71717a;
+          color: #b0b0b0;
           cursor: pointer;
         }
         .de-ai-agent .ai-agent-message-footer button:hover {
-          background: #27272a;
-          color: #d4d4d8;
+          background: #262626;
+          color: #ffffff;
         }
 
         /* Action badges */
@@ -2406,9 +2407,9 @@ export default function DataExplorerAIAgent({
           gap: 8px;
           padding: 7px 11px;
           border-radius: 8px;
-          border: 1px dashed #3f3f46;
+          border: 1px dashed #333333;
           background: #1c1c1c;
-          color: #d4d4d8;
+          color: #f5f5f5;
           font-size: 11px;
         }
         .de-ai-agent .ai-agent-action-badge.applied {
@@ -2426,7 +2427,7 @@ export default function DataExplorerAIAgent({
           border-radius: 6px;
           border: 1px solid #484848;
           background: #383838;
-          color: #f0f0f0;
+          color: #ffffff;
           font-size: 10px;
           font-weight: 700;
           cursor: pointer;
@@ -2444,12 +2445,12 @@ export default function DataExplorerAIAgent({
           opacity: .5;
           transition: opacity .15s;
           border-radius: 3px;
-          color: #a1a1aa;
+          color: #d4d4d4;
           font-size: 14px;
           line-height: 1;
         }
         .de-ai-agent .ai-agent-action-dismiss:hover { opacity: 1; }
-        .de-ai-agent .ai-agent-thinking-text { color: #71717a; }
+        .de-ai-agent .ai-agent-thinking-text { color: #b0b0b0; }
 
         /* Image attachment in messages */
         .de-ai-agent .ai-agent-image-attachment {
@@ -2472,6 +2473,51 @@ export default function DataExplorerAIAgent({
         .de-ai-agent .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
         .de-ai-agent .custom-scrollbar::-webkit-scrollbar-thumb { background: #2e2e2e; border-radius: 4px; }
         .de-ai-agent .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+
+        /* ── Cursor Dark + white typography (provider config, empty state, composer) ── */
+        .de-ai-agent [class~="text-zinc-100"] { color: #ffffff !important; }
+        .de-ai-agent [class~="text-zinc-200"] { color: #f5f5f5 !important; }
+        .de-ai-agent [class~="text-zinc-300"] { color: #e5e5e5 !important; }
+        .de-ai-agent [class~="text-zinc-400"] { color: #d4d4d4 !important; }
+        .de-ai-agent [class~="text-zinc-500"] { color: #b0b0b0 !important; }
+        .de-ai-agent [class~="text-rose-300"] { color: #fca5a5 !important; }
+        .de-ai-agent [class~="text-emerald-300"] { color: #86efac !important; }
+        .de-ai-agent [class~="text-[#8c8c8c]"] { color: #c4c4c4 !important; }
+        .de-ai-agent [class~="text-[#f0f0f0]"] { color: #ffffff !important; }
+        .de-ai-agent [class~="text-[#d4d4d4]"] { color: #f5f5f5 !important; }
+        .de-ai-agent [class~="text-[#858585]"] { color: #b0b0b0 !important; }
+        .de-ai-agent [class~="text-[#737373]"] { color: #a3a3a3 !important; }
+        .de-ai-agent [class~="placeholder:text-zinc-500"]::placeholder { color: #808080 !important; opacity: 1 !important; }
+        .de-ai-agent [class~="hover:text-zinc-200"]:hover { color: #ffffff !important; }
+        .de-ai-agent [class~="hover:text-[#ececec]"]:hover { color: #ffffff !important; }
+        .de-ai-agent [class~="bg-zinc-900"] { background-color: #181818 !important; }
+        .de-ai-agent [class~="bg-zinc-900/90"] { background-color: #181818 !important; }
+        .de-ai-agent [class~="bg-zinc-800"] { background-color: #262626 !important; }
+        .de-ai-agent [class~="bg-zinc-800/60"] { background-color: #1f1f1f !important; }
+        .de-ai-agent [class~="bg-zinc-700"] { background-color: #2d2d2d !important; }
+        .de-ai-agent [class~="hover:bg-zinc-700"]:hover { background-color: #2e2e2e !important; }
+        .de-ai-agent [class~="hover:bg-zinc-800"]:hover { background-color: #2a2a2a !important; }
+        .de-ai-agent [class~="hover:bg-zinc-800/40"]:hover { background-color: #222222 !important; }
+        .de-ai-agent [class~="hover:bg-[#222222]"]:hover { background-color: #2a2a2a !important; }
+        .de-ai-agent [class~="border-zinc-800"] { border-color: #242424 !important; }
+        .de-ai-agent [class~="border-zinc-700"] { border-color: #2a2a2a !important; }
+        .de-ai-agent [class~="border-zinc-700/80"] { border-color: #2a2a2a !important; }
+        .de-ai-agent [class~="border-zinc-600"] { border-color: #454545 !important; }
+        .de-ai-agent [class~="border-zinc-500"] { border-color: #525252 !important; }
+        .de-ai-agent [class~="focus:border-zinc-500"]:focus { border-color: #525252 !important; }
+        .de-ai-agent [class~="bg-cyan-400"] { background-color: #d4d4d4 !important; }
+        .de-ai-agent [class~="shadow-sm"] { box-shadow: none !important; }
+        .de-ai-agent [class~="rounded-lg"] { border-radius: 6px !important; }
+        .de-ai-agent [class~="rounded-md"] { border-radius: 5px !important; }
+        .de-ai-agent .de-ai-provider-panel {
+          background: #161616 !important;
+          border-color: #242424 !important;
+          color: #f5f5f5 !important;
+        }
+        .de-ai-agent .de-ai-provider-panel [class~="bg-zinc-800"] { background-color: #262626 !important; }
+        .de-ai-agent .de-ai-provider-panel [class~="bg-zinc-800/60"] { background-color: #1f1f1f !important; }
+        .de-ai-agent .de-ai-provider-panel [class~="bg-zinc-900"] { background-color: #181818 !important; }
+        .de-ai-agent .de-ai-provider-panel [class~="hover:bg-zinc-700"]:hover { background-color: #2e2e2e !important; }
       `}</style>
     </div>
   );

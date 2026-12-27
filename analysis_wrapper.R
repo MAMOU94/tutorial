@@ -1666,6 +1666,26 @@ resolve_plot_element_flag <- function(labels_cfg, element_key, default = TRUE) {
   isTRUE(default)
 }
 
+resolve_plot_legend_symbol_shape <- function(symbol) {
+  normalized <- tolower(trimws(as.character(symbol)[1]))
+  if (length(normalized) == 0 || is.na(normalized) || !nzchar(normalized)) normalized <- "circle"
+  normalized <- gsub("[[:space:]-]+", "_", normalized)
+  if (normalized %in% c("arrow_down", "downarrow", "arrowdown", "down_triangle", "downward_arrow", "downwards_arrow")) {
+    normalized <- "down_arrow"
+  }
+  switch(
+    normalized,
+    square = 15,
+    diamond = 18,
+    triangle = 17,
+    down_arrow = 25,
+    plus = 3,
+    cross = 4,
+    circle = 16,
+    16
+  )
+}
+
 resolve_plot_legend_item_style <- function(labels_cfg, analysis_key) {
   first_value <- function(value, fallback = "") {
     text <- if (is.null(value) || length(value) == 0) "" else trimws(as.character(value[1]))
@@ -1679,8 +1699,8 @@ resolve_plot_legend_item_style <- function(labels_cfg, analysis_key) {
     if (!identical(item_key, analysis_key) || !parse_logical_flag(item$enabled, TRUE)) next
     mark_type <- tolower(first_value(item$mark_type, "point"))
     if (!mark_type %in% c("point", "line", "box", "boxplot", "boxplot_solid", "fill")) mark_type <- "point"
-    symbol <- tolower(first_value(item$symbol, "circle"))
-    shape <- switch(symbol, square = 15, diamond = 18, triangle = 17, plus = 3, cross = 4, circle = 16, 16)
+    symbol <- first_value(item$symbol, "circle")
+    shape <- resolve_plot_legend_symbol_shape(symbol)
     if (identical(mark_type, "box")) shape <- 22
     if (identical(mark_type, "fill")) shape <- 15
     color <- trimws(as.character(if (is.null(item$color)) "" else item$color[1]))
@@ -1793,17 +1813,39 @@ apply_legend_item_style_to_plot <- function(plot, analysis_key, style, color = N
   } else if (identical(style$mark_type, "fill")) {
     if (current_geom == "GeomPoint") layer$aes_params$shape <- 15
   }
+  point_shape <- suppressWarnings(as.numeric(layer$aes_params$shape[1]))
+  if (length(point_shape) == 1 && is.finite(point_shape) && point_shape %in% c(21, 22, 23, 24, 25)) {
+    if (is.null(layer$aes_params$fill) && !is.null(layer$aes_params$colour)) {
+      layer$aes_params$fill <- layer$aes_params$colour
+    }
+    mapping_is_empty <- function(value) is.null(value) || inherits(value, "waiver") || length(value) == 0
+    layer_fill_mapping <- if (mapping_is_empty(layer$mapping)) NULL else layer$mapping$fill
+    plot_fill_mapping <- if (mapping_is_empty(plot$mapping)) NULL else plot$mapping$fill
+    if (is.null(layer_fill_mapping) && is.null(plot_fill_mapping)) {
+      color_mapping <- if (mapping_is_empty(layer$mapping)) NULL else layer$mapping$colour
+      if (is.null(color_mapping) && !mapping_is_empty(layer$mapping)) color_mapping <- layer$mapping$color
+      if (is.null(color_mapping) && !mapping_is_empty(plot$mapping)) color_mapping <- plot$mapping$colour
+      if (is.null(color_mapping) && !mapping_is_empty(plot$mapping)) color_mapping <- plot$mapping$color
+      if (!is.null(color_mapping)) {
+        if (mapping_is_empty(layer$mapping)) layer$mapping <- ggplot2::aes()
+        layer$mapping$fill <- color_mapping
+      }
+    }
+  }
   plot$layers[[target_indexes]] <- layer
   plot
 }
 
-apply_legend_item_symbol_to_plot <- function(plot) {
+apply_legend_item_symbol_to_plot <- function(plot, use_fill = FALSE) {
   if (is.null(plot$layers)) return(plot)
   for (index in seq_along(plot$layers)) {
     layer <- plot$layers[[index]]
     if (!identical(class(layer$geom)[1], "GeomPoint")) next
     layer_mapping <- layer$mapping
     plot_mapping <- plot$mapping
+    mapping_is_empty <- function(value) is.null(value) || inherits(value, "waiver") || length(value) == 0
+    if (mapping_is_empty(layer_mapping)) layer_mapping <- list()
+    if (mapping_is_empty(plot_mapping)) plot_mapping <- list()
     # A layer can define its own x/y mappings and still inherit color grouping
     # from the plot. Resolve each grouping aesthetic independently so that
     # local mappings do not hide inherited color/fill mappings.
@@ -1814,8 +1856,11 @@ apply_legend_item_symbol_to_plot <- function(plot) {
     if (is.null(group_mapping)) group_mapping <- plot_mapping$color
     if (is.null(group_mapping)) group_mapping <- plot_mapping$fill
     if (is.null(group_mapping)) next
-    if (is.null(layer$mapping)) layer$mapping <- ggplot2::aes()
+    if (mapping_is_empty(layer$mapping)) layer$mapping <- ggplot2::aes()
     layer$mapping$shape <- group_mapping
+    if (isTRUE(use_fill) && is.null(layer_mapping$fill) && is.null(plot_mapping$fill)) {
+      layer$mapping$fill <- group_mapping
+    }
     plot$layers[[index]] <- layer
   }
   plot
@@ -2411,6 +2456,7 @@ apply_custom_labels <- function(p, plot_key = "default") {
   legend_analysis_keys <- as.character(legend_item_analysis_keys[legend_keys])
   legend_item_colors <- as.character(legend_item_values[legend_keys])
   valid_group_colors <- !startsWith(legend_analysis_keys, "element::") & !is.na(legend_item_colors) & nzchar(legend_item_colors)
+  group_colors <- stats::setNames(character(0), character(0))
   if (any(valid_group_colors)) {
     group_colors <- setNames(legend_item_colors[valid_group_colors], legend_analysis_keys[valid_group_colors])
     group_labels <- setNames(as.character(legend_item_labels[legend_keys][valid_group_colors]), legend_analysis_keys[valid_group_colors])
@@ -2418,19 +2464,26 @@ apply_custom_labels <- function(p, plot_key = "default") {
     p <- apply_manual_legend_scale(p, source_fill_scale, "fill", group_colors, group_labels, legend_title)
   }
   group_symbol_overrides <- setNames(numeric(0), character(0))
+  element_uses_fill_shape <- FALSE
   for (key in legend_keys) {
     analysis_key_value <- legend_item_analysis_keys[key]
     analysis_key <- if (length(analysis_key_value) > 0 && !is.na(analysis_key_value[1])) as.character(analysis_key_value[1]) else ""
     style <- resolve_plot_legend_item_style(labels_cfg, analysis_key)
     if (startsWith(analysis_key, "element::")) {
       plot_color <- if (!is.null(style) && isTRUE(style$color_override)) legend_item_values[key] else NA_character_
+      if (!is.null(style) && identical(style$mark_type, "point") && style$shape %in% c(21, 22, 23, 24, 25)) {
+        element_uses_fill_shape <- TRUE
+      }
       p <- apply_legend_item_style_to_plot(p, analysis_key, style, plot_color)
     } else if (!is.null(style) && identical(style$mark_type, "point")) {
       group_symbol_overrides[analysis_key] <- style$shape
     }
   }
+  symbol_levels <- character(0)
   if (length(group_symbol_overrides) > 0) {
-    p <- apply_legend_item_symbol_to_plot(p)
+    uses_fill_shape <- any(group_symbol_overrides %in% c(21, 22, 23, 24, 25))
+    can_use_fill_scale <- (uses_fill_shape || element_uses_fill_shape) && (is.null(source_fill_scale) || is_discrete_scale(source_fill_scale))
+    p <- apply_legend_item_symbol_to_plot(p, use_fill = uses_fill_shape && can_use_fill_scale)
     symbol_levels <- unique(c(
       get_scale_levels(source_shape_scale),
       get_scale_levels(source_colour_scale),
@@ -2448,6 +2501,23 @@ apply_custom_labels <- function(p, plot_key = "default") {
       p + ggplot2::scale_shape_manual(values = default_shapes, limits = symbol_levels, drop = FALSE, guide = "none"),
       error = function(e) p
     )
+  }
+  uses_fill_shape <- element_uses_fill_shape || (length(group_symbol_overrides) > 0 && any(group_symbol_overrides %in% c(21, 22, 23, 24, 25)))
+  if (uses_fill_shape && is.null(source_fill_scale)) {
+    fill_levels <- unique(c(
+      symbol_levels,
+      get_scale_levels(source_shape_scale),
+      get_scale_levels(source_colour_scale),
+      get_scale_levels(source_fill_scale)
+    ))
+    fill_levels <- fill_levels[nzchar(fill_levels)]
+    if (length(fill_levels) > 0) {
+      fill_values <- build_manual_scale_values(source_colour_scale, fill_levels, group_colors)
+      p <- tryCatch(
+        p + ggplot2::scale_fill_manual(values = fill_values, limits = fill_levels, drop = FALSE, guide = "none"),
+        error = function(e) p
+      )
+    }
   }
   legend_item_values <- legend_item_values[legend_keys]
   p <- p + ggplot2::theme(legend.position = "none")
@@ -2495,7 +2565,7 @@ apply_custom_labels <- function(p, plot_key = "default") {
       if (identical(item$mark_type, "box")) return(22)
       if (identical(item$mark_type, "fill")) return(15)
       symbol <- if (is.null(item$symbol)) "circle" else item$symbol
-      switch(symbol, square = 15, diamond = 18, triangle = 17, plus = 3, cross = 4, circle = 16, 16)
+      resolve_plot_legend_symbol_shape(symbol)
     }
     line_type_for_key <- function(key) {
       item <- legend_item_configs[[key]]

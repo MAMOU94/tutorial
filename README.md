@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="react-app/src/assets/r-logo.png" alt="NGR application logo" width="420" />
+</p>
+
 # NGR Application
 
 NGR is a desktop application for preparing datasets, running statistical analyses, building visualizations, and working with R, Python, and AI-assisted research tools. It combines an Electron desktop shell with a React interface, R analysis workers, and Python utilities.

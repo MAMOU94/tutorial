@@ -15915,6 +15915,2146 @@ export default function DataExplorer({
         .data-explorer-ayu-theme .floating-tool-window ::-webkit-scrollbar-thumb:hover {
           background: #404040;
         }
+
+        /* ══ Cursor Dark redesign — Data Quality, Select, Clean & Columns panels ══
+           Neutral Cursor Dark surfaces (#141414 / #161616 / #181818 / #1c1c1c),
+           hairline borders (#242424 / #262626 / #2a2a2a), flat 4–6px radii and
+           quiet monochrome states. Structure and layout are intentionally unchanged. */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns {
+          --floating-window-bg: #161616 !important;
+          --floating-window-bg-strong: #141414 !important;
+          --floating-window-section: #181818 !important;
+          --floating-window-border: #262626 !important;
+          --floating-window-border-strong: #3a3a3a !important;
+          --floating-window-text: #ffffff !important;
+          --floating-window-muted: #c4c4c4 !important;
+          --floating-window-accent: #f5f5f5 !important;
+          --floating-window-accent-soft: #262626 !important;
+          --floating-window-hover: #222222 !important;
+          --floating-window-active: #2a2a2a !important;
+          background: #161616 !important;
+          background-image: none !important;
+          border: 1px solid #262626 !important;
+          border-radius: 8px !important;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+          color: #f5f5f5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows::before,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection::before,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean::before,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns::before,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows::after,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection::after,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean::after,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns::after {
+          display: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .floating-tool-window-header,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .floating-tool-window-header,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .floating-tool-window-header,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .floating-tool-window-header {
+          background: #141414 !important;
+          background-image: none !important;
+          border-bottom: 1px solid #242424 !important;
+          border-radius: 8px 8px 0 0 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .floating-tool-window-body,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .floating-tool-window-body,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .floating-tool-window-body,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .floating-tool-window-body {
+          background: #161616 !important;
+          background-image: none !important;
+          border-color: #242424 !important;
+          color: #f5f5f5 !important;
+          border-radius: 0 0 8px 8px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .floating-tool-window-icon,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .floating-tool-window-icon,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .floating-tool-window-icon,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .floating-tool-window-icon {
+          background: #1f1f1f !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 6px !important;
+          color: #d4d4d4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .floating-tool-window-icon {
+          background: #241919 !important;
+          border-color: #3b2626 !important;
+          color: #f87171 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .floating-tool-window-copy strong,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .floating-tool-window-copy strong,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .floating-tool-window-copy strong,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .floating-tool-window-copy strong {
+          color: #ffffff !important;
+          font-family: inherit !important;
+          font-size: 12px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.01em !important;
+          text-transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .floating-tool-window-copy span,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .floating-tool-window-copy span,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .floating-tool-window-copy span,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .floating-tool-window-copy span {
+          color: #a3a3a3 !important;
+          font-size: 10.5px !important;
+          font-weight: 400 !important;
+          line-height: 1.4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .floating-tool-window-close,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .floating-tool-window-close,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .floating-tool-window-close,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .floating-tool-window-close {
+          width: 24px !important;
+          height: 24px !important;
+          min-width: 24px !important;
+          min-height: 24px !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          border: 1px solid transparent !important;
+          border-radius: 5px !important;
+          background: transparent !important;
+          color: #c4c4c4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .floating-tool-window-close svg,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .floating-tool-window-close svg,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .floating-tool-window-close svg,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .floating-tool-window-close svg {
+          stroke: currentColor !important;
+          opacity: 1 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .floating-tool-window-close:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .floating-tool-window-close:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .floating-tool-window-close:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .floating-tool-window-close:hover {
+          background: #222222 !important;
+          border-color: #2e2e2e !important;
+          color: #ffffff !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .floating-tool-window-grip,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .floating-tool-window-grip,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .floating-tool-window-grip,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .floating-tool-window-grip {
+          opacity: 0.18 !important;
+        }
+
+        /* Shared inner hierarchy */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-menu-section,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .toolbar-menu-section,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .toolbar-menu-section,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .toolbar-menu-section {
+          background: #181818 !important;
+          background-image: none !important;
+          border: 1px solid #262626 !important;
+          border-radius: 6px !important;
+          color: #f5f5f5 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-menu-label,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .toolbar-menu-label,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .toolbar-menu-label,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .toolbar-menu-label {
+          color: #c4c4c4 !important;
+          font-family: inherit !important;
+          font-size: 10px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.08em !important;
+          text-transform: uppercase !important;
+          margin-bottom: 6px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-menu-copy,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .toolbar-menu-copy,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .toolbar-menu-copy,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .toolbar-menu-copy {
+          color: #c4c4c4 !important;
+          font-size: 11px !important;
+          font-weight: 400 !important;
+          line-height: 1.5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .group-controls-hint,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-controls-hint,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .group-controls-hint,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .group-controls-hint {
+          color: #a3a3a3 !important;
+          font-size: 10px !important;
+          font-weight: 400 !important;
+          line-height: 1.45 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .group-controls-label,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .control-label {
+          color: #b0b0b0 !important;
+          font-size: 9.5px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.06em !important;
+          text-transform: uppercase !important;
+        }
+
+        /* Shared buttons, chips & icon buttons */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .control-btn,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .control-btn,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .control-btn,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .control-btn,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .columns-flyout-link,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .columns-flyout-link,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .columns-flyout-link,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-link,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .group-chip,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-chip,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .group-chip,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .group-chip {
+          background: #202020 !important;
+          background-image: none !important;
+          border: 1px solid #2e2e2e !important;
+          border-radius: 5px !important;
+          color: #e5e5e5 !important;
+          font-family: inherit !important;
+          font-size: 11px !important;
+          font-weight: 500 !important;
+          box-shadow: none !important;
+          text-shadow: none !important;
+          transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .control-btn:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .control-btn:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .control-btn:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .control-btn:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .columns-flyout-link:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .columns-flyout-link:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .columns-flyout-link:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-link:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .group-chip:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-chip:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .group-chip:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .group-chip:hover {
+          background: #292929 !important;
+          border-color: #3a3a3a !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .control-btn.is-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .control-btn.is-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .control-btn.is-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .control-btn.is-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .group-chip-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-chip-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .group-chip-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .group-chip-active {
+          background: #2d2d2d !important;
+          border-color: #474747 !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .control-btn:disabled,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .control-btn:disabled,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .control-btn:disabled,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .control-btn:disabled,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .columns-flyout-link:disabled,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .columns-flyout-link:disabled,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .columns-flyout-link:disabled,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-link:disabled {
+          background: #1b1b1b !important;
+          border-color: #262626 !important;
+          color: #5c5c5c !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-column-icon-btn {
+          background: #202020 !important;
+          border: 1px solid #2e2e2e !important;
+          border-radius: 4px !important;
+          color: #d4d4d4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-column-icon-btn:hover {
+          background: #2a2a2a !important;
+          border-color: #3c3c3c !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-column-icon-btn:disabled {
+          background: #1b1b1b !important;
+          border-color: #262626 !important;
+          color: #5c5c5c !important;
+        }
+
+        /* Inputs, custom selects & dropdown lists */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows input,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection input,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean input,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns input,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows select,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection select,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean select,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns select,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-trigger,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-trigger,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-trigger,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-trigger,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-trigger-r,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-trigger-r,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-trigger-r,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-trigger-r {
+          background: #1b1b1b !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+          font-weight: 500 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-trigger:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-trigger:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-trigger:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-trigger:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-trigger-r:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-trigger-r:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-trigger-r:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-trigger-r:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-trigger.is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-trigger.is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-trigger.is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-trigger.is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-trigger-r.is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-trigger-r.is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-trigger-r.is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-trigger-r.is-open {
+          background: #222222 !important;
+          border-color: #404040 !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-select-compact {
+          background: transparent !important;
+          border: none !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-chevron,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-chevron,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-chevron,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-chevron {
+          color: #b0b0b0 !important;
+          opacity: 1 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-trigger.is-open .ayu-select-chevron,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-trigger.is-open .ayu-select-chevron,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-trigger.is-open .ayu-select-chevron,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-trigger.is-open .ayu-select-chevron {
+          color: #f5f5f5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-panel,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-panel,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-panel,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-panel {
+          background: #141414 !important;
+          border: 1px solid #262626 !important;
+          border-radius: 6px !important;
+          box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65) !important;
+          padding: 4px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-panel-secondary-head,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-panel-secondary-head,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-panel-secondary-head,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-panel-secondary-head {
+          background: #141414 !important;
+          border-bottom-color: #242424 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-panel-secondary-title,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-panel-secondary-title,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-panel-secondary-title,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-panel-secondary-title {
+          color: #d4d4d4 !important;
+          font-size: 10px !important;
+          font-weight: 600 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-item,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-item,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-item,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-item {
+          background: transparent !important;
+          border-radius: 4px !important;
+          color: #d4d4d4 !important;
+          font-size: 11.5px !important;
+          font-weight: 400 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-item:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-item:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-item:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-item:hover {
+          background: #1f1f1f !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .ayu-select-item.is-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .ayu-select-item.is-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .ayu-select-item.is-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .ayu-select-item.is-active {
+          background: #262626 !important;
+          color: #ffffff !important;
+          font-weight: 500 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows input:focus,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection input:focus,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean input:focus,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns input:focus {
+          border-color: #404040 !important;
+          outline: none !important;
+          box-shadow: none !important;
+        }
+
+        /* ── Data Quality panel ── */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-dataset-mini-table-wrap {
+          border-radius: 5px;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-dataset-mini-table {
+          font-family: inherit !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-dataset-mini-table th,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-dataset-mini-table td {
+          border: 1px solid #2a2a2a !important;
+          font-family: inherit !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-dataset-mini-table thead th {
+          background: #141414 !important;
+          color: #c4c4c4 !important;
+          font-size: 9px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.06em !important;
+          text-transform: uppercase !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-dataset-mini-table tbody th {
+          background: #141414 !important;
+          color: #c4c4c4 !important;
+          font-size: 10.5px !important;
+          font-weight: 500 !important;
+          letter-spacing: 0 !important;
+          text-transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-dataset-mini-table tbody td {
+          background: #1c1c1c !important;
+          color: #ffffff !important;
+          font-size: 12px !important;
+          font-weight: 500 !important;
+          font-variant-numeric: tabular-nums;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-meter {
+          background: #222222 !important;
+          border: 1px solid #2e2e2e !important;
+          border-radius: 999px !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-meter-complete {
+          background: linear-gradient(90deg, #2e7d55 0%, #43a36f 100%) !important;
+          border-radius: inherit !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-legend {
+          color: #d4d4d4 !important;
+          font-size: 11px !important;
+          font-weight: 400 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-legend strong {
+          color: #ffffff !important;
+          font-weight: 600 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-legend small {
+          color: #a3a3a3 !important;
+          font-size: 10px !important;
+          font-weight: 400 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-stat-card {
+          background: #1c1c1c !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 6px !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+          transition: background-color 120ms ease, border-color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-stat-card:hover {
+          background: #202020 !important;
+          border-color: #343434 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-stat-label {
+          color: #b0b0b0 !important;
+          font-size: 9.5px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.06em !important;
+          text-transform: uppercase !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-stat-card strong {
+          color: #ffffff !important;
+          font-weight: 600 !important;
+          font-variant-numeric: tabular-nums;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-stat-meta {
+          color: #a3a3a3 !important;
+          font-size: 10px !important;
+          font-weight: 400 !important;
+          white-space: normal !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-item {
+          background: #1c1c1c !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          color: #f5f5f5 !important;
+          box-shadow: none !important;
+          padding: 8px 10px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-item:hover {
+          background: #202020 !important;
+          border-color: #343434 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-copy strong {
+          color: #ffffff !important;
+          font-size: 11.5px !important;
+          font-weight: 500 !important;
+          line-height: 1.35 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-copy span {
+          color: #c4c4c4 !important;
+          font-size: 10.5px !important;
+          font-weight: 400 !important;
+          line-height: 1.35 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-jump {
+          min-height: 26px !important;
+          padding: 4px 8px !important;
+          background: #242424 !important;
+          background-image: none !important;
+          border: 1px solid #303030 !important;
+          border-radius: 4px !important;
+          color: #f5f5f5 !important;
+          font-family: inherit !important;
+          font-size: 10.5px !important;
+          font-weight: 500 !important;
+          box-shadow: none !important;
+          transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-jump:hover {
+          background: #2e2e2e !important;
+          border-color: #3f3f3f !important;
+          color: #ffffff !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-rows .toolbar-quality-empty,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .toolbar-quality-empty,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .toolbar-quality-empty,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .toolbar-quality-empty {
+          padding: 10px 12px !important;
+          background: #141414 !important;
+          background-image: none !important;
+          border: 1px dashed #2a2a2a !important;
+          border-radius: 5px !important;
+          color: #b0b0b0 !important;
+          font-size: 11px !important;
+          font-weight: 400 !important;
+          line-height: 1.5 !important;
+          box-shadow: none !important;
+        }
+
+        /* ── Select (Selection) panel ── */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .segmented-group {
+          background: #1b1b1b !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .segmented-group .control-btn {
+          background: transparent !important;
+          background-image: none !important;
+          border: 1px solid transparent !important;
+          border-radius: 4px !important;
+          color: #d4d4d4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .segmented-group .control-btn:hover {
+          background: #242424 !important;
+          border-color: transparent !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .segmented-group .control-btn.is-active,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .segmented-group .control-btn.is-active:hover {
+          background: #2d2d2d !important;
+          border-color: transparent !important;
+          color: #ffffff !important;
+          box-shadow: inset 0 0 0 1px #3f3f3f !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .selection-stepper .segmented-label {
+          color: #b0b0b0 !important;
+          font-size: 9.5px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.06em !important;
+          text-transform: uppercase !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .selection-stepper .selection-input {
+          width: 44px !important;
+          background: #141414 !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 4px !important;
+          color: #ffffff !important;
+          font-size: 11px !important;
+          font-weight: 500 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .selection-summary {
+          color: #b0b0b0 !important;
+          font-size: 10.5px !important;
+          font-weight: 400 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .selection-summary-strong {
+          color: #ffffff !important;
+          font-weight: 600 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-chip {
+          border-radius: 4px !important;
+          padding: 5px 9px !important;
+          font-size: 10.5px !important;
+          font-weight: 500 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-column-compact-item {
+          background: #141414 !important;
+          border: 1px solid #262626 !important;
+          border-radius: 5px !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-column-compact-name {
+          color: #f5f5f5 !important;
+          font-size: 11px !important;
+          font-weight: 500 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-column-compact-meta {
+          background: #1f1f1f !important;
+          border: 1px solid #2c2c2c !important;
+          border-radius: 3px !important;
+          color: #d4d4d4 !important;
+          font-size: 9.5px !important;
+          font-weight: 500 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-selection .group-column-compact-meta-numeric {
+          background: #1c211d !important;
+          border-color: #2f3a31 !important;
+          color: #a3bfa8 !important;
+        }
+
+        /* ── Clean panel ── */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .control-btn {
+          min-height: 30px !important;
+          padding: 5px 10px !important;
+          font-size: 11px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-actions-title {
+          color: #d4d4d4 !important;
+          font-family: inherit !important;
+          font-size: 10px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.08em !important;
+          text-transform: uppercase !important;
+          margin-bottom: 4px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-actions-title svg {
+          color: #b0b0b0 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-row-selection-toolbar .control-btn {
+          min-height: 26px !important;
+          padding: 4px 9px !important;
+          font-size: 10.5px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-row-selection-summary {
+          color: #b0b0b0 !important;
+          font-size: 10px !important;
+          font-weight: 500 !important;
+          letter-spacing: 0.04em !important;
+          text-transform: uppercase !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-missing-row-item {
+          background: #1c1c1c !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          color: #f5f5f5 !important;
+          box-shadow: none !important;
+          padding: 7px 9px !important;
+          font-family: inherit !important;
+          font-size: 11px !important;
+          font-weight: 500 !important;
+          transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-row-picker:hover {
+          background: #222222 !important;
+          border-color: #363636 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-row-picker.is-selected {
+          background: #2a2a2a !important;
+          border-color: #464646 !important;
+          color: #ffffff !important;
+          box-shadow: inset 2px 0 0 #f5f5f5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-missing-row-name {
+          color: #ffffff !important;
+          font-size: 11px !important;
+          font-weight: 500 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-row-picker.is-selected .clean-missing-row-name {
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-missing-row-meta {
+          color: #b0b0b0 !important;
+          font-size: 10px !important;
+          font-weight: 400 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-row-picker.is-selected .clean-missing-row-meta {
+          color: #d4d4d4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .control-group .group-select {
+          width: 100% !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-panel-actions .clean-actions-run-btn {
+          min-height: 34px !important;
+          padding: 6px 12px !important;
+          background: #2b1a1a !important;
+          background-image: none !important;
+          border: 1px solid #4a2a2a !important;
+          border-radius: 5px !important;
+          color: #f0b4b4 !important;
+          font-family: inherit !important;
+          font-size: 11.5px !important;
+          font-weight: 600 !important;
+          box-shadow: none !important;
+          transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-panel-actions .clean-actions-run-btn:hover:not(:disabled) {
+          background: #3a2020 !important;
+          border-color: #5e3232 !important;
+          color: #fecaca !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-panel-actions .clean-actions-run-btn:active:not(:disabled) {
+          background: #452424 !important;
+          border-color: #6a3a3a !important;
+          color: #fee2e2 !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-clean .clean-panel-actions .clean-actions-run-btn:disabled {
+          background: #1b1818 !important;
+          border-color: #2a2323 !important;
+          color: #756363 !important;
+          box-shadow: none !important;
+          cursor: not-allowed !important;
+        }
+
+        /* ── Columns panel ── */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-link {
+          min-height: 28px !important;
+          padding: 5px 9px !important;
+          border-radius: 4px !important;
+          font-size: 10.5px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-meta {
+          color: #b0b0b0 !important;
+          font-size: 10.5px !important;
+          font-weight: 400 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-grid {
+          gap: 6px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip {
+          background: #1c1c1c !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 6px !important;
+          color: #f5f5f5 !important;
+          box-shadow: none !important;
+          padding: 9px 10px !important;
+          transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip:hover {
+          background: #222222 !important;
+          border-color: #363636 !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip.is-selected {
+          background: #262626 !important;
+          border-color: #454545 !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip.is-selected:hover {
+          background: #2e2e2e !important;
+          border-color: #525252 !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip[class*="ring-"] {
+          box-shadow: 0 0 0 1px #6b6b6b !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip > svg:first-child {
+          color: #9a9a9a !important;
+          opacity: 1 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip:hover > svg:first-child {
+          color: #d4d4d4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip > svg + div {
+          width: 14px !important;
+          height: 14px !important;
+          background: #141414 !important;
+          border: 1px solid #3a3a3a !important;
+          border-radius: 3px !important;
+          box-shadow: none !important;
+          color: #141414 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip.is-selected > svg + div {
+          background: #ffffff !important;
+          border-color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip > svg + div svg {
+          color: #141414 !important;
+          stroke-width: 2.5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip-label {
+          color: #f5f5f5 !important;
+          font-size: 11.5px !important;
+          font-weight: 500 !important;
+          letter-spacing: 0.01em !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip.is-selected .columns-flyout-chip-label {
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .col-color-input {
+          width: 16px !important;
+          height: 16px !important;
+          border: 1px solid #3a3a3a;
+          border-radius: 4px !important;
+          background: #141414;
+          box-shadow: none !important;
+          padding: 0 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .col-color-clear {
+          width: 16px !important;
+          height: 16px !important;
+          background: #202020 !important;
+          border: 1px solid #333333 !important;
+          border-radius: 4px !important;
+          color: #d4d4d4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .col-color-clear:hover {
+          background: #2c2c2c !important;
+          border-color: #444444 !important;
+          color: #ffffff !important;
+        }
+
+        /* Quiet keyboard focus for the redesigned panels */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer :is(.floating-tool-window-rows, .floating-tool-window-selection, .floating-tool-window-clean, .floating-tool-window-columns) :is(button, input, select):focus-visible {
+          outline: 1px solid #525252 !important;
+          outline-offset: 1px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-columns .columns-flyout-chip:focus-visible {
+          outline: 1px solid #525252 !important;
+          outline-offset: 1px !important;
+        }
+
+        /* ══ Cursor Dark + white typography — Calculations (Summary) & AI Assistant panels ══ */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai {
+          --floating-window-bg: #161616 !important;
+          --floating-window-bg-strong: #141414 !important;
+          --floating-window-section: #181818 !important;
+          --floating-window-border: #262626 !important;
+          --floating-window-border-strong: #3a3a3a !important;
+          --floating-window-text: #ffffff !important;
+          --floating-window-muted: #c4c4c4 !important;
+          --floating-window-accent: #f5f5f5 !important;
+          --floating-window-accent-soft: #262626 !important;
+          --floating-window-hover: #222222 !important;
+          --floating-window-active: #2a2a2a !important;
+          background: #161616 !important;
+          background-image: none !important;
+          border: 1px solid #262626 !important;
+          border-radius: 8px !important;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+          color: #f5f5f5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai {
+          border-top-left-radius: 0 !important;
+          border-top-right-radius: 0 !important;
+          z-index: 1001 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary::before,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary::after,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai::before,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai::after {
+          display: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary .floating-tool-window-header,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-header {
+          background: #141414 !important;
+          background-image: none !important;
+          border-bottom: 1px solid #242424 !important;
+          border-radius: 8px 8px 0 0 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-header {
+          border-radius: 0 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary .floating-tool-window-body,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-body {
+          background: #161616 !important;
+          background-image: none !important;
+          border-color: #242424 !important;
+          border-radius: 0 0 8px 8px !important;
+          color: #f5f5f5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-body {
+          border-radius: 0 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary .floating-tool-window-icon,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-icon {
+          background: #1f1f1f !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 6px !important;
+          color: #d4d4d4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary .floating-tool-window-copy strong,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-copy strong {
+          color: #ffffff !important;
+          font-family: inherit !important;
+          font-size: 12px !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.01em !important;
+          text-transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary .floating-tool-window-copy span,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-copy span {
+          color: #a3a3a3 !important;
+          font-size: 10.5px !important;
+          font-weight: 400 !important;
+          line-height: 1.4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary .floating-tool-window-close,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-close {
+          width: 24px !important;
+          height: 24px !important;
+          min-width: 24px !important;
+          min-height: 24px !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          border: 1px solid transparent !important;
+          border-radius: 5px !important;
+          background: transparent !important;
+          color: #c4c4c4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary .floating-tool-window-close svg,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-close svg {
+          stroke: currentColor !important;
+          opacity: 1 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary .floating-tool-window-close:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-close:hover {
+          background: #222222 !important;
+          border-color: #2e2e2e !important;
+          color: #ffffff !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary .floating-tool-window-grip,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-grip {
+          opacity: 0.18 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-mode-toggle {
+          min-height: 24px !important;
+          height: 24px !important;
+          padding: 0 8px !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          background: #1f1f1f !important;
+          color: #e5e5e5 !important;
+          font-family: inherit !important;
+          font-size: 10.5px !important;
+          font-weight: 500 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-mode-toggle svg {
+          color: #d4d4d4 !important;
+          opacity: 1 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-mode-toggle:hover {
+          border-color: #3a3a3a !important;
+          background: #262626 !important;
+          color: #ffffff !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-mode-toggle:hover svg {
+          color: #ffffff !important;
+        }
+
+        /* AI Assistant inner surfaces and controls (Cursor Dark + white text) */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-agent {
+          background: #161616 !important;
+          color: #f5f5f5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-agent > div.flex-1 > .overflow-y-auto {
+          background: #141414 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-agent .de-ai-provider-panel .overflow-y-auto {
+          background: transparent !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-provider-panel {
+          background: #161616 !important;
+          border-color: #242424 !important;
+          color: #f5f5f5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-provider-panel input,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-provider-panel select,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-provider-panel textarea {
+          background: #1b1b1b !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-provider-panel input:focus,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-provider-panel select:focus,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-provider-panel textarea:focus {
+          border-color: #525252 !important;
+          outline: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-provider-panel input::placeholder,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-provider-panel textarea::placeholder {
+          color: #808080 !important;
+          opacity: 1 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-agent button:hover {
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-agent > div.flex-shrink-0 textarea {
+          background: transparent !important;
+          background-color: transparent !important;
+          background-image: none !important;
+          border: 0 !important;
+          border-radius: 0 !important;
+          box-shadow: none !important;
+          color: #ffffff !important;
+          outline: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-agent > div.flex-shrink-0 textarea::placeholder {
+          color: #808080 !important;
+          opacity: 1 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-agent .custom-scrollbar::-webkit-scrollbar-thumb {
+          background: #2e2e2e !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .de-ai-agent .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+          background: #404040 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer :is(.floating-tool-window-summary, .floating-tool-window-ai) .floating-tool-window-close:focus-visible,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-ai .floating-tool-window-mode-toggle:focus-visible,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-floating-layer .floating-tool-window.floating-tool-window-summary :is(button, select):focus-visible {
+          outline: 1px solid #525252 !important;
+          outline-offset: 1px !important;
+        }
+
+        /* ══ Cursor Dark + white typography — portaled menus & popovers ══ */
+        /* Header text-format dropdown (portaled to body) */
+        .toolbar-menu-panel.text-format-header-panel {
+          background: #161616 !important;
+          background-image: none !important;
+          border: 1px solid #262626 !important;
+          border-radius: 8px !important;
+          padding: 0.75rem !important;
+          color: #f5f5f5 !important;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+          scrollbar-width: thin;
+          scrollbar-color: #3a3a3a #161616;
+        }
+        .text-format-header-panel::-webkit-scrollbar {
+          width: 6px;
+        }
+        .text-format-header-panel::-webkit-scrollbar-track {
+          background: #161616;
+        }
+        .text-format-header-panel::-webkit-scrollbar-thumb {
+          border-radius: 999px;
+          background: #3a3a3a;
+        }
+        .text-format-header-panel .toolbar-menu-label {
+          color: #c4c4c4 !important;
+          font-family: inherit !important;
+          font-size: 0.68rem !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.08em !important;
+          margin-bottom: 0.375rem !important;
+        }
+        .text-format-header-panel .toolbar-menu-section + .toolbar-menu-section {
+          border-top-color: #242424 !important;
+        }
+        .text-format-header-panel .toolbar-menu-item {
+          border: none !important;
+          border-radius: 5px !important;
+          background: transparent !important;
+          color: #e5e5e5 !important;
+          box-shadow: none !important;
+        }
+        .text-format-header-panel .toolbar-menu-item:hover {
+          border: none !important;
+          background: #222222 !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .text-format-header-panel .toolbar-menu-item-active,
+        .text-format-header-panel .toolbar-menu-item-active:hover {
+          border: none !important;
+          background: #262626 !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .text-format-header-panel .toolbar-menu-item:disabled {
+          color: #808080 !important;
+          opacity: 0.6 !important;
+        }
+        .text-format-header-panel [class~="bg-zinc-300"] {
+          background-color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .text-format-header-panel [class~="border-zinc-600"] {
+          border-color: #3a3a3a !important;
+        }
+        .text-format-header-panel [class~="border-zinc-800"] {
+          border-color: #242424 !important;
+        }
+        .toolbar-menu-panel.de-ai-provider-panel.text-format-header-panel input[type="color"] {
+          background: #141414 !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          box-shadow: none !important;
+        }
+        .toolbar-menu-panel.de-ai-provider-panel.text-format-header-panel input[type="text"] {
+          background: #1b1b1b !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .toolbar-menu-panel.de-ai-provider-panel.text-format-header-panel input[type="text"]:focus {
+          border-color: #525252 !important;
+          outline: none !important;
+          box-shadow: none !important;
+        }
+        .toolbar-menu-panel.de-ai-provider-panel.text-format-header-panel input[type="text"]::placeholder {
+          color: #808080 !important;
+          opacity: 1 !important;
+        }
+
+        /* Undo timer menu (portaled to body) */
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] {
+          background: #161616 !important;
+          border: 1px solid #262626 !important;
+          border-radius: 8px !important;
+          color: #f5f5f5 !important;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] > div[class~="bg-[#121212]"] {
+          background: #141414 !important;
+          border-color: #242424 !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] [class~="text-zinc-100"],
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] [class~="text-zinc-300"] {
+          color: #ffffff !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] [class~="text-zinc-400"] {
+          color: #d4d4d4 !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] [class~="text-zinc-500"] {
+          color: #b0b0b0 !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] [class~="bg-zinc-800"] {
+          background-color: #262626 !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] [class~="border-zinc-600"] {
+          border-color: #454545 !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] [class~="bg-zinc-300"] {
+          background-color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] [class~="hover:bg-zinc-800/40"]:hover {
+          background-color: #222222 !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] [class~="hover:text-zinc-200"]:hover {
+          color: #ffffff !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] [class~="shadow-sm"] {
+          box-shadow: none !important;
+        }
+        div.fixed[class~="z-[9999]"][class~="w-[230px]"] button {
+          border-radius: 6px !important;
+        }
+
+        /* Cell context menu + TXT subpanel (portaled to body) */
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] {
+          background: #161616 !important;
+          border: 1px solid #262626 !important;
+          border-radius: 8px !important;
+          color: #f5f5f5 !important;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] > div.relative > div.absolute {
+          background: #161616 !important;
+          border: 1px solid #262626 !important;
+          border-radius: 8px !important;
+          color: #f5f5f5 !important;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="text-zinc-100"] {
+          color: #ffffff !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="text-zinc-200"],
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="text-zinc-300"] {
+          color: #f5f5f5 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="text-zinc-400"] {
+          color: #d4d4d4 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="text-zinc-500"] {
+          color: #b0b0b0 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="bg-zinc-900"],
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="bg-zinc-900/80"],
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="bg-zinc-900/90"] {
+          background-color: #181818 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="bg-zinc-800"] {
+          background-color: #262626 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="bg-zinc-700"] {
+          background-color: #2d2d2d !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="bg-[#141416]"] {
+          background-color: #141414 !important;
+          border-color: #2a2a2a !important;
+          border-radius: 6px !important;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55) !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="border-zinc-800/80"],
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="border-zinc-800"] {
+          border-color: #242424 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="border-zinc-700/90"],
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="border-zinc-700/80"],
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="border-zinc-700/60"],
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="border-zinc-700"] {
+          border-color: #2a2a2a !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="border-zinc-600"] {
+          border-color: #454545 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="border-zinc-500"] {
+          border-color: #525252 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="border-white"] {
+          border-color: #ffffff !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="hover:border-zinc-600"]:hover {
+          border-color: #454545 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="hover:border-zinc-400"]:hover {
+          border-color: #d4d4d4 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="bg-zinc-300"] {
+          background-color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="shadow-sm"],
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="shadow-md"] {
+          box-shadow: none !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="ring-zinc-400"] {
+          box-shadow: 0 0 0 1px #6b6b6b !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="ring-white/50"] {
+          box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55) !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="rounded-lg"] {
+          border-radius: 6px !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="rounded-md"] {
+          border-radius: 5px !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] button[class*="hover:bg-"]:hover {
+          background-color: #222222 !important;
+          color: #ffffff !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] button[class~="hover:bg-zinc-700"]:hover {
+          background-color: #2e2e2e !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] button[class~="hover:bg-rose-950/50"]:hover {
+          background-color: #2a1414 !important;
+          color: #fca5a5 !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="hover:text-white"]:hover,
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="hover:text-zinc-200"]:hover,
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="hover:text-zinc-100"]:hover {
+          color: #ffffff !important;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="custom-scrollbar"]::-webkit-scrollbar {
+          width: 6px;
+          height: 6px;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="custom-scrollbar"]::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="custom-scrollbar"]::-webkit-scrollbar-thumb {
+          border-radius: 999px;
+          background: #3a3a3a;
+        }
+        div.fixed[class~="z-[10000]"][class~="w-[264px]"] [class~="custom-scrollbar"]::-webkit-scrollbar-thumb:hover {
+          background: #525252;
+        }
+
+        /* Cell color palette popover (portaled to body) */
+        .cell-color-popover.is-ayu-theme {
+          border: 1px solid #262626 !important;
+          border-radius: 8px !important;
+          background: #161616 !important;
+          color: #f5f5f5 !important;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+        }
+        .cell-color-popover.is-ayu-theme .cell-color-swatch {
+          border: 1px solid #2a2a2a !important;
+          border-radius: 4px !important;
+          box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35) !important;
+        }
+        .cell-color-popover.is-ayu-theme .cell-color-swatch:hover {
+          border-color: #525252 !important;
+          transform: none !important;
+        }
+        .cell-color-popover.is-ayu-theme .cell-color-swatch.is-active {
+          border-color: #ffffff !important;
+          box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.55) !important;
+        }
+        .cell-color-popover.is-ayu-theme .cell-color-popover-custom {
+          border-top-color: #242424 !important;
+        }
+        .cell-color-popover.is-ayu-theme .cell-color-popover-custom-label {
+          color: #d4d4d4 !important;
+        }
+        .cell-color-popover.is-ayu-theme .cell-color-popover-btn {
+          border: 1px solid #2e2e2e !important;
+          border-radius: 6px !important;
+          background: #1f1f1f !important;
+          color: #f5f5f5 !important;
+          font-weight: 600 !important;
+        }
+        .cell-color-popover.is-ayu-theme .cell-color-popover-btn:hover {
+          border-color: #454545 !important;
+          background: #2a2a2a !important;
+          color: #ffffff !important;
+        }
+
+        /* ══ Cursor Dark + white typography — Manipulate (dplyr Studio) panel, workbook sheet strip & remaining chrome ══ */
+
+        /* Studio live-preview pane & header */
+        .data-explorer-shell.data-explorer-ayu-theme .studio-preview-panel {
+          background: #141414 !important;
+          background-image: none !important;
+          border-color: #242424 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-preview-header {
+          background: #181818 !important;
+          background-image: none !important;
+          border-color: #242424 !important;
+          border-bottom: 1px solid #242424 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-preview-header p:first-child {
+          color: #ffffff !important;
+          font-weight: 600 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-preview-header p:last-child {
+          color: #b8b8b8 !important;
+        }
+
+        /* Studio surface & palette tokens */
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface {
+          background: #141414 !important;
+          background-image: none !important;
+          color: #f5f5f5 !important;
+          --studio-float-bg: #141414;
+          --studio-float-bg-strong: #161616;
+          --studio-float-section: #181818;
+          --studio-float-border: #262626;
+          --studio-float-border-strong: #333333;
+          --studio-float-highlight: transparent;
+        }
+
+        /* Shared studio typography tokens (light text on dark surfaces) */
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .text-slate-800,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .text-slate-700,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface [class~="dark:text-slate-200"],
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface [class~="dark:text-slate-100"] {
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface [class~="dark:text-slate-300"],
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .text-slate-300 {
+          color: #e5e5e5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .text-slate-600,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .text-slate-500,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .text-slate-400,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface [class~="dark:text-slate-400"],
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface [class~="dark:text-slate-500"] {
+          color: #c4c4c4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface [class~="dark:text-amber-300"],
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface [class~="text-amber-700"] {
+          color: #e5c07b !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface [class~="dark:text-cyan-300"],
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface [class~="text-cyan-700"] {
+          color: #c4c4c4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface label[class~="text-[11px]"] {
+          color: #e5e5e5 !important;
+        }
+
+        /* Studio banner */
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner {
+          background: #181818 !important;
+          background-image: none !important;
+          border: 1px solid #262626 !important;
+          border-radius: 6px !important;
+          color: #f5f5f5 !important;
+          overflow: visible !important;
+          box-shadow: none !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner::after {
+          display: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner h3 {
+          color: #ffffff !important;
+          font-weight: 600 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner p {
+          color: #c4c4c4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner span[class~="rounded-full"] {
+          background: #1c1c1c !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 4px !important;
+          color: #d4d4d4 !important;
+          font-weight: 600 !important;
+          letter-spacing: 0.06em !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner > div > div:last-child > span[class~="rounded-full"]:nth-of-type(2) {
+          background: #16211b !important;
+          border-color: #274232 !important;
+          color: #a7d8b5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner > div > div:last-child > span[class~="rounded-full"]:nth-of-type(4) {
+          background: #262626 !important;
+          border-color: #454545 !important;
+          color: #f5f5f5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner button[aria-pressed] {
+          background: #1c1c1c !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 4px !important;
+          color: #e5e5e5 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner button[aria-pressed]:hover {
+          background: #222222 !important;
+          border-color: #3a3a3a !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner button[aria-pressed="true"] {
+          background: #262626 !important;
+          border-color: #454545 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner button[aria-pressed] svg {
+          color: currentColor !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner .studio-groupby-selector-shell {
+          background: #1c1c1c !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner .studio-groupby-selector-label {
+          background: transparent !important;
+          border: 0 !important;
+          color: #d4d4d4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner .ayu-select-trigger span {
+          background: transparent !important;
+          border: 0 !important;
+          border-radius: 0 !important;
+          color: #e5e5e5 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-banner .ayu-select-panel span {
+          background: transparent !important;
+          border: 0 !important;
+          border-radius: 0 !important;
+          color: inherit !important;
+          box-shadow: none !important;
+          padding: 0 !important;
+        }
+
+        /* Studio cards */
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-card {
+          background: #161616 !important;
+          background-image: none !important;
+          border: 1px solid #262626 !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+          transform: none !important;
+          transition: border-color 120ms ease, background-color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-card:hover {
+          background: #181818 !important;
+          border-color: #333333 !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-card::before,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-card::after {
+          display: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-card-head {
+          background: transparent !important;
+          background-image: none !important;
+          border: 0 !important;
+          border-radius: 4px !important;
+          box-shadow: none !important;
+          transform: none !important;
+          transition: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-card-head:hover {
+          background: transparent !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-icon-wrap {
+          background: #1f1f1f !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          color: #d4d4d4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-icon-wrap svg {
+          color: #d4d4d4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-head-title {
+          color: #ffffff !important;
+          font-weight: 600 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-head-subtitle {
+          color: #b8b8b8 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-toggle-chevron {
+          color: #a3a3a3 !important;
+          opacity: 0.9 !important;
+          transition: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-toggle-chevron.is-open {
+          color: #f0f0f0 !important;
+          opacity: 1 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-status-pill {
+          background: #1c1c1c !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 4px !important;
+          color: #a3a3a3 !important;
+          box-shadow: none !important;
+          transition: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-status-pill-open {
+          background: #17211a !important;
+          border-color: #2d4536 !important;
+          color: #a7d8b5 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-panel-collapse {
+          background: #181818 !important;
+          background-image: none !important;
+          border: 1px solid #262626 !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-panel-body {
+          background: transparent !important;
+          border-top-color: transparent !important;
+          color: #f5f5f5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-input-panel,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-drop-panel {
+          background: #181818 !important;
+          background-image: none !important;
+          border: 1px solid #262626 !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
+          transform: none !important;
+          transition: border-color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-input-panel:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-drop-panel:hover {
+          border-color: #333333 !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-drop-title,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-field-label,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-section-title {
+          color: #ffffff !important;
+        }
+
+        /* Studio inputs, selects & controls */
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .input-std,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .select-std,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-var-control {
+          background: #1b1b1b !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          color: #f0f0f0 !important;
+          box-shadow: none !important;
+          transform: none !important;
+          color-scheme: dark !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .input-std:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .select-std:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-var-control:hover {
+          border-color: #363636 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .input-std:focus,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .select-std:focus,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-var-control:focus {
+          border-color: #4a4a4a !important;
+          box-shadow: none !important;
+          outline: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .input-std::placeholder,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .select-std::placeholder,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-var-control::placeholder {
+          color: #8c8c8c !important;
+          opacity: 1 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface input[type="checkbox"] {
+          background-color: #1c1c1c !important;
+          border-color: #3a3a3a !important;
+          color: #d4d4d4 !important;
+          accent-color: #a3a3a3 !important;
+          color-scheme: dark !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-segment {
+          background: #161616 !important;
+          background-image: none !important;
+          border: 1px solid #262626 !important;
+          border-radius: 5px !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-segment-btn {
+          background: transparent !important;
+          color: #b0b0b0 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-segment-btn:hover {
+          background: #222222 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-segment-btn[aria-pressed="true"],
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-segment-btn.is-active {
+          background: #2a2a2a !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger-r {
+          background: #1b1b1b !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          color: #f0f0f0 !important;
+          box-shadow: none !important;
+          transform: none !important;
+          transition: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger-r:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger.is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger-r.is-open {
+          background: #222222 !important;
+          border-color: #3a3a3a !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger.is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger-r.is-open {
+          border-color: #454545 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger:focus-visible,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger-r:focus-visible {
+          outline: 1px solid #525252 !important;
+          outline-offset: 1px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-chevron {
+          color: #a3a3a3 !important;
+          opacity: 0.9 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-trigger.is-open .ayu-select-chevron {
+          color: #f0f0f0 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-panel {
+          background: #181818 !important;
+          background-image: none !important;
+          border: 1px solid #262626 !important;
+          border-radius: 6px !important;
+          padding: 4px !important;
+          color: #f5f5f5 !important;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-panel-secondary-head {
+          background: #161616 !important;
+          border-bottom-color: #242424 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-panel-secondary-title {
+          color: #c4c4c4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-item {
+          background: transparent !important;
+          border-radius: 4px !important;
+          color: #d4d4d4 !important;
+          box-shadow: none !important;
+          transition: background-color 120ms ease, color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-item:hover {
+          background: #222222 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .ayu-select-item.is-active {
+          background: #262626 !important;
+          color: #ffffff !important;
+          font-weight: 600 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .group-chip {
+          background: #1c1c1c !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          color: #d4d4d4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .group-chip:hover {
+          background: #222222 !important;
+          border-color: #363636 !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .group-chip-active,
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .group-chip-active:hover {
+          background: #2a2a2a !important;
+          border-color: #454545 !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .group-controls-hint {
+          color: #b8b8b8 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-bottom-shell {
+          background: #181818 !important;
+          background-image: none !important;
+          border: 1px solid #242424 !important;
+          border-radius: 6px !important;
+          box-shadow: none !important;
+          color: #c4c4c4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface .studio-bottom-shell p {
+          color: #c4c4c4 !important;
+        }
+
+        /* Studio Tailwind utility overrides (stat box, steppers, quick-filter chips) */
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface div[class~="dark:bg-slate-900"] {
+          background: #181818 !important;
+          border: 1px solid #262626 !important;
+          border-radius: 5px !important;
+          color: #d4d4d4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface button[class~="dark:bg-slate-800"]:not([aria-pressed]) {
+          background: #1c1c1c !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 5px !important;
+          color: #f0f0f0 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface button[class~="dark:bg-slate-800"]:not([aria-pressed]):hover {
+          background: #262626 !important;
+          border-color: #3a3a3a !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface button[class~="bg-blue-100"] {
+          background: #2a2a2a !important;
+          border-color: #454545 !important;
+          border-radius: 4px !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface button[class~="bg-blue-100"]:hover {
+          background: #2e2e2e !important;
+          border-color: #525252 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface button[class~="bg-white"][class~="rounded-full"] {
+          background: #1c1c1c !important;
+          border-color: #2a2a2a !important;
+          border-radius: 4px !important;
+          color: #d4d4d4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface button[class~="bg-white"][class~="rounded-full"]:hover {
+          background: #222222 !important;
+          border-color: #3a3a3a !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-surface :is(button, input, select):focus-visible {
+          outline: 1px solid #525252 !important;
+          outline-offset: 1px !important;
+        }
+
+        /* Studio scrollbars */
+        .data-explorer-shell.data-explorer-ayu-theme .studio-window-scroll {
+          scrollbar-color: #3a3a3a transparent !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-window-scroll::-webkit-scrollbar-track {
+          background: transparent !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-window-scroll::-webkit-scrollbar-thumb {
+          background: #3a3a3a !important;
+          border: 2px solid transparent !important;
+          background-clip: padding-box !important;
+          border-radius: 9999px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .studio-window-scroll::-webkit-scrollbar-thumb:hover {
+          background: #525252 !important;
+          background-clip: padding-box !important;
+        }
+
+        /* Primary / danger buttons → neutral primary + muted dark-red danger */
+        .data-explorer-shell.data-explorer-ayu-theme .btn-primary {
+          background: #262626 !important;
+          background-image: none !important;
+          border: 1px solid #3a3a3a !important;
+          border-radius: 5px !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+          transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .btn-primary:hover {
+          background: #2e2e2e !important;
+          border-color: #4a4a4a !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+          transform: none !important;
+          filter: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .btn-primary:active {
+          background: #333333 !important;
+          transform: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .btn-danger {
+          background: #2b1a1a !important;
+          background-image: none !important;
+          border: 1px solid #4a2a2a !important;
+          border-radius: 5px !important;
+          color: #f0b4b4 !important;
+          box-shadow: none !important;
+          transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .btn-danger:hover {
+          background: #3a2020 !important;
+          border-color: #5e3232 !important;
+          color: #fecaca !important;
+          box-shadow: none !important;
+          transform: none !important;
+          filter: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .btn-danger:active {
+          background: #452424 !important;
+          transform: none !important;
+        }
+
+        /* Workbook sheet strip */
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] {
+          background: #141414 !important;
+          background-image: none !important;
+          border-top: 1px solid #242424 !important;
+          border-color: #242424 !important;
+          color: #c4c4c4 !important;
+          scrollbar-color: #3a3a3a transparent;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"] {
+          background: transparent !important;
+          border: 1px solid transparent !important;
+          border-top: 2px solid transparent !important;
+          border-radius: 4px !important;
+          color: #c4c4c4 !important;
+          box-shadow: none !important;
+          transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"]:hover {
+          background: #1f1f1f !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"][class~="border-t-[#13c8d0]"] {
+          background: #1c1c1c !important;
+          border: 1px solid #262626 !important;
+          border-top: 2px solid #d4d4d4 !important;
+          color: #ffffff !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"][class~="border-t-[#13c8d0]"]:hover {
+          background: #1f1f1f !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] button[role="tab"] {
+          color: inherit !important;
+          border-radius: 4px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"][class~="border-t-[#13c8d0]"] button[role="tab"] {
+          color: #ffffff !important;
+          font-weight: 600 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] button:focus-visible {
+          outline: 1px solid #525252 !important;
+          outline-offset: 1px !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"] button:not([role="tab"]) {
+          background: transparent !important;
+          border: 0 !important;
+          border-radius: 4px !important;
+          color: #a3a3a3 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"] button:not([role="tab"]):hover {
+          background: #262626 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"] button[title="Save sheet name"] {
+          color: #a7d8b5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"] button[title="Save sheet name"]:hover {
+          background: #17211a !important;
+          color: #d1fae5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"] button[class~="hover:bg-rose-500/15"] {
+          color: #a3a3a3 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] div[role="presentation"] button[class~="hover:bg-rose-500/15"]:hover {
+          background: #2a1414 !important;
+          color: #fca5a5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] .data-explorer-sheet-rename-input {
+          background: #181818 !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 4px !important;
+          color: #ffffff !important;
+          caret-color: #ffffff;
+          box-shadow: none !important;
+          outline: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] .data-explorer-sheet-rename-input:focus {
+          border-color: #4a4a4a !important;
+          box-shadow: 0 0 0 1px #3a3a3a !important;
+          outline: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] .data-explorer-sheet-rename-input::selection {
+          background: #3a3a3a !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] button[aria-label="Insert a new sheet"] {
+          background: #1c1c1c !important;
+          background-image: none !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 4px !important;
+          color: #d4d4d4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme div[role="tablist"][aria-label="Workbook sheets"] button[aria-label="Insert a new sheet"]:hover:not(:disabled) {
+          background: #262626 !important;
+          border-color: #3a3a3a !important;
+          color: #ffffff !important;
+        }
+
+        /* Topbar typography, live-file chrome & toolbar status */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-title-heading {
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-title-subheading {
+          color: #c4c4c4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar > div:first-child {
+          background: #242424 !important;
+          background-image: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-file-pill {
+          background: #1a1a1a !important;
+          border-color: #262626 !important;
+          color: #f5f5f5 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-file-pill .data-explorer-file-sheet {
+          background: #222222 !important;
+          border: 1px solid #2e2e2e !important;
+          color: #e5e5e5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-meta-chip {
+          background: #1a1a1a !important;
+          border: 1px solid #262626 !important;
+          color: #f0f0f0 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-icon-btn {
+          background: transparent !important;
+          border: 1px solid transparent !important;
+          border-radius: 4px !important;
+          color: #c4c4c4 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-icon-btn:hover {
+          background: #222222 !important;
+          border-color: transparent !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-tab-icon-btn {
+          color: #a3a3a3 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-tab-icon-btn:hover {
+          background: #222222 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-tab-icon-btn[data-active="true"] {
+          background: #262626 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-main-close-btn {
+          color: #f87171 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-main-close-btn:hover {
+          background: #7f1d1d !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-new-data {
+          background: #141414 !important;
+          border: 1px solid #262626 !important;
+          border-radius: 6px !important;
+          color: #d4d4d4 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-new-data span {
+          color: #e5e5e5 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-new-data-input {
+          background: #181818 !important;
+          border: 1px solid #2a2a2a !important;
+          border-radius: 4px !important;
+          color: #f5f5f5 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-new-data-input:focus {
+          border-color: #4a4a4a !important;
+          box-shadow: 0 0 0 1px #3a3a3a !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-new-data-button {
+          background: #1f1f1f !important;
+          border: 1px solid #2e2e2e !important;
+          border-radius: 4px !important;
+          color: #f0f0f0 !important;
+          box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-new-data-button:hover:not(:disabled) {
+          background: #2a2a2a !important;
+          border-color: #454545 !important;
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .toolbar-status {
+          background: #26221a !important;
+          border: 1px solid #3d3420 !important;
+          color: #e5c07b !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .toolbar-status-dot {
+          background: #e5c07b !important;
+          box-shadow: none !important;
+        }
+
+        /* Toolbar command labels → white/light for visibility */
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-menu-trigger,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-floating-trigger,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-left .toolbar-floating-trigger:not(.clean-tool-btn):not(:disabled),
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-left .toolbar-floating-trigger.clean-tool-btn,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .text-format-header-controls .toolbar-menu-trigger {
+          color: #ececec !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-menu-trigger:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-floating-trigger:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-left .toolbar-floating-trigger:not(.clean-tool-btn):not(:disabled):hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-left .toolbar-floating-trigger.clean-tool-btn:hover,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .text-format-header-controls .toolbar-menu-trigger:hover {
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-floating-trigger.is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-menu[open] .toolbar-menu-trigger,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-left .toolbar-floating-trigger:not(.clean-tool-btn):not(:disabled).is-open,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .text-format-header-controls .toolbar-floating-trigger.is-open {
+          color: #ffffff !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-menu-trigger:disabled,
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .toolbar-left .toolbar-floating-trigger:not(.clean-tool-btn):is(:disabled),
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-command-surface .text-format-header-controls .toolbar-menu-trigger:disabled {
+          color: #707070 !important;
+        }
       `}</style>
 
     </div>

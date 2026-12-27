@@ -161,6 +161,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('claude-response-chunk', listener);
   },
   claudeCodeAuthStatus: () => ipcRenderer.invoke('claude-code-auth-status'),
+  claudeCodeUsageLimits: () => ipcRenderer.invoke('claude-code-usage-limits'),
   claudeCodeLogin: () => ipcRenderer.invoke('claude-code-login'),
   claudeCodeLogout: () => ipcRenderer.invoke('claude-code-logout'),
   generateAIReport: (result, mode) => ipcRenderer.invoke('generate-ai-report', result, mode),
@@ -168,6 +169,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   detectProviderModels: (payload) => ipcRenderer.invoke('detect-provider-models', payload),
   getOpenCodeModels: (cwd) => ipcRenderer.invoke('get-opencode-models', cwd),
   getOpenCodeAuthStatus: () => ipcRenderer.invoke('get-opencode-auth-status'),
+  openCodeUsageLimits: () => ipcRenderer.invoke('opencode-usage-limits'),
   openCodeChatRequest: (payload) => ipcRenderer.invoke('opencode-chat-request', payload),
   openCodeCancelRequest: (requestKey) => ipcRenderer.invoke('opencode-cancel-request', requestKey),
   clineChatRequest: (payload) => ipcRenderer.invoke('cline-chat-request', payload),
@@ -184,6 +186,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setCloudAIUrl: (url, apiKey = null, mode = 'auto') => ipcRenderer.invoke('set-cloud-ai-url', url, apiKey, mode),
   getREditorApiKeys: () => ipcRenderer.invoke('get-r-editor-api-keys'),
   saveREditorApiKeys: (apiKeys = {}) => ipcRenderer.invoke('save-r-editor-api-keys', apiKeys),
+  openRouterUsageLimits: () => ipcRenderer.invoke('openrouter-usage-limits'),
+  providerUsageLimits: (provider) => ipcRenderer.invoke('provider-usage-limits', provider),
   fixRCode: (code, output, model) => ipcRenderer.invoke('fix-r-code', code, output, model),
   lintRCode: (code, breachLine, model, wrapperType = 'biostat') => ipcRenderer.invoke('lint-r-code', code, breachLine, model, wrapperType),
 
@@ -194,6 +198,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   codexLogin: () => ipcRenderer.invoke('codex-login'),
   codexLogout: () => ipcRenderer.invoke('codex-logout'),
   codexModels: () => ipcRenderer.invoke('codex-models'),
+  codexUsageLimits: () => ipcRenderer.invoke('codex-usage-limits'),
+  onCodexUsageLimitsUpdated: (callback) => {
+    const listener = (event, data) => callback(data);
+    ipcRenderer.on('codex-usage-limits-updated', listener);
+    return () => ipcRenderer.removeListener('codex-usage-limits-updated', listener);
+  },
   onCodexResponseChunk: (callback) => {
     const listener = (event, data) => callback(data);
     ipcRenderer.on('codex-response-chunk', listener);
@@ -205,6 +215,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   antigravityChatRequest: (payload) => ipcRenderer.invoke('antigravity-chat-request', payload),
   antigravityCancelRequest: (requestKey) => ipcRenderer.invoke('antigravity-cancel-request', requestKey),
   antigravityAuthStatus: () => ipcRenderer.invoke('antigravity-auth-status'),
+  antigravityUsageLimits: () => ipcRenderer.invoke('antigravity-usage-limits'),
   antigravityLogin: () => ipcRenderer.invoke('antigravity-login'),
   antigravityLogout: () => ipcRenderer.invoke('antigravity-logout'),
   antigravityModels: () => ipcRenderer.invoke('antigravity-models'),
@@ -397,6 +408,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getMicromambaEnvironments: () => ipcRenderer.invoke('get-micromamba-environments'),
   getMicromambaEnvScript: (environmentName) => ipcRenderer.invoke('get-micromamba-env-script', environmentName),
   saveMicromambaEnvScript: (payload) => ipcRenderer.invoke('save-micromamba-env-script', payload),
+  getSnakemakeWorkflows: () => ipcRenderer.invoke('get-snakemake-workflows'),
+  getSnakemakeWorkflow: (workflowPath) => ipcRenderer.invoke('get-snakemake-workflow', workflowPath),
+  saveSnakemakeWorkflow: (payload) => ipcRenderer.invoke('save-snakemake-workflow', payload),
   onFastQCOutput: (callback) => {
     const listener = (event, data) => callback(data);
     ipcRenderer.on('fastqc-output', listener);
@@ -404,6 +418,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   getDnaSeqVariantCallingStatus: () => ipcRenderer.invoke('get-dnaseq-variant-calling-status'),
   selectDnaSeqFastq: () => ipcRenderer.invoke('select-dnaseq-fastq'),
+  selectDnaSeqFastqFolder: () => ipcRenderer.invoke('select-dnaseq-fastq-folder'),
+  scanDnaSeqFastqFolder: (payload) => ipcRenderer.invoke('scan-dnaseq-fastq-folder', payload),
   selectDnaSeqReference: () => ipcRenderer.invoke('select-dnaseq-reference'),
   selectDnaSeqTargets: () => ipcRenderer.invoke('select-dnaseq-targets'),
   selectDnaSeqKnownSites: () => ipcRenderer.invoke('select-dnaseq-known-sites'),

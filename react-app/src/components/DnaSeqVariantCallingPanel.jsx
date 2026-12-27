@@ -77,7 +77,6 @@ function WorkflowProgress({ stages, percent, status }) {
         ? activeStages.map((stage) => `${stage.label} (${stage.done + stage.active}/${stage.expected})`).join(' · ')
         : 'Starting Snakemake…';
   const railWidth = `${Math.max(100, stages.length * 136)}px`;
-
   return (
     <div className="analysis-progress-shell w-full" role="status" aria-live="polite">
       <div className="flex items-center justify-between gap-3 text-xs">
@@ -88,34 +87,26 @@ function WorkflowProgress({ stages, percent, status }) {
         <span className="shrink-0 font-mono font-bold text-zinc-400">{clampedPercent}%</span>
       </div>
       <div className="mt-2 overflow-x-auto pb-2 custom-scrollbar">
-        <div className="relative" style={{ minWidth: railWidth }}>
-          <div className="relative flex h-4 items-center">
-            <div className="pointer-events-none absolute inset-x-0 top-1/2 w-full -translate-y-1/2">
-              <div className="analysis-progress-track h-1.5 w-full overflow-hidden rounded-full">
-                <div className="analysis-progress-fill h-full rounded-full transition-[width] duration-300" style={{ width: `${clampedPercent}%` }} />
-              </div>
-            </div>
-            <div className="relative z-10 grid w-full items-center" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
-              {stages.map((stage, index) => {
-                const stageState = stageStates[index];
-                return (
-                  <div key={stage.id} className="flex justify-center" title={`${stage.label} — ${stage.detail} (${stage.done}/${stage.expected} jobs)`}>
-                    <span className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border transition-colors ${stageState === 'complete' ? 'border-[#d4d4d4] bg-[#d4d4d4] text-[#111111]' : stageState === 'active' ? 'border-[#e5e5e5] bg-[#191919] text-[#e5e5e5]' : stageState === 'error' ? 'border-[#a3a3a3] bg-[#191919] text-[#d4d4d4]' : 'border-[#4a4a4a] bg-[#191919]'}`}>
-                      {stageState === 'complete' ? <Check size={8} strokeWidth={3.5} /> : stageState === 'active' ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#e5e5e5]" /> : stageState === 'error' ? <X size={8} strokeWidth={3.5} /> : null}
-                    </span>
-                  </div>
-                );
-              })}
+        <div className="relative h-[88px]" style={{ minWidth: railWidth }}>
+          <div className="pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2">
+            <div className="analysis-progress-track h-1.5 w-full overflow-hidden rounded-full">
+              <div className="analysis-progress-fill h-full rounded-full transition-[width] duration-300" style={{ width: `${clampedPercent}%` }} />
             </div>
           </div>
-          <div className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
+          <div className="relative grid h-full w-full items-center" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
             {stages.map((stage, index) => {
               const stageState = stageStates[index];
+              const labelPosition = index % 2 === 0 ? 'top-0' : 'bottom-0';
               return (
-                <div key={stage.id} className="min-w-0 text-center" title={`${stage.label} — ${stage.detail}`}>
-                  <span className={`block truncate text-[10px] font-semibold ${stageState === 'pending' ? 'text-[#777777]' : 'text-[#e5e5e5]'}`}>{stage.label}</span>
-                  <span className="mt-0.5 block truncate text-[9px] text-[#777777]">{stage.detail}</span>
-                  <span className="mt-0.5 block font-mono text-[9px] text-[#858585]">{stage.done}/{stage.expected} jobs</span>
+                <div key={stage.id} className="relative flex h-full min-w-0 justify-center" title={`${stage.label} — ${stage.detail} (${stage.done}/${stage.expected} jobs)`}>
+                  <span className={`absolute ${labelPosition} left-0 z-10 w-full px-0.5 text-center text-[9px] leading-tight ${stageState === 'pending' ? 'text-[#777777]' : 'text-[#e5e5e5]'}`}>
+                    <span className="block truncate font-semibold sm:text-[10px]">{stage.label}</span>
+                    <span className="mt-0.5 block truncate text-[8px] text-[#777777]">{stage.detail}</span>
+                    <span className="mt-0.5 block font-mono text-[8px] text-[#858585]">{stage.done}/{stage.expected} jobs</span>
+                  </span>
+                  <span className={`relative z-10 inline-flex h-3.5 w-3.5 shrink-0 self-center items-center justify-center rounded-full border transition-colors ${stageState === 'complete' ? 'border-[#d4d4d4] bg-[#d4d4d4] text-[#111111]' : stageState === 'active' ? 'border-[#e5e5e5] bg-[#191919] text-[#e5e5e5]' : stageState === 'error' ? 'border-[#a3a3a3] bg-[#191919] text-[#d4d4d4]' : 'border-[#4a4a4a] bg-[#191919]'}`}>
+                    {stageState === 'complete' ? <Check size={8} strokeWidth={3.5} /> : stageState === 'active' ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#e5e5e5]" /> : stageState === 'error' ? <X size={8} strokeWidth={3.5} /> : null}
+                  </span>
                 </div>
               );
             })}
@@ -155,6 +146,9 @@ function FileField({ label, value, placeholder, onBrowse, disabled = false, comp
 export default function DnaSeqVariantCallingPanel() {
   const [status, setStatus] = useState(null);
   const [samples, setSamples] = useState([emptySample()]);
+  const [scanningSampleFolder, setScanningSampleFolder] = useState(false);
+  const [sampleFolder, setSampleFolder] = useState('');
+  const [sampleFolderNotice, setSampleFolderNotice] = useState('');
   const [reference, setReference] = useState('');
   const [targets, setTargets] = useState('');
   const [knownSites, setKnownSites] = useState([]);
@@ -278,8 +272,48 @@ export default function DnaSeqVariantCallingPanel() {
   const updateSample = (index, key, value) => setSamples((current) => current.map((sample, sampleIndex) => sampleIndex === index ? { ...sample, [key]: value } : sample));
   const chooseFastq = async (index, key) => {
     const result = await window.electronAPI?.selectDnaSeqFastq?.();
-    if (result?.success) updateSample(index, key, result.path);
-    else if (!result?.canceled) setError(result?.error || 'Could not select the FASTQ file.');
+    if (result?.success) {
+      setSampleFolderNotice('');
+      updateSample(index, key, result.path);
+    } else if (!result?.canceled) setError(result?.error || 'Could not select the FASTQ file.');
+  };
+  const loadSamplesFromFolder = async () => {
+    if (running || scanningSampleFolder) return;
+    setError('');
+    const selection = await window.electronAPI?.selectDnaSeqFastqFolder?.();
+    if (!selection?.success) {
+      if (!selection?.canceled) setError(selection?.error || 'Could not open the FASTQ folder picker.');
+      return;
+    }
+    setScanningSampleFolder(true);
+    try {
+      const result = await window.electronAPI?.scanDnaSeqFastqFolder?.({ folder: selection.path });
+      if (!result?.success) {
+        setError(result?.error || 'Could not scan the FASTQ folder.');
+        return;
+      }
+      const detected = Array.isArray(result.samples) ? result.samples : [];
+      const unmatchedCount = Array.isArray(result.unmatched) ? result.unmatched.length : 0;
+      if (!detected.length) {
+        setSampleFolder(selection.path);
+        setSampleFolderNotice('');
+        setError(unmatchedCount > 0
+          ? `No paired R1/R2 FASTQ files were found. ${unmatchedCount} unpaired FASTQ file${unmatchedCount === 1 ? ' was' : 's were'} ignored.`
+          : 'No paired R1/R2 FASTQ files were found in the selected folder.');
+        return;
+      }
+      setSamples(detected.map((sample) => ({
+        id: String(sample?.id || ''),
+        read1: String(sample?.read1 || ''),
+        read2: String(sample?.read2 || '')
+      })));
+      setSampleFolder(selection.path);
+      setSampleFolderNotice(`Loaded ${detected.length} paired sample${detected.length === 1 ? '' : 's'} from ${selection.path.split(/[\\/]/).pop() || selection.path}${unmatchedCount ? ` · ignored ${unmatchedCount} unpaired FASTQ file${unmatchedCount === 1 ? '' : 's'}` : ''}.`);
+    } catch (scanError) {
+      setError(scanError?.message || 'Could not scan the FASTQ folder.');
+    } finally {
+      setScanningSampleFolder(false);
+    }
   };
   const chooseReference = async () => {
     const result = await window.electronAPI?.selectDnaSeqReference?.();
@@ -367,15 +401,34 @@ export default function DnaSeqVariantCallingPanel() {
       <section className="lg:col-span-2 rounded-lg border border-[#292929] p-3">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className={sectionHeadingClass}>Paired-end samples</div>
-          <button
-            type="button"
-            disabled={running}
-            onClick={() => setSamples((current) => [...current, emptySample(current.length + 1)])}
-            className="analysis-workflow-choice tone-cyan inline-flex items-center gap-1 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus size={12} /> Add sample
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={running || scanningSampleFolder}
+              onClick={() => void loadSamplesFromFolder()}
+              title="Select one folder and load every R1/R2 FASTQ pair found inside"
+              className="analysis-workflow-choice tone-cyan inline-flex items-center gap-1 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {scanningSampleFolder ? <Loader2 size={12} className="animate-spin" /> : <FolderOpen size={12} />} {scanningSampleFolder ? 'Scanning…' : 'Load folder'}
+            </button>
+            <button
+              type="button"
+              disabled={running || scanningSampleFolder}
+              onClick={() => {
+                setSampleFolderNotice('');
+                setSamples((current) => [...current, emptySample(current.length + 1)]);
+              }}
+              className="analysis-workflow-choice tone-cyan inline-flex items-center gap-1 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus size={12} /> Add sample
+            </button>
+          </div>
         </div>
+        {sampleFolderNotice && (
+          <p className="mb-3 rounded-lg border border-[#292929] bg-[#111] px-2.5 py-1.5 text-[10px] text-[#a3a3a3]" title={sampleFolder}>
+            {sampleFolderNotice}
+          </p>
+        )}
         <div className="space-y-2">
           {samples.map((sample, index) => (
             <div key={`sample-row-${index}`} className="grid gap-2 sm:grid-cols-[minmax(100px,0.65fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_auto] sm:items-end">
@@ -394,7 +447,10 @@ export default function DnaSeqVariantCallingPanel() {
                 type="button"
                 aria-label={`Remove ${sample.id}`}
                 disabled={running || samples.length < 2}
-                onClick={() => setSamples((current) => current.filter((_, sampleIndex) => sampleIndex !== index))}
+                onClick={() => {
+                  setSampleFolderNotice('');
+                  setSamples((current) => current.filter((_, sampleIndex) => sampleIndex !== index));
+                }}
                 className="mb-0.5 inline-flex h-10 w-10 items-center justify-center rounded-[0.625rem] bg-[#252525] text-[#858585] transition-colors hover:bg-red-500/10 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-30"
               >
                 <Trash2 size={12} />

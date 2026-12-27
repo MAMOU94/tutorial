@@ -251,37 +251,41 @@ export default function DataExplorerCalculations({
       {scopedRows.length === 0 && <div className="de-calculations-empty">No rows are available for this scope.</div>}
 
       <style>{`
-        .de-calculations { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 10px; color: #d4d4d4; font-family: Inter, system-ui, sans-serif; }
-        .de-calculations.standard { color: #d4d4d4; }
-        .de-calculations-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-        .de-calculations-mode-group { display: inline-flex; gap: 2px; padding: 2px; border-radius: 5px; background: #141414; border: 1px solid #242424; flex-wrap: wrap; }
-        .de-calculations-mode-group button { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 4px 8px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: #8c8c8c; font-size: 11px; font-weight: 500; cursor: pointer; transition: background-color .15s ease, color .15s ease; }
-        .de-calculations-mode-group button:hover { background: #222222; color: #ececec; }
-        .de-calculations-mode-group button.is-active { border-color: transparent; background: #262626; color: #f0f0f0; }
-        .de-calculations.standard .de-calculations-mode-group button.is-active { border-color: transparent; background: #262626; color: #f0f0f0; }
-        .de-calculations-scope, .de-calculations-controls label { display: flex; align-items: center; gap: 6px; color: #808080; font-size: 10.5px; font-weight: 500; }
-        .de-calculations-scope span, .de-calculations-controls label span { text-transform: uppercase; letter-spacing: .06em; font-size: 9.5px; color: #737373; }
-        .de-calculations select { min-height: 26px; border: 1px solid #2a2a2a; border-radius: 5px; background: #1b1b1b; color: #e0e0e0; padding: 3px 7px; font-size: 11px; max-width: 220px; }
-        .de-calculations select:focus { border-color: #404040; outline: none; }
-        .de-calculations.standard select { background: #1b1b1b; color: #e0e0e0; border-color: #2a2a2a; }
-        .de-calculations-meta { display: flex; gap: 14px; color: #737373; font-size: 10.5px; }
-        .de-calculations-table-wrap { min-height: 0; overflow: auto; border: 1px solid #242424; border-radius: 6px; background: #141414; }
-        .de-calculations.standard .de-calculations-table-wrap { background: #141414; border-color: #242424; }
-        .de-calculations table { width: 100%; border-collapse: collapse; font-size: 11px; }
-        .de-calculations th, .de-calculations td { padding: 6px 8px; border-bottom: 1px solid #222222; text-align: right; white-space: nowrap; }
-        .de-calculations th:first-child, .de-calculations td:first-child { text-align: left; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-        .de-calculations th { position: sticky; top: 0; z-index: 1; background: #1a1a1a; color: #8c8c8c; font-size: 9.5px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; }
-        .de-calculations.standard th { background: #1a1a1a; color: #8c8c8c; }
-        .de-calculations td { color: #d4d4d4; }
-        .de-calculations.standard td { color: #d4d4d4; }
-        .de-calculations tbody tr:hover td { background: #1f1f1f; }
-        .de-calculations-column-result { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
-        .de-calculations-controls { display: flex; gap: 12px; flex-wrap: wrap; padding: 8px 8px 0; }
-        .de-calculations-result-value { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 128px; border: 1px solid #262626; border-radius: 6px; background: #181818; color: #f0f0f0; font-size: 32px; font-weight: 700; }
-        .de-calculations.standard .de-calculations-result-value { border-color: #262626; background: #181818; color: #f0f0f0; }
-        .de-calculations-stat-line { display: flex; gap: 14px; color: #808080; font-size: 11px; }
-        .de-calculations-table-title { display: flex; align-items: center; gap: 6px; padding: 8px; color: #a3a3a3; font-size: 11px; font-weight: 500; }
-        .de-calculations-footnote, .de-calculations-empty { padding: 10px; margin: 0; color: #737373; font-size: 11px; }
+        /* Cursor Dark + white typography. Selectors are scoped under the
+           floating Summaries window so they outrank the shared legacy
+           floating-window button/select rules without changing layout. */
+        .floating-tool-window-summary .de-calculations.ayu { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 10px; color: #f5f5f5; font-family: Inter, system-ui, sans-serif; }
+        .floating-tool-window-summary .de-calculations-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+        .floating-tool-window-summary .de-calculations-mode-group { display: inline-flex; gap: 2px; padding: 2px; border-radius: 5px; background: #141414; border: 1px solid #242424; flex-wrap: wrap; }
+        .floating-tool-window-summary .de-calculations.ayu .de-calculations-mode-group button { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 4px 8px; border: 1px solid transparent !important; border-radius: 3px !important; background: transparent !important; color: #c4c4c4 !important; font-size: 11px !important; font-weight: 500 !important; line-height: 1.2 !important; box-shadow: none !important; cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+        .floating-tool-window-summary .de-calculations.ayu .de-calculations-mode-group button:hover { background: #222222 !important; color: #ffffff !important; }
+        .floating-tool-window-summary .de-calculations.ayu .de-calculations-mode-group button.is-active,
+        .floating-tool-window-summary .de-calculations.ayu .de-calculations-mode-group button.is-active:focus { border-color: transparent !important; background: #262626 !important; color: #ffffff !important; }
+        .floating-tool-window-summary .de-calculations-scope,
+        .floating-tool-window-summary .de-calculations-controls label { display: flex; align-items: center; gap: 6px; color: #d4d4d4; font-size: 10.5px; font-weight: 500; }
+        .floating-tool-window-summary .de-calculations-scope span,
+        .floating-tool-window-summary .de-calculations-controls label span { text-transform: uppercase; letter-spacing: .06em; font-size: 9.5px; color: #b0b0b0; }
+        .floating-tool-window-summary .de-calculations.ayu select { min-height: 26px; border: 1px solid #2a2a2a !important; border-radius: 5px !important; background: #1b1b1b !important; color: #ffffff !important; padding: 3px 7px; font-size: 11px; max-width: 220px; box-shadow: none !important; }
+        .floating-tool-window-summary .de-calculations.ayu select option { background: #141414 !important; color: #ffffff !important; }
+        .floating-tool-window-summary .de-calculations.ayu select:focus { border-color: #404040 !important; outline: none !important; box-shadow: none !important; }
+        .floating-tool-window-summary .de-calculations-meta { display: flex; gap: 14px; color: #b0b0b0; font-size: 10.5px; }
+        .floating-tool-window-summary .de-calculations-table-wrap { min-height: 0; overflow: auto; border: 1px solid #242424; border-radius: 6px; background: #141414; }
+        .floating-tool-window-summary .de-calculations table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        .floating-tool-window-summary .de-calculations th,
+        .floating-tool-window-summary .de-calculations td { padding: 6px 8px; border-bottom: 1px solid #222222; text-align: right; white-space: nowrap; }
+        .floating-tool-window-summary .de-calculations th:first-child,
+        .floating-tool-window-summary .de-calculations td:first-child { text-align: left; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+        .floating-tool-window-summary .de-calculations th { position: sticky; top: 0; z-index: 1; background: #1a1a1a; color: #c4c4c4; font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+        .floating-tool-window-summary .de-calculations td { color: #ffffff; font-weight: 500; }
+        .floating-tool-window-summary .de-calculations tbody tr:hover td { background: #1f1f1f; }
+        .floating-tool-window-summary .de-calculations-column-result { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+        .floating-tool-window-summary .de-calculations-controls { display: flex; gap: 12px; flex-wrap: wrap; padding: 8px 8px 0; }
+        .floating-tool-window-summary .de-calculations-result-value { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 128px; border: 1px solid #262626; border-radius: 6px; background: #181818; color: #ffffff; font-size: 32px; font-weight: 700; }
+        .floating-tool-window-summary .de-calculations-stat-line { display: flex; gap: 14px; color: #c4c4c4; font-size: 11px; }
+        .floating-tool-window-summary .de-calculations-table-title { display: flex; align-items: center; gap: 6px; padding: 8px; color: #e5e5e5; font-size: 11px; font-weight: 500; }
+        .floating-tool-window-summary .de-calculations-footnote,
+        .floating-tool-window-summary .de-calculations-empty { padding: 10px; margin: 0; color: #b0b0b0; font-size: 11px; }
+        .floating-tool-window-summary .de-calculations :is(button, select):focus-visible { outline: 1px solid #525252; outline-offset: 1px; }
       `}</style>
     </div>
   );
