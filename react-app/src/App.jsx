@@ -44,7 +44,6 @@ import { HighlightStyle, LanguageSupport, LRLanguage, StreamLanguage, syntaxHigh
 import { parseMixed } from '@lezer/common';
 import { classHighlighter, highlightTree, tags as t } from '@lezer/highlight';
 
-import rLogo from './assets/r-logo.png';
 import { exportModelSummaryToCsv, exportModelSummaryToPdf, exportModelSummaryToXlsx } from './utils/modelSummaryPdf';
 import { buildLinearRegressionEquation } from './utils/reportGenerator';
 import { isMissingDataValue, normalizeMissingDataValue } from './utils/dataQuality';
@@ -48846,8 +48845,8 @@ except Exception as _ngr_error:
           aria-hidden="true"
           className={`tab-pill-glide rounded-[6px] border ${mainBarPillClass}`}
         />
-        <div className="mt-1 mb-2 h-11 w-11 flex items-center justify-center">
-          <img src={rLogo} alt="R logo" className="w-9 h-9 object-contain shrink-0" />
+        <div className="mt-1 mb-2 h-11 w-11 -translate-y-0.5 flex items-center justify-center">
+          <StartingRLogo size={20} />
         </div>
 
         <button

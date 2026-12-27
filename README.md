@@ -6,6 +6,50 @@
 
 NGR is a desktop application for preparing datasets, running statistical analyses, building visualizations, and working with R, Python, and AI-assisted research tools. It combines an Electron desktop shell with a React interface, R analysis workers, and Python utilities.
 
+## Screenshots
+
+Each screenshot is stored separately. Click an image to view it at full size.
+
+| Home | File Explorer |
+| --- | --- |
+| <a href="screenshots/ngr/01-home.png"><img src="screenshots/ngr/01-home.png" alt="NGR home screen" width="100%"></a> | <a href="screenshots/ngr/02-file-explorer.png"><img src="screenshots/ngr/02-file-explorer.png" alt="File Explorer" width="100%"></a> |
+
+| Biostat setup | Omics setup |
+| --- | --- |
+| <a href="screenshots/ngr/03-biostat-setup.png"><img src="screenshots/ngr/03-biostat-setup.png" alt="Biostat analysis setup" width="100%"></a> | <a href="screenshots/ngr/04-omics-setup.png"><img src="screenshots/ngr/04-omics-setup.png" alt="Omics analysis setup" width="100%"></a> |
+
+| Data Explorer | Data quality panels |
+| --- | --- |
+| <a href="screenshots/ngr/05-data-explorer.png"><img src="screenshots/ngr/05-data-explorer.png" alt="Data Explorer dataset view" width="100%"></a> | <a href="screenshots/ngr/06-data-quality-panels.png"><img src="screenshots/ngr/06-data-quality-panels.png" alt="Data quality and selection panels" width="100%"></a> |
+
+| Data Agent | Text formatting |
+| --- | --- |
+| <a href="screenshots/ngr/07-data-agent.png"><img src="screenshots/ngr/07-data-agent.png" alt="Data Explorer AI assistant" width="100%"></a> | <a href="screenshots/ngr/08-text-formatting.png"><img src="screenshots/ngr/08-text-formatting.png" alt="Text formatting controls" width="100%"></a> |
+
+| Advanced Mode chat | Advanced Mode editor |
+| --- | --- |
+| <a href="screenshots/ngr/09-advanced-mode-chat.png"><img src="screenshots/ngr/09-advanced-mode-chat.png" alt="Advanced Mode with AI chat" width="100%"></a> | <a href="screenshots/ngr/10-advanced-mode-editor.png"><img src="screenshots/ngr/10-advanced-mode-editor.png" alt="Advanced Mode code editor" width="100%"></a> |
+
+| Code review | DESeq2 run |
+| --- | --- |
+| <a href="screenshots/ngr/11-code-review.png"><img src="screenshots/ngr/11-code-review.png" alt="Generated code review in Advanced Mode" width="100%"></a> | <a href="screenshots/ngr/12-deseq2-run.png"><img src="screenshots/ngr/12-deseq2-run.png" alt="DESeq2 workflow progress" width="100%"></a> |
+
+| DESeq2 results | Plots gallery |
+| --- | --- |
+| <a href="screenshots/ngr/13-deseq2-results.png"><img src="screenshots/ngr/13-deseq2-results.png" alt="DESeq2 results tables" width="100%"></a> | <a href="screenshots/ngr/14-plots-gallery.png"><img src="screenshots/ngr/14-plots-gallery.png" alt="Plots gallery" width="100%"></a> |
+
+| Plot palette | Combine plots |
+| --- | --- |
+| <a href="screenshots/ngr/15-plot-palette.png"><img src="screenshots/ngr/15-plot-palette.png" alt="Plot palette editor" width="100%"></a> | <a href="screenshots/ngr/16-combine-plots.png"><img src="screenshots/ngr/16-combine-plots.png" alt="Combine plots editor" width="100%"></a> |
+
+| Genome Browser | Variant Review |
+| --- | --- |
+| <a href="screenshots/ngr/17-genome-browser.png"><img src="screenshots/ngr/17-genome-browser.png" alt="Integrated genome browser" width="100%"></a> | <a href="screenshots/ngr/18-variant-review.png"><img src="screenshots/ngr/18-variant-review.png" alt="Variant Review panel" width="100%"></a> |
+
+| R Wrapper |
+| --- |
+| <a href="screenshots/ngr/19-r-wrapper.png"><img src="screenshots/ngr/19-r-wrapper.png" alt="DESeq2 R Wrapper" width="100%"></a> |
+
 ## What the application is for
 
 The typical workflow is:
