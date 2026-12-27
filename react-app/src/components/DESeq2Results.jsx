@@ -171,7 +171,19 @@ const DESeq2ResultTable = ({ table }) => {
 };
 
 const DESeq2Results = ({ results, onRefresh }) => {
-  const tables = Object.values(results?.tables || {});
+  const summaryRows = Array.isArray(results?.summaryRows) ? results.summaryRows : [];
+  const summaryTable = summaryRows.length > 0 ? {
+    id: 'qc-summary',
+    title: 'Input verification and exploratory QC',
+    fileName: 'QC_summary_table.csv',
+    columns: ['Metric', 'Value'],
+    rows: summaryRows
+  } : null;
+  const tables = [
+    ...(summaryTable ? [summaryTable] : []),
+    ...Object.values(results?.tables || {})
+  ];
+  const analysisTables = Object.values(results?.tables || {});
   const plots = Object.values(results?.plots || {});
   return (
     <section className="space-y-3 border-t border-[#292929] pt-4">
@@ -186,7 +198,14 @@ const DESeq2Results = ({ results, onRefresh }) => {
         </button>
       </div>
       {results?.error && tables.length === 0 && plots.length === 0 && <p className="border-l-2 border-[#555] pl-2 text-[11px] text-[#999]">{results.error}</p>}
-      {tables.map((table) => <DESeq2ResultTable key={table.id} table={table} />)}
+      {summaryTable && <DESeq2ResultTable table={summaryTable} />}
+      {results?.conclusion && (
+        <aside className="rounded-lg border border-[#292929] border-l-2 border-l-cyan-500/70 bg-[#101010] px-3 py-3">
+          <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[#d5d5d5]">QC conclusion</h3>
+          <p className="whitespace-pre-line text-[11px] leading-relaxed text-[#aaa]">{results.conclusion}</p>
+        </aside>
+      )}
+      {analysisTables.map((table) => <DESeq2ResultTable key={table.id} table={table} />)}
       {plots.length > 0 && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
           {plots.map((plot) => (

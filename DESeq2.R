@@ -227,6 +227,8 @@ tryCatch({
     results_table <- cached_analysis$results_table
     upregulated <- cached_analysis$upregulated
     downregulated <- cached_analysis$downregulated
+    summary_rows <- cached_analysis$summary_rows
+    conclusion <- cached_analysis$conclusion
   } else {
   emit_progress(20, "DESeq2", "Read count matrix and metadata")
   # Read the selected count and metadata tables and validate their minimum dimensions.
@@ -246,6 +248,7 @@ tryCatch({
   if (any(!is.finite(count_matrix)) || any(count_matrix < 0) || any(count_matrix != floor(count_matrix))) stop("DESeq2 requires finite, non-negative integer raw counts in every sample column.")
   storage.mode(count_matrix) <- "integer"
 
+  emit_progress(28, "DESeq2", "Validate counts and align sample metadata")
   # Identify sample-ID and condition columns by common names, then align metadata to count columns.
   normalize_key <- function(value) tolower(gsub("[^a-z0-9]", "", trimws(as.character(value))))
   metadata_keys <- vapply(names(metadata), normalize_key, character(1))
@@ -276,6 +279,127 @@ tryCatch({
   metadata[[condition_index]] <- factor(conditions, levels = c(reference_group, group_of_interest))
   rownames(metadata) <- sample_names
 
+  emit_progress(36, "DESeq2", "Generate exploratory QC plots and summary")
+  # Summarize input validation and exploratory QC before fitting the DESeq2 comparison.
+  validation_status <- "Passed"
+  library_sizes <- colSums(count_matrix)
+  zero_counts <- colSums(count_matrix == 0)
+  qc_dds <- DESeq2::DESeqDataSetFromMatrix(
+    countData = count_matrix,
+    colData = metadata,
+    design = ~ 1
+  )
+  qc_vsd <- DESeq2::varianceStabilizingTransformation(qc_dds, blind = TRUE)
+  qc_vst_matrix <- SummarizedExperiment::assay(qc_vsd)
+  sample_correlations <- stats::cor(qc_vst_matrix, method = "pearson")
+  correlation_values <- sample_correlations[upper.tri(sample_correlations)]
+  qc_pca <- stats::prcomp(t(qc_vst_matrix), center = TRUE, scale. = FALSE)
+  pca_variance <- 100 * qc_pca$sdev^2 / sum(qc_pca$sdev^2)
+  batch_indices <- which(metadata_keys %in% c("batch", "batchid", "batchgroup", "sequencingbatch"))
+  batch_column <- if (length(batch_indices)) names(metadata)[batch_indices[[1]]] else NULL
+
+  # Save the same four exploratory plots as the standalone QC script.
+  qc_library_path <- file.path(output_directory, "library_sizes.png")
+  qc_distribution_path <- file.path(output_directory, "count_distributions.png")
+  qc_correlation_path <- file.path(output_directory, "sample_correlation_heatmap.png")
+  qc_pca_path <- file.path(output_directory, "PCA_plot.png")
+  library_plot_data <- data.frame(
+    SampleID = sample_names,
+    LibrarySize = as.numeric(library_sizes),
+    Condition = metadata[[condition_column]],
+    stringsAsFactors = FALSE
+  )
+  library_plot <- ggplot2::ggplot(library_plot_data, ggplot2::aes(x = SampleID, y = LibrarySize, fill = Condition)) +
+    ggplot2::geom_col() +
+    ggplot2::labs(title = "Library sizes", x = "Sample", y = "Total raw counts", fill = "Condition") +
+    ggplot2::theme_minimal() +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
+  ggplot2::ggsave(qc_library_path, library_plot, width = 8, height = 5, dpi = 220, bg = "white")
+
+  distribution_data <- data.frame(
+    SampleID = rep(sample_names, each = nrow(count_matrix)),
+    log10_count = as.vector(log10(count_matrix + 1)),
+    Condition = rep(metadata[[condition_column]], each = nrow(count_matrix)),
+    stringsAsFactors = FALSE
+  )
+  distribution_plot <- ggplot2::ggplot(distribution_data, ggplot2::aes(x = SampleID, y = log10_count, fill = Condition)) +
+    ggplot2::geom_boxplot(outlier.size = 0.4) +
+    ggplot2::labs(title = "Per-sample count distributions", x = "Sample", y = "log10(raw count + 1)", fill = "Condition") +
+    ggplot2::theme_minimal() +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
+  ggplot2::ggsave(qc_distribution_path, distribution_plot, width = 8, height = 5, dpi = 220, bg = "white")
+
+  qc_annotations <- data.frame(Condition = metadata[[condition_column]], row.names = sample_names)
+  if (!is.null(batch_column)) qc_annotations$Batch <- metadata[[batch_column]]
+  pheatmap::pheatmap(
+    sample_correlations,
+    annotation_col = qc_annotations,
+    annotation_row = qc_annotations,
+    main = "Sample correlations (VST, Pearson)",
+    filename = qc_correlation_path,
+    width = 8,
+    height = 7
+  )
+
+  pca_data <- data.frame(
+    SampleID = rownames(qc_pca$x),
+    PC1 = qc_pca$x[, 1],
+    PC2 = qc_pca$x[, 2],
+    Condition = metadata[rownames(qc_pca$x), condition_column],
+    stringsAsFactors = FALSE
+  )
+  if (!is.null(batch_column)) pca_data$Batch <- metadata[rownames(qc_pca$x), batch_column]
+  pca_mapping <- ggplot2::aes(x = PC1, y = PC2, color = Condition, label = SampleID)
+  if (!is.null(batch_column)) pca_mapping <- ggplot2::aes(x = PC1, y = PC2, color = Condition, shape = Batch, label = SampleID)
+  pca_plot <- ggplot2::ggplot(pca_data, pca_mapping) +
+    ggplot2::geom_point(size = 3) +
+    ggplot2::geom_text(vjust = -0.8, check_overlap = TRUE, show.legend = FALSE) +
+    ggplot2::labs(
+      title = "PCA of VST-transformed counts",
+      x = sprintf("PC1 (%.1f%%)", pca_variance[1]),
+      y = sprintf("PC2 (%.1f%%)", pca_variance[2]),
+      color = "Condition",
+      shape = if (!is.null(batch_column)) "Batch" else NULL
+    ) +
+    ggplot2::theme_minimal()
+  ggplot2::ggsave(qc_pca_path, pca_plot, width = 8, height = 6, dpi = 220, bg = "white")
+  qc_plot_paths <- c(qc_library_path, qc_distribution_path, qc_correlation_path, qc_pca_path)
+  qc_plot_titles <- c("Library sizes", "Count distributions", "Sample correlation heatmap", "PCA of VST-transformed counts")
+
+  summary_rows <- data.frame(
+    Metric = c(
+      "Validation status", "Count matrix dimensions (genes x samples)",
+      "Metadata rows", "Sample IDs match in both inputs",
+      "Unique nonblank gene IDs", "Counts finite, non-negative, integer-valued",
+      "Conditions present", "Per-sample library sizes",
+      "Per-sample zero counts", "Per-sample median count (raw)",
+      "Pairwise VST correlation range", "PCA variance explained (PC1, PC2)",
+      "Warnings"
+    ),
+    Value = c(
+      validation_status,
+      paste(nrow(count_matrix), ncol(count_matrix), sep = " x "),
+      nrow(metadata), "Yes", "Yes", "Yes",
+      paste(levels(metadata[[condition_index]]), collapse = ", "),
+      paste(paste(sample_names, format(library_sizes, scientific = FALSE), sep = "="), collapse = "; "),
+      paste(paste(sample_names, zero_counts, sep = "="), collapse = "; "),
+      paste(paste(sample_names, format(apply(count_matrix, 2, stats::median), trim = TRUE), sep = "="), collapse = "; "),
+      sprintf("%.3f to %.3f", min(correlation_values), max(correlation_values)),
+      sprintf("%.1f%%, %.1f%%", pca_variance[1], pca_variance[2]),
+      "Inspect library sizes, count distributions, correlations, and PCA for samples or groups needing closer review."
+    ),
+    stringsAsFactors = FALSE
+  )
+  conclusion <- c(
+    paste("Validation status:", validation_status),
+    "Attention items: inspect library sizes, count distributions, correlations, and PCA for samples or groups needing closer review.",
+    "PCA separation is not evidence of differential expression, and no sample is automatically excluded.",
+    "Inputs appear structurally ready for the user to consider DESeq2, subject to review of raw-count provenance and experimental design."
+  )
+  utils::write.csv(summary_rows, file.path(output_directory, "QC_summary_table.csv"), row.names = FALSE)
+  writeLines(conclusion, file.path(output_directory, "QC_conclusion.txt"))
+  cat(paste(conclusion, collapse = "\n"), "\n", file = stderr())
+
   # Fit the two-group DESeq2 model, test the requested contrast, and classify genes by adjusted p-value and fold change.
   emit_progress(45, "DESeq2", "Fit differential expression model")
   dds <- DESeq2::DESeqDataSetFromMatrix(countData = count_matrix, colData = metadata, design = stats::reformulate(condition_column))
@@ -292,6 +416,7 @@ tryCatch({
   results_table <- results_table[order(results_table$padj, na.last = TRUE), , drop = FALSE]
   upregulated <- results_table[results_table$classification == "Upregulated", , drop = FALSE]
   downregulated <- results_table[results_table$classification == "Downregulated", , drop = FALSE]
+  emit_progress(65, "DESeq2", "Classify and export differential-expression results")
   # Save reusable model results for plot-editor refreshes, plus the complete CSV result tables.
   saveRDS(list(
     input_signature = input_signature,
@@ -303,7 +428,11 @@ tryCatch({
     group_of_interest = group_of_interest,
     results_table = results_table,
     upregulated = upregulated,
-    downregulated = downregulated
+    downregulated = downregulated,
+    summary_rows = summary_rows,
+    conclusion = conclusion,
+    qc_plot_paths = qc_plot_paths,
+    qc_plot_titles = qc_plot_titles
   ), plot_cache_path)
   utils::write.csv(results_table, file.path(output_directory, "DESeq2_all_results.csv"), row.names = FALSE, na = "")
   utils::write.csv(upregulated, file.path(output_directory, "DESeq2_upregulated_genes.csv"), row.names = FALSE, na = "")
@@ -352,23 +481,27 @@ tryCatch({
     color <- as.character(item$color %||% "")
     if (key %in% names(volcano_colors) && valid_color(color)) volcano_colors[[key]] <- color
     symbol <- tolower(trimws(as.character(item$symbol %||% "circle")))
+    symbol <- gsub("[[:space:]-]+", "_", symbol)
+    if (symbol %in% c("arrow_down", "downarrow", "arrowdown", "down_triangle", "downward_arrow", "downwards_arrow")) symbol <- "down_arrow"
     mark_type <- tolower(trimws(as.character(item$mark_type %||% item$markType %||% "point")))
     if (key %in% names(volcano_shapes) && mark_type == "point") {
-      volcano_shapes[[key]] <- switch(symbol, square = 15, diamond = 18, triangle = 17, plus = 3, cross = 4, circle = 16, 16)
+      volcano_shapes[[key]] <- switch(symbol, square = 15, diamond = 18, triangle = 17, down_arrow = 25, plus = 3, cross = 4, circle = 16, 16)
     }
   }
   show_volcano_labels <- element_enabled(volcano_cfg, "show_gene_labels", TRUE)
   show_volcano_thresholds <- element_enabled(volcano_cfg, "show_threshold_lines", TRUE)
+  if (render_volcano_plots) emit_progress(72, "DESeq2", "Create volcano plots")
   for (plot_index in volcano_plot_indices) {
     plot_genes <- volcano_gene_groups[[plot_index]]
     plot_genes$neg_log10_padj <- -log10(pmax(plot_genes$padj, .Machine$double.xmin))
     volcano_plot_path <- sub("\\.png$", sprintf("_volcano_%02d.png", plot_index), output_image, ignore.case = TRUE)
-    volcano <- ggplot2::ggplot(volcano_data, ggplot2::aes(log2FoldChange, neg_log10_padj, color = classification, shape = classification)) +
+    volcano <- ggplot2::ggplot(volcano_data, ggplot2::aes(log2FoldChange, neg_log10_padj, color = classification, shape = classification, fill = classification)) +
       ggplot2::geom_point(alpha = 0.72, size = 1.5) +
       ggplot2::geom_point(data = plot_genes, size = 2.3, alpha = 1) +
       ggplot2::scale_color_manual(values = volcano_colors) +
+      ggplot2::scale_fill_manual(values = volcano_colors, guide = "none") +
       ggplot2::scale_shape_manual(values = volcano_shapes, guide = "none") +
-      ggplot2::guides(color = ggplot2::guide_legend(override.aes = list(shape = unname(volcano_shapes)))) +
+      ggplot2::guides(color = ggplot2::guide_legend(override.aes = list(shape = unname(volcano_shapes), fill = unname(volcano_colors)))) +
       ggplot2::labs(title = paste(group_of_interest, "vs", reference_group, "— significance group", plot_index, "of", length(volcano_gene_groups)), x = "Log2 fold change", y = expression(-log[10]("adjusted p-value")), color = "Classification") +
       ggplot2::theme_minimal()
     if (show_volcano_thresholds) volcano <- volcano + ggplot2::geom_vline(xintercept = c(-1, 1), linetype = "dashed", color = "grey45") + ggplot2::geom_hline(yintercept = -log10(alpha_val), linetype = "dashed", color = "grey45")
@@ -385,7 +518,7 @@ tryCatch({
   }
 
   # Build a heatmap from the requested top significant genes using normalized counts and sample conditions.
-  if (render_heatmaps) emit_progress(80, "DESeq2", "Create significant gene heatmap")
+  if (render_heatmaps) emit_progress(84, "DESeq2", "Create significant gene heatmaps")
   heatmap_paths <- character(0)
   heatmap_legend_fallback <- FALSE
   heatmap_condition_values <- as.character(metadata[[condition_column]])
@@ -516,7 +649,7 @@ tryCatch({
   serialize_table <- function(value) list(columns = names(value), rows = lapply(seq_len(nrow(value)), function(index) as.list(value[index, , drop = FALSE])))
   volcano_legend_items <- stats::setNames(
     lapply(names(volcano_colors), function(key) {
-      symbol <- names(which(c(circle = 16, square = 15, diamond = 18, triangle = 17, plus = 3, cross = 4) == volcano_shapes[[key]]))
+      symbol <- names(which(c(circle = 16, square = 15, diamond = 18, triangle = 17, down_arrow = 25, plus = 3, cross = 4) == volcano_shapes[[key]]))
       list(key = key, label = key, color = volcano_colors[[key]], markType = "point", symbol = if (length(symbol)) symbol[[1]] else "circle")
     }),
     names(volcano_colors)
@@ -536,6 +669,10 @@ tryCatch({
     downregulated_gene_count = nrow(downregulated),
     alpha = alpha_val,
     lfc_cutoff = 1,
+    summary_rows = lapply(seq_len(nrow(summary_rows)), function(index) as.list(summary_rows[index, , drop = FALSE])),
+    conclusion = paste(conclusion, collapse = "\n"),
+    qc_plot_paths = if (exists("qc_plot_paths")) as.list(qc_plot_paths) else list(),
+    qc_plot_titles = if (exists("qc_plot_titles")) as.list(qc_plot_titles) else list(),
     deSeq2_tables = list(all = serialize_table(results_table), upregulated = serialize_table(upregulated), downregulated = serialize_table(downregulated), treatedControl = serialize_table(results_table)),
     plot_generated = TRUE,
     plot_path = if (length(volcano_plot_paths)) volcano_plot_paths[[1]] else NULL,
@@ -553,7 +690,6 @@ tryCatch({
     heatmap_generated = length(heatmap_paths) > 0,
     heatmap_legend_fallback = heatmap_legend_fallback
   )
-  emit_progress(100, "DESeq2", "Results finalized")
   cat(jsonlite::toJSON(result, auto_unbox = TRUE, na = "null", nan = "null", inf = "null"))
 }, error = function(error) {
   # Report failures using the same JSON channel as successful results.

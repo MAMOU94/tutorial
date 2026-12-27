@@ -6,142 +6,111 @@ const fieldInputClass = 'analysis-variable-input w-full text-xs disabled:cursor-
 const fieldLabelClass = 'mb-1 block text-[10px] font-semibold text-[#858585]';
 const sectionHeadingClass = 'text-[10px] font-bold uppercase tracking-wider text-[#a3a3a3]';
 
-const WORKFLOW_STAGE_DEFINITIONS = {
-  reference: { id: 'reference', label: 'Prepare reference', detail: 'Reference copy & indexes' },
-  alignment: { id: 'alignment', label: 'Align reads', detail: 'BWA-MEM + samtools sort' },
-  duplicates: { id: 'duplicates', label: 'Mark duplicates', detail: 'GATK MarkDuplicates' },
-  bqsr: { id: 'bqsr', label: 'Base recalibration', detail: 'GATK BQSR' },
-  calling: { id: 'calling', label: 'Call variants', detail: 'GATK HaplotypeCaller' },
-  filtering: { id: 'filtering', label: 'Filter variants', detail: 'SNPs, indels & PASS' },
-  snpeff: { id: 'snpeff', label: 'SnpEff annotation', detail: 'Functional annotation' },
-  funcotator: { id: 'funcotator', label: 'Funcotator annotation', detail: 'GATK Funcotator' }
-};
+const workflowStage = (rule, label, detail, expected = 1) => ({ rule, id: rule, label, detail, expected });
 
-const RULE_TO_STAGE = {
-  stage_reference: 'reference',
-  reference_indexes: 'reference',
-  stage_known_sites: 'reference',
-  index_known_sites: 'reference',
-  download_snpeff_database: 'reference',
-  download_funcotator_data_sources: 'reference',
-  align_reads: 'alignment',
-  mark_duplicates: 'duplicates',
-  index_marked_bam: 'duplicates',
-  base_recalibrator: 'bqsr',
-  apply_bqsr: 'bqsr',
-  index_recalibrated_bam: 'bqsr',
-  call_variants: 'calling',
-  select_snps: 'filtering',
-  select_indels: 'filtering',
-  filter_snps: 'filtering',
-  filter_indels: 'filtering',
-  pass_snps: 'filtering',
-  pass_indels: 'filtering',
-  snpeff_annotation: 'snpeff',
-  funcotator_annotation: 'funcotator'
-};
-
-const buildWorkflowStages = ({ knownSites, snpeffDatabase, funcotatorDataSources, downloadFuncotatorDataSources }) => {
+const buildWorkflowStages = ({ samples, knownSites, snpeffDatabase, downloadSnpEffDatabase, funcotatorDataSources, downloadFuncotatorDataSources }) => {
+  const sampleCount = Math.max(1, samples.length);
   const stages = [
-    WORKFLOW_STAGE_DEFINITIONS.reference,
-    WORKFLOW_STAGE_DEFINITIONS.alignment,
-    WORKFLOW_STAGE_DEFINITIONS.duplicates
+    workflowStage('stage_reference', 'Stage reference', 'Copy FASTA into run folder'),
+    workflowStage('reference_indexes', 'Reference indexes', 'FASTA index, BWA index, sequence dictionary')
   ];
-  if (knownSites.length > 0) stages.push(WORKFLOW_STAGE_DEFINITIONS.bqsr);
-  stages.push(WORKFLOW_STAGE_DEFINITIONS.calling, WORKFLOW_STAGE_DEFINITIONS.filtering);
-  if (String(snpeffDatabase || '').trim()) stages.push(WORKFLOW_STAGE_DEFINITIONS.snpeff);
-  if (String(funcotatorDataSources || '').trim() || downloadFuncotatorDataSources) stages.push(WORKFLOW_STAGE_DEFINITIONS.funcotator);
+  if (knownSites.length > 0) {
+    stages.push(
+      workflowStage('stage_known_sites', 'Stage known sites', 'Copy BQSR VCF resources'),
+      workflowStage('index_known_sites', 'Index known sites', 'GATK IndexFeatureFile')
+    );
+  }
+  if (String(snpeffDatabase || '').trim() && downloadSnpEffDatabase) {
+    stages.push(workflowStage('download_snpeff_database', 'Download SnpEff database', String(snpeffDatabase).trim()));
+  }
+  if (downloadFuncotatorDataSources) {
+    stages.push(workflowStage('download_funcotator_data_sources', 'Download Funcotator sources', 'Germline bundle for selected assembly'));
+  }
+  stages.push(
+    workflowStage('align_reads', 'Align reads', 'BWA-MEM and coordinate sort', sampleCount),
+    workflowStage('mark_duplicates', 'Mark duplicates', 'GATK MarkDuplicates', sampleCount),
+    workflowStage('index_marked_bam', 'Index marked BAM', 'samtools index', sampleCount)
+  );
+  if (knownSites.length > 0) {
+    stages.push(
+      workflowStage('base_recalibrator', 'BaseRecalibrator', 'GATK BQSR table', sampleCount),
+      workflowStage('apply_bqsr', 'ApplyBQSR', 'Recalibrate BAM bases', sampleCount),
+      workflowStage('index_recalibrated_bam', 'Index recalibrated BAM', 'samtools index', sampleCount)
+    );
+  }
+  stages.push(
+    workflowStage('call_variants', 'HaplotypeCaller', 'Raw per-sample VCF', sampleCount),
+    workflowStage('select_snps', 'Select SNPs', 'Separate SNP records', sampleCount),
+    workflowStage('select_indels', 'Select indels', 'Separate indel records', sampleCount),
+    workflowStage('filter_snps', 'Filter SNPs', 'GATK hard-filter expressions', sampleCount),
+    workflowStage('filter_indels', 'Filter indels', 'GATK hard-filter expressions', sampleCount),
+    workflowStage('pass_snps', 'Keep passing SNPs', 'Exclude filtered records', sampleCount),
+    workflowStage('pass_indels', 'Keep passing indels', 'Exclude filtered records', sampleCount)
+  );
+  if (String(snpeffDatabase || '').trim()) {
+    stages.push(workflowStage('snpeff_annotation', 'SnpEff annotation', 'Annotate SNP and indel VCFs', sampleCount * 2));
+  }
+  if (String(funcotatorDataSources || '').trim() || downloadFuncotatorDataSources) {
+    stages.push(workflowStage('funcotator_annotation', 'Funcotator annotation', 'Annotate SNP and indel VCFs', sampleCount * 2));
+  }
+  stages.push(workflowStage('all', 'Verify outputs', 'Snakemake final target'));
   return stages;
 };
 
-function WorkflowProgress({ stages, activeIndex, percent, status }) {
+function WorkflowProgress({ stages, percent, status }) {
   const clampedPercent = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
-  const activeStage = stages[Math.min(activeIndex, stages.length - 1)] || stages[0];
-  const stageStates = stages.map((stage, index) => (
-    status === 'success' || index < activeIndex
+  const stageStates = stages.map((stage) => (
+    status === 'success' || stage.done >= stage.expected
       ? 'complete'
-      : index === activeIndex
-        ? (status === 'error' ? 'error' : status === 'running' ? 'active' : 'pending')
-        : 'pending'
+      : stage.failed
+        ? 'error'
+        : stage.active > 0
+          ? 'active'
+          : 'pending'
   ));
+  const activeStages = stages.filter((stage) => stage.active > 0);
   const headline = status === 'success'
     ? 'Variant calling complete'
     : status === 'error'
       ? 'Variant calling stopped'
-      : activeStage?.label || 'Starting pipeline…';
-
+      : activeStages.length > 0
+        ? activeStages.map((stage) => `${stage.label} (${stage.done + stage.active}/${stage.expected})`).join(' · ')
+        : 'Starting Snakemake…';
+  const railWidth = `${Math.max(100, stages.length * 136)}px`;
   return (
     <div className="analysis-progress-shell w-full" role="status" aria-live="polite">
       <div className="flex items-center justify-between gap-3 text-xs">
-        <span className="flex items-center gap-2 font-semibold text-zinc-300">
-          {status === 'success' ? (
-            <Check size={13} className="text-[#d4d4d4]" />
-          ) : status === 'error' ? (
-            <AlertCircle size={13} className="text-[#a3a3a3]" />
-          ) : (
-            <Loader2 size={13} className="animate-spin" />
-          )}
-          {headline}
+        <span className="flex min-w-0 items-center gap-2 truncate font-semibold text-zinc-300">
+          {status === 'success' ? <Check size={13} className="shrink-0 text-[#d4d4d4]" /> : status === 'error' ? <AlertCircle size={13} className="shrink-0 text-[#a3a3a3]" /> : <Loader2 size={13} className="shrink-0 animate-spin" />}
+          <span className="truncate">{headline}</span>
         </span>
-        <span className="font-mono font-bold text-zinc-400">{clampedPercent}%</span>
+        <span className="shrink-0 font-mono font-bold text-zinc-400">{clampedPercent}%</span>
       </div>
-      <div className="mt-2">
-        <div className="relative flex h-3 items-center">
-          <div className="pointer-events-none absolute inset-x-0 top-1/2 w-full -translate-y-1/2">
+      <div className="mt-2 overflow-x-auto pb-2 custom-scrollbar">
+        <div className="relative h-[88px]" style={{ minWidth: railWidth }}>
+          <div className="pointer-events-none absolute inset-x-1 top-1/2 -translate-y-1/2">
             <div className="analysis-progress-track h-1.5 w-full overflow-hidden rounded-full">
-              <div
-                className="analysis-progress-fill h-full rounded-full transition-[width] duration-300 ease-out"
-                style={{ width: `${clampedPercent}%` }}
-              />
+              <div className="analysis-progress-fill h-full rounded-full transition-[width] duration-300" style={{ width: `${clampedPercent}%` }} />
             </div>
           </div>
-          <div
-            className="relative z-10 grid w-full items-center gap-2"
-            style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}
-          >
+          <div className="relative grid h-full w-full items-center" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
             {stages.map((stage, index) => {
               const stageState = stageStates[index];
+              const labelPosition = index % 2 === 0 ? 'top-0' : 'bottom-0';
               return (
-                <div key={stage.id} className="flex justify-center" title={`${stage.label} — ${stage.detail}`}>
-                  <span
-                    className={`inline-flex h-3 w-3 items-center justify-center rounded-full border transition-colors ${
-                      stageState === 'complete'
-                        ? 'border-[#d4d4d4] bg-[#d4d4d4] text-[#111111]'
-                        : stageState === 'active'
-                          ? 'border-[#e5e5e5] bg-[#191919] text-[#e5e5e5]'
-                          : stageState === 'error'
-                            ? 'border-[#a3a3a3] bg-[#191919] text-[#d4d4d4]'
-                            : 'border-[#4a4a4a] bg-[#191919]'
-                    }`}
-                  >
-                    {stageState === 'complete' ? (
-                      <Check size={8} strokeWidth={3.5} />
-                    ) : stageState === 'active' ? (
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#e5e5e5]" />
-                    ) : stageState === 'error' ? (
-                      <X size={8} strokeWidth={3.5} />
-                    ) : null}
+                <div key={stage.id} className="relative flex h-full min-w-0 justify-center" title={`${stage.label} — ${stage.detail} (${stage.done}/${stage.expected} jobs)`}>
+                  <span className={`absolute ${labelPosition} left-0 z-10 w-full px-0.5 text-center text-[9px] leading-tight ${stageState === 'pending' ? 'text-[#777777]' : 'text-[#e5e5e5]'}`}>
+                    <span className="block truncate font-semibold sm:text-[10px]">{stage.label}</span>
+                    <span className="mt-0.5 block truncate text-[8px] text-[#777777]">{stage.detail}</span>
+                    <span className="mt-0.5 block font-mono text-[8px] text-[#858585]">{stage.done}/{stage.expected} jobs</span>
+                  </span>
+                  <span className={`relative z-10 inline-flex h-3.5 w-3.5 shrink-0 self-center items-center justify-center rounded-full border transition-colors ${stageState === 'complete' ? 'border-[#d4d4d4] bg-[#d4d4d4] text-[#111111]' : stageState === 'active' ? 'border-[#e5e5e5] bg-[#191919] text-[#e5e5e5]' : stageState === 'error' ? 'border-[#a3a3a3] bg-[#191919] text-[#d4d4d4]' : 'border-[#4a4a4a] bg-[#191919]'}`}>
+                    {stageState === 'complete' ? <Check size={8} strokeWidth={3.5} /> : stageState === 'active' ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#e5e5e5]" /> : stageState === 'error' ? <X size={8} strokeWidth={3.5} /> : null}
                   </span>
                 </div>
               );
             })}
           </div>
-        </div>
-        <div
-          className="mt-2 grid gap-2"
-          style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}
-        >
-          {stages.map((stage, index) => {
-            const stageState = stageStates[index];
-            return (
-              <div key={stage.id} className="min-w-0 text-center">
-                <span className={`block truncate text-[10px] font-semibold ${stageState === 'pending' ? 'text-[#777777]' : 'text-[#e5e5e5]'}`}>
-                  {stage.label}
-                </span>
-                <span className="mt-0.5 block truncate text-[9px] text-[#777777]">{stage.detail}</span>
-              </div>
-            );
-          })}
         </div>
       </div>
     </div>
@@ -177,6 +146,9 @@ function FileField({ label, value, placeholder, onBrowse, disabled = false, comp
 export default function DnaSeqVariantCallingPanel() {
   const [status, setStatus] = useState(null);
   const [samples, setSamples] = useState([emptySample()]);
+  const [scanningSampleFolder, setScanningSampleFolder] = useState(false);
+  const [sampleFolder, setSampleFolder] = useState('');
+  const [sampleFolderNotice, setSampleFolderNotice] = useState('');
   const [reference, setReference] = useState('');
   const [targets, setTargets] = useState('');
   const [knownSites, setKnownSites] = useState([]);
@@ -190,11 +162,16 @@ export default function DnaSeqVariantCallingPanel() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [outputs, setOutputs] = useState([]);
-  const [workflow, setWorkflow] = useState({ status: 'idle', stages: [], activeIndex: 0, percent: 0 });
-  const workflowLogRef = useRef('');
+  const [workflow, setWorkflow] = useState({ status: 'idle', stages: [], percent: 0, completedSteps: 0, totalSteps: 0 });
+  const workflowStreamBuffersRef = useRef({ stdout: '', stderr: '' });
   const workflowStagesRef = useRef([]);
-  const maxStageIndexRef = useRef(-1);
-  const stepPercentRef = useRef(0);
+  const pendingRuleByStreamRef = useRef({ stdout: '', stderr: '' });
+  const jobRulesRef = useRef(new Map());
+  const activeRuleCountsRef = useRef({});
+  const completedRuleCountsRef = useRef({});
+  const failedRulesRef = useRef(new Set());
+  const completedStepsRef = useRef(0);
+  const totalStepsRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -205,36 +182,53 @@ export default function DnaSeqVariantCallingPanel() {
     });
     const unsubscribe = window.electronAPI?.onDnaSeqVariantCallingOutput?.((event) => {
       if (event?.text) {
-        workflowLogRef.current = `${workflowLogRef.current}${event.text}`.slice(-120000);
-        const stages = workflowStagesRef.current;
-        if (stages.length > 0) {
-          const ruleMatches = [...workflowLogRef.current.matchAll(/\brule\s+([A-Za-z0-9_]+):/g)];
-          let nextStageIndex = maxStageIndexRef.current;
-          for (const match of ruleMatches) {
-            const stageId = RULE_TO_STAGE[match[1]];
-            if (!stageId) continue;
-            const stageIndex = stages.findIndex((stage) => stage.id === stageId);
-            if (stageIndex > nextStageIndex) nextStageIndex = stageIndex;
-          }
-          maxStageIndexRef.current = nextStageIndex;
+        const streamKey = event.type === 'stderr' ? 'stderr' : 'stdout';
+        const bufferedText = `${workflowStreamBuffersRef.current[streamKey]}${event.text}`;
+        const lines = bufferedText.split(/\r?\n/);
+        workflowStreamBuffersRef.current[streamKey] = lines.pop() || '';
+        for (const line of lines) {
+          const ruleHeader = line.match(/^\s*(?:local)?rule\s+([A-Za-z0-9_]+):/);
+          if (ruleHeader) pendingRuleByStreamRef.current[streamKey] = ruleHeader[1];
 
-          const stepMatches = [...workflowLogRef.current.matchAll(/(\d+)\s+of\s+(\d+)\s+steps\s+\((\d+)%\)\s+done/g)];
-          if (stepMatches.length > 0) {
-            const lastStepPercent = Number(stepMatches[stepMatches.length - 1][3]);
-            if (Number.isFinite(lastStepPercent)) stepPercentRef.current = Math.max(stepPercentRef.current, lastStepPercent);
+          const jobId = line.match(/\bjobid:\s*(\d+)/);
+          if (jobId && pendingRuleByStreamRef.current[streamKey]) {
+            const rule = pendingRuleByStreamRef.current[streamKey];
+            jobRulesRef.current.set(jobId[1], rule);
+            activeRuleCountsRef.current[rule] = (activeRuleCountsRef.current[rule] || 0) + 1;
+            pendingRuleByStreamRef.current[streamKey] = '';
           }
 
-          const stationPercent = nextStageIndex >= 0
-            ? Math.round(((nextStageIndex + 1) / stages.length) * 100)
-            : 0;
-          const nextPercent = Math.min(99, Math.max(stepPercentRef.current, stationPercent));
-          const nextActiveIndex = Math.max(0, nextStageIndex);
-          setWorkflow((current) => {
-            if (current.status !== 'running') return current;
-            if (current.activeIndex === nextActiveIndex && current.percent === nextPercent) return current;
-            return { ...current, activeIndex: nextActiveIndex, percent: nextPercent };
-          });
+          const failedRule = line.match(/Error in rule\s+([A-Za-z0-9_]+)/);
+          if (failedRule) failedRulesRef.current.add(failedRule[1]);
+
+          const finished = line.match(/Finished job\s+(\d+)\./);
+          if (finished) {
+            const rule = jobRulesRef.current.get(finished[1]);
+            if (rule) {
+              completedRuleCountsRef.current[rule] = (completedRuleCountsRef.current[rule] || 0) + 1;
+              activeRuleCountsRef.current[rule] = Math.max(0, (activeRuleCountsRef.current[rule] || 1) - 1);
+              jobRulesRef.current.delete(finished[1]);
+            }
+          }
+
+          const stepSummary = line.match(/(\d+)\s+of\s+(\d+)\s+steps\s+\((\d+)%\)\s+done/);
+          if (stepSummary) {
+            completedStepsRef.current = Number(stepSummary[1]) || completedStepsRef.current;
+            totalStepsRef.current = Number(stepSummary[2]) || totalStepsRef.current;
+          }
         }
+
+        const totalSteps = totalStepsRef.current || workflowStagesRef.current.reduce((total, stage) => total + stage.expected, 0);
+        const stages = workflowStagesRef.current.map((stage) => ({
+          ...stage,
+          done: completedRuleCountsRef.current[stage.rule] || 0,
+          active: activeRuleCountsRef.current[stage.rule] || 0,
+          failed: failedRulesRef.current.has(stage.rule)
+        }));
+        const percent = totalSteps > 0 ? Math.min(99, Math.round((completedStepsRef.current / totalSteps) * 100)) : 0;
+        setWorkflow((current) => current.status === 'running'
+          ? { ...current, stages, percent, completedSteps: completedStepsRef.current, totalSteps }
+          : current);
       }
       if (event?.type === 'exit') {
         setRunning(false);
@@ -243,9 +237,13 @@ export default function DnaSeqVariantCallingPanel() {
           setError(event.error || 'The variant-calling pipeline did not finish successfully.');
           setWorkflow((current) => (current.stages.length === 0 ? current : { ...current, status: 'error' }));
         } else {
-          setWorkflow((current) => (current.stages.length === 0
-            ? current
-            : { ...current, status: 'success', activeIndex: Math.max(0, current.stages.length - 1), percent: 100 }));
+          setWorkflow((current) => (current.stages.length === 0 ? current : {
+            ...current,
+            status: 'success',
+            percent: 100,
+            completedSteps: current.totalSteps || current.completedSteps,
+            stages: current.stages.map((stage) => ({ ...stage, done: stage.expected, active: 0, failed: false }))
+          }));
         }
       }
     });
@@ -274,8 +272,48 @@ export default function DnaSeqVariantCallingPanel() {
   const updateSample = (index, key, value) => setSamples((current) => current.map((sample, sampleIndex) => sampleIndex === index ? { ...sample, [key]: value } : sample));
   const chooseFastq = async (index, key) => {
     const result = await window.electronAPI?.selectDnaSeqFastq?.();
-    if (result?.success) updateSample(index, key, result.path);
-    else if (!result?.canceled) setError(result?.error || 'Could not select the FASTQ file.');
+    if (result?.success) {
+      setSampleFolderNotice('');
+      updateSample(index, key, result.path);
+    } else if (!result?.canceled) setError(result?.error || 'Could not select the FASTQ file.');
+  };
+  const loadSamplesFromFolder = async () => {
+    if (running || scanningSampleFolder) return;
+    setError('');
+    const selection = await window.electronAPI?.selectDnaSeqFastqFolder?.();
+    if (!selection?.success) {
+      if (!selection?.canceled) setError(selection?.error || 'Could not open the FASTQ folder picker.');
+      return;
+    }
+    setScanningSampleFolder(true);
+    try {
+      const result = await window.electronAPI?.scanDnaSeqFastqFolder?.({ folder: selection.path });
+      if (!result?.success) {
+        setError(result?.error || 'Could not scan the FASTQ folder.');
+        return;
+      }
+      const detected = Array.isArray(result.samples) ? result.samples : [];
+      const unmatchedCount = Array.isArray(result.unmatched) ? result.unmatched.length : 0;
+      if (!detected.length) {
+        setSampleFolder(selection.path);
+        setSampleFolderNotice('');
+        setError(unmatchedCount > 0
+          ? `No paired R1/R2 FASTQ files were found. ${unmatchedCount} unpaired FASTQ file${unmatchedCount === 1 ? ' was' : 's were'} ignored.`
+          : 'No paired R1/R2 FASTQ files were found in the selected folder.');
+        return;
+      }
+      setSamples(detected.map((sample) => ({
+        id: String(sample?.id || ''),
+        read1: String(sample?.read1 || ''),
+        read2: String(sample?.read2 || '')
+      })));
+      setSampleFolder(selection.path);
+      setSampleFolderNotice(`Loaded ${detected.length} paired sample${detected.length === 1 ? '' : 's'} from ${selection.path.split(/[\\/]/).pop() || selection.path}${unmatchedCount ? ` · ignored ${unmatchedCount} unpaired FASTQ file${unmatchedCount === 1 ? '' : 's'}` : ''}.`);
+    } catch (scanError) {
+      setError(scanError?.message || 'Could not scan the FASTQ folder.');
+    } finally {
+      setScanningSampleFolder(false);
+    }
   };
   const chooseReference = async () => {
     const result = await window.electronAPI?.selectDnaSeqReference?.();
@@ -308,16 +346,29 @@ export default function DnaSeqVariantCallingPanel() {
     setError('');
     setOutputs([]);
     const stages = buildWorkflowStages({
+      samples,
       knownSites,
       snpeffDatabase,
+      downloadSnpEffDatabase,
       funcotatorDataSources,
       downloadFuncotatorDataSources
     });
-    workflowLogRef.current = '';
+    workflowStreamBuffersRef.current = { stdout: '', stderr: '' };
     workflowStagesRef.current = stages;
-    maxStageIndexRef.current = -1;
-    stepPercentRef.current = 0;
-    setWorkflow({ status: 'running', stages, activeIndex: 0, percent: 0 });
+    pendingRuleByStreamRef.current = { stdout: '', stderr: '' };
+    jobRulesRef.current = new Map();
+    activeRuleCountsRef.current = {};
+    completedRuleCountsRef.current = {};
+    failedRulesRef.current = new Set();
+    completedStepsRef.current = 0;
+    totalStepsRef.current = stages.reduce((total, stage) => total + stage.expected, 0);
+    setWorkflow({
+      status: 'running',
+      stages: stages.map((stage) => ({ ...stage, done: 0, active: 0, failed: false })),
+      percent: 0,
+      completedSteps: 0,
+      totalSteps: totalStepsRef.current
+    });
     setRunning(true);
     const result = await window.electronAPI?.runDnaSeqVariantCalling?.({
       caller: 'gatk',
@@ -336,7 +387,7 @@ export default function DnaSeqVariantCallingPanel() {
     if (!result?.success) {
       setRunning(false);
       workflowStagesRef.current = [];
-      setWorkflow({ status: 'idle', stages: [], activeIndex: 0, percent: 0 });
+      setWorkflow({ status: 'idle', stages: [], percent: 0, completedSteps: 0, totalSteps: 0 });
       setError(result?.error || 'Could not start the variant-calling workflow.');
     }
   };
@@ -350,15 +401,34 @@ export default function DnaSeqVariantCallingPanel() {
       <section className="lg:col-span-2 rounded-lg border border-[#292929] p-3">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className={sectionHeadingClass}>Paired-end samples</div>
-          <button
-            type="button"
-            disabled={running}
-            onClick={() => setSamples((current) => [...current, emptySample(current.length + 1)])}
-            className="analysis-workflow-choice tone-cyan inline-flex items-center gap-1 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus size={12} /> Add sample
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={running || scanningSampleFolder}
+              onClick={() => void loadSamplesFromFolder()}
+              title="Select one folder and load every R1/R2 FASTQ pair found inside"
+              className="analysis-workflow-choice tone-cyan inline-flex items-center gap-1 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {scanningSampleFolder ? <Loader2 size={12} className="animate-spin" /> : <FolderOpen size={12} />} {scanningSampleFolder ? 'Scanning…' : 'Load folder'}
+            </button>
+            <button
+              type="button"
+              disabled={running || scanningSampleFolder}
+              onClick={() => {
+                setSampleFolderNotice('');
+                setSamples((current) => [...current, emptySample(current.length + 1)]);
+              }}
+              className="analysis-workflow-choice tone-cyan inline-flex items-center gap-1 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Plus size={12} /> Add sample
+            </button>
+          </div>
         </div>
+        {sampleFolderNotice && (
+          <p className="mb-3 rounded-lg border border-[#292929] bg-[#111] px-2.5 py-1.5 text-[10px] text-[#a3a3a3]" title={sampleFolder}>
+            {sampleFolderNotice}
+          </p>
+        )}
         <div className="space-y-2">
           {samples.map((sample, index) => (
             <div key={`sample-row-${index}`} className="grid gap-2 sm:grid-cols-[minmax(100px,0.65fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_auto] sm:items-end">
@@ -377,7 +447,10 @@ export default function DnaSeqVariantCallingPanel() {
                 type="button"
                 aria-label={`Remove ${sample.id}`}
                 disabled={running || samples.length < 2}
-                onClick={() => setSamples((current) => current.filter((_, sampleIndex) => sampleIndex !== index))}
+                onClick={() => {
+                  setSampleFolderNotice('');
+                  setSamples((current) => current.filter((_, sampleIndex) => sampleIndex !== index));
+                }}
                 className="mb-0.5 inline-flex h-10 w-10 items-center justify-center rounded-[0.625rem] bg-[#252525] text-[#858585] transition-colors hover:bg-red-500/10 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-30"
               >
                 <Trash2 size={12} />
@@ -595,7 +668,6 @@ export default function DnaSeqVariantCallingPanel() {
           <div className={`mb-3 ${sectionHeadingClass}`}>Workflow progress</div>
           <WorkflowProgress
             stages={workflow.stages}
-            activeIndex={workflow.activeIndex}
             percent={workflow.percent}
             status={workflow.status}
           />

@@ -202,14 +202,15 @@ tryCatch({
   write_result(list(
     success = TRUE,
     rows = final_df,
-    columns = names(final_df),
+    # Keep column names as a JSON array even when the result has one column.
+    columns = I(names(final_df)),
     n_rows = nrow(final_df),
     n_cols = ncol(final_df)
   ))
 }, error = function(e) {
   write_result(list(
     success = FALSE,
-    error = as.character(e$message)
+    error = conditionMessage(e)
   ))
   quit(save = "no", status = 1)
 })

@@ -4,8 +4,8 @@ import { Check, X } from 'lucide-react';
 /**
  * RIdeInCodeDiffViewer
  * Renders an inline diff directly inside the editor area.
- * Red areas highlight deleted lines (-), green areas highlight added lines (+).
- * Minimal top bar with only Apply and Discard buttons.
+ * Deleted lines (-) are shown in red and added lines (+) in green on a dark
+ * near-black background. Minimal top bar with only Apply and Discard buttons.
  */
 const RIdeInCodeDiffViewer = ({
   pendingChange,
@@ -62,7 +62,7 @@ const RIdeInCodeDiffViewer = ({
     <div
       ref={containerRef}
       className="flex flex-col h-full w-full select-text overflow-hidden relative"
-      style={{ background: isAyuDarkTheme ? '#0b0f19' : '#0d1117' }}
+      style={{ background: isAyuDarkTheme ? '#171717' : '#1a1a1a' }}
     >
       {/* ── Minimal Sticky Action Bar ── */}
       <div className="sticky top-0 z-20 flex items-center justify-between gap-3 px-3.5 py-1.5 bg-[#141414]/95 backdrop-blur-md border-b border-[#262626] shadow-sm">
@@ -132,11 +132,9 @@ const RIdeInCodeDiffViewer = ({
                   hasMarkedFirstChange = true;
                 }
 
-                const rowBg = isDel
-                  ? 'bg-rose-950/35 hover:bg-rose-950/50'
-                  : isAdd
-                    ? 'bg-emerald-950/35 hover:bg-emerald-950/50'
-                    : 'hover:bg-white/[0.02]';
+                const rowBg = (isDel || isAdd)
+                  ? 'bg-transparent hover:bg-white/[0.04]'
+                  : 'hover:bg-white/[0.02]';
 
                 const borderLeft = isDel
                   ? 'border-l-4 border-rose-500'

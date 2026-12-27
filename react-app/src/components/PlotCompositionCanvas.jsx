@@ -99,7 +99,7 @@ const CombineListSelect = ({ value, options, onChange, placeholder, label, class
       <button
         ref={triggerRef}
         type="button"
-        className="flex h-[30px] w-full items-center justify-between gap-2 rounded-md bg-[#111111] px-2.5 text-left text-xs text-zinc-300 outline-none transition-colors hover:bg-[#181818] focus-visible:ring-1 focus-visible:ring-white/20"
+        className="flex h-[30px] w-full items-center justify-between gap-2 rounded-md border border-[#262626] bg-[#1c1c1c] px-2.5 text-left text-xs text-[#8c8c8c] outline-none transition-colors hover:bg-[#222222] hover:text-[#e0e0e0] focus-visible:ring-1 focus-visible:ring-white/20"
         aria-label={label}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
@@ -112,10 +112,10 @@ const CombineListSelect = ({ value, options, onChange, placeholder, label, class
         }}
       >
         <span className="truncate">{selected?.label || placeholder}</span>
-        <ChevronDown size={13} className={`shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+        <ChevronDown size={13} className={`shrink-0 text-[#8c8c8c] transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
       {isOpen && (
-        <div role="listbox" aria-label={label} className="absolute left-0 right-0 top-full z-[500] max-h-60 overflow-y-auto rounded-b-md bg-[#111111] py-1 shadow-[0_12px_30px_rgba(0,0,0,0.55)] custom-scrollbar">
+        <div role="listbox" aria-label={label} className="absolute left-0 right-0 top-full z-[500] max-h-60 overflow-y-auto rounded-b-md border border-[#262626] bg-[#1c1c1c] py-1 shadow-[0_12px_30px_rgba(0,0,0,0.55)] custom-scrollbar">
           {options.map((option, index) => {
             const isSelected = option.value === value;
             return (
@@ -125,7 +125,7 @@ const CombineListSelect = ({ value, options, onChange, placeholder, label, class
                 type="button"
                 role="option"
                 aria-selected={isSelected}
-                className={`flex h-[34px] w-full items-center px-3 text-left text-[13px] font-normal transition-colors focus:outline-none ${isSelected ? 'bg-white/[0.07] text-zinc-100' : 'text-zinc-300 hover:bg-white/[0.07] hover:text-white'}`}
+                className={`flex h-[34px] w-full items-center px-3 text-left text-[13px] font-normal transition-colors focus:outline-none ${isSelected ? 'bg-[#2a2a2a] text-[#f0f0f0]' : 'text-[#8c8c8c] hover:bg-[#222222] hover:text-[#e0e0e0]'}`}
                 onClick={() => {
                   onChange(option.value);
                   setIsOpen(false);

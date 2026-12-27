@@ -1,0 +1,33 @@
+import os
+
+
+OUTPUT_DIR = config["output_dir"]
+SAMPLES = config["samples"]
+TOOLS = config["tools"]
+THREADS = max(1, int(config.get("threads", 1)))
+
+
+rule all:
+    input:
+        [
+            os.path.join(OUTPUT_DIR, f"{sample}_fastqc{extension}")
+            for sample in SAMPLES
+            for extension in (".html", ".zip")
+        ]
+
+
+rule fastqc:
+    input:
+        reads=lambda wildcards: SAMPLES[wildcards.sample]
+    output:
+        html=os.path.join(OUTPUT_DIR, "{sample}_fastqc.html"),
+        zip=os.path.join(OUTPUT_DIR, "{sample}_fastqc.zip")
+    threads: THREADS
+    params:
+        fastqc=TOOLS["fastqc"],
+        outdir=OUTPUT_DIR
+    shell:
+        """
+        mkdir -p {params.outdir:q}
+        {params.fastqc:q} --outdir {params.outdir:q} --threads {threads} {input.reads:q}
+        """

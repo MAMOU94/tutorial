@@ -1751,11 +1751,15 @@ const getVariantReviewEnvStatus = async (manager) => {
   return { environmentReady: probe.code === 0, environmentExists: true, environmentPrefix };
 };
 
-const getDnaSeqVariantCallingStatus = async () => {
+const findSnakemakeExecutable = async () => {
   const snakemakeResult = process.platform === 'win32'
     ? await runSpawnCapture('where', ['snakemake'], { windowsHide: true })
     : await runSpawnCapture('bash', ['-lc', 'command -v snakemake'], { env: process.env });
-  const snakemake = snakemakeResult.code === 0 ? String(snakemakeResult.stdout || '').trim().split(/\r?\n/)[0] : '';
+  return snakemakeResult.code === 0 ? String(snakemakeResult.stdout || '').trim().split(/\r?\n/)[0] : '';
+};
+
+const getDnaSeqVariantCallingStatus = async () => {
+  const snakemake = await findSnakemakeExecutable();
   const manager = await getBioinformaticsEnvManager();
   if (!manager) return { success: true, snakemake, tools: {}, error: 'Micromamba was not found.' };
   const managerEnv = {
@@ -1788,6 +1792,113 @@ const getDnaSeqVariantCallingStatus = async () => {
     }
   }
   return { success: true, snakemake, tools, environmentCount: environmentPrefixes.length };
+};
+
+const DNA_FASTQ_FILE_PATTERN = /\.(?:fastq|fq)(?:\.gz)?$/i;
+const DNA_FASTQ_SCAN_MAX_FILES = 20000;
+const DNA_FASTQ_SCAN_MAX_DEPTH = 4;
+const DNA_FASTQ_SCAN_IGNORED_DIRECTORIES = new Set(['node_modules', '.git', '.snakemake', 'fastqc_results']);
+
+const sanitizeDnaSeqSampleId = (value) => {
+  const cleaned = String(value || '').trim()
+    .replace(/[^A-Za-z0-9_.-]+/g, '_')
+    .replace(/^[^A-Za-z0-9]+/, '')
+    .replace(/_+$/g, '');
+  return cleaned || 'sample';
+};
+
+const splitDnaSeqReadPairFileName = (fileName) => {
+  const extensionMatch = fileName.match(/(\.(?:fastq|fq)(?:\.gz)?)$/i);
+  if (!extensionMatch) return null;
+  const extension = extensionMatch[1];
+  const stem = fileName.slice(0, -extension.length);
+  const match = stem.match(/^(.*)([._-])(read|r)?([12])((?:[._-].*)?)$/i);
+  if (!match || !match[1]) return null;
+  return {
+    prefix: match[1],
+    separator: match[2],
+    label: match[3] || '',
+    readNumber: Number(match[4]),
+    suffix: match[5] || '',
+    extension
+  };
+};
+
+// Find all R1/R2 FASTQ pairs in a folder (or its immediate subfolders) so the
+// DNA-seq panel can populate every sample from one folder selection.
+const discoverDnaSeqFastqPairs = (folderPath) => {
+  const folder = path.resolve(String(folderPath || '').trim());
+  if (!folderPath || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
+    return { success: false, error: 'Select an existing folder containing paired-end FASTQ files.', folder: '', samples: [], unmatched: [] };
+  }
+  const discoveredFiles = [];
+  const pendingDirectories = [{ directory: folder, depth: 0 }];
+  while (pendingDirectories.length) {
+    const { directory, depth } = pendingDirectories.shift();
+    let entries = [];
+    try {
+      entries = fs.readdirSync(directory, { withFileTypes: true });
+    } catch (_) {
+      continue;
+    }
+    entries.sort((left, right) => left.name.localeCompare(right.name));
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const entryPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (depth >= DNA_FASTQ_SCAN_MAX_DEPTH || DNA_FASTQ_SCAN_IGNORED_DIRECTORIES.has(entry.name)) continue;
+        pendingDirectories.push({ directory: entryPath, depth: depth + 1 });
+        continue;
+      }
+      if (!entry.isFile() || !DNA_FASTQ_FILE_PATTERN.test(entry.name)) continue;
+      discoveredFiles.push(entryPath);
+      if (discoveredFiles.length > DNA_FASTQ_SCAN_MAX_FILES) {
+        return {
+          success: false,
+          error: `Too many FASTQ files were found (more than ${DNA_FASTQ_SCAN_MAX_FILES.toLocaleString()}). Select a smaller folder.`,
+          folder,
+          samples: [],
+          unmatched: []
+        };
+      }
+    }
+  }
+
+  const lowerCaseFiles = new Map(discoveredFiles.map((filePath) => [filePath.toLowerCase(), filePath]));
+  const pairedFiles = new Set();
+  const pairs = [];
+  for (const read1Path of discoveredFiles) {
+    const parsed = splitDnaSeqReadPairFileName(path.basename(read1Path));
+    if (!parsed || parsed.readNumber !== 1 || pairedFiles.has(read1Path)) continue;
+    const expectedName = `${parsed.prefix}${parsed.separator}${parsed.label}2${parsed.suffix}${parsed.extension}`;
+    const expectedPath = path.join(path.dirname(read1Path), expectedName);
+    let read2Path = '';
+    if (fs.existsSync(expectedPath) && fs.statSync(expectedPath).isFile()) {
+      read2Path = expectedPath;
+    } else {
+      read2Path = lowerCaseFiles.get(expectedPath.toLowerCase()) || '';
+    }
+    if (!read2Path || read2Path === read1Path || pairedFiles.has(read2Path)) continue;
+    pairs.push({ id: sanitizeDnaSeqSampleId(parsed.prefix), read1: read1Path, read2: read2Path });
+    pairedFiles.add(read1Path);
+    pairedFiles.add(read2Path);
+  }
+
+  const usedIds = new Set();
+  for (const pair of pairs) {
+    const baseId = pair.id;
+    let uniqueId = baseId;
+    let suffix = 2;
+    while (usedIds.has(uniqueId)) {
+      uniqueId = `${baseId}_${suffix}`;
+      suffix += 1;
+    }
+    usedIds.add(uniqueId);
+    pair.id = uniqueId;
+  }
+  pairs.sort((left, right) => left.id.localeCompare(right.id));
+  const unmatched = discoveredFiles.filter((filePath) => !pairedFiles.has(filePath));
+  return { success: true, folder, samples: pairs, unmatched };
 };
 
 const ensureWritableVariantReviewScript = () => {
@@ -1832,14 +1943,146 @@ const getMicromambaEnvironments = async () => {
   };
 };
 
+const SNAKEMAKE_WORKFLOW_IGNORED_DIRECTORIES = new Set([
+  '.git', '.hg', '.svn', '.cache', '.npm', '.venv', 'venv', 'env', '__pycache__',
+  'node_modules', 'dist', 'dist_electron', 'build', 'out', 'r-libs', 'tools', 'AI agent'
+]);
+const SNAKEMAKE_WORKFLOW_MAX_VISITED_ENTRIES = 50000;
+
+const isSnakemakeWorkflowFileName = (fileName) => {
+  const value = String(fileName || '').trim().toLowerCase();
+  return Boolean(value) && (
+    value === 'snakefile'
+    || value.startsWith('snakefile.')
+    || value.endsWith('.snakefile')
+    || value.endsWith('.smk')
+  );
+};
+
+const inferSnakemakeWorkflowName = (filePath) => {
+  const fileName = path.basename(filePath);
+  const directory = path.dirname(filePath);
+  if (/^snakefile$/i.test(fileName)) {
+    const parentName = path.basename(directory);
+    if (parentName && parentName.toLowerCase() !== 'workflow') return parentName;
+    return path.basename(path.dirname(directory)) || parentName || 'Snakefile';
+  }
+  return fileName
+    .replace(/^snakefile\./i, '')
+    .replace(/\.(?:smk|snakefile)$/i, '')
+    .trim() || fileName;
+};
+
+// Locate Snakemake workflows (Snakefile, Snakefile.*, *.smk) in the bundled app
+// workflows, the active workspace, and the user data workflows directory.
+const discoverSnakemakeWorkflows = () => {
+  const workflows = [];
+  const seenRealPaths = new Set();
+  const visitedDirectories = new Set();
+  let visitedEntries = 0;
+
+  const registerWorkflow = (filePath, source, rootDirectory) => {
+    try {
+      const resolved = path.resolve(filePath);
+      const stats = fs.statSync(resolved);
+      if (!stats.isFile()) return;
+      const realPath = fs.realpathSync(resolved);
+      if (seenRealPaths.has(realPath)) return;
+      seenRealPaths.add(realPath);
+      const relativePath = path.relative(rootDirectory, resolved).split(path.sep).join('/');
+      workflows.push({
+        name: inferSnakemakeWorkflowName(resolved),
+        path: resolved,
+        directory: path.dirname(resolved),
+        fileName: path.basename(resolved),
+        relativePath: relativePath && !relativePath.startsWith('..') ? relativePath : path.basename(resolved),
+        source,
+        size: stats.size,
+        modifiedAt: stats.mtimeMs
+      });
+    } catch (_) { }
+  };
+
+  const scanWorkflowDirectory = (rootDirectory, source, { maxDepth = 4 } = {}) => {
+    if (!rootDirectory) return;
+    let resolvedRoot = '';
+    try {
+      resolvedRoot = fs.realpathSync(path.resolve(rootDirectory));
+      if (!fs.statSync(resolvedRoot).isDirectory()) return;
+    } catch (_) {
+      return;
+    }
+    if (visitedDirectories.has(resolvedRoot)) return;
+    visitedDirectories.add(resolvedRoot);
+    const pending = [{ directory: resolvedRoot, depth: 0 }];
+    while (pending.length && visitedEntries < SNAKEMAKE_WORKFLOW_MAX_VISITED_ENTRIES) {
+      const { directory, depth } = pending.shift();
+      let entries = [];
+      try {
+        entries = fs.readdirSync(directory, { withFileTypes: true });
+      } catch (_) {
+        continue;
+      }
+      for (const entry of entries) {
+        if (visitedEntries >= SNAKEMAKE_WORKFLOW_MAX_VISITED_ENTRIES) break;
+        visitedEntries += 1;
+        if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue;
+        const entryPath = path.join(directory, entry.name);
+        if (entry.isDirectory()) {
+          if (depth >= maxDepth || SNAKEMAKE_WORKFLOW_IGNORED_DIRECTORIES.has(entry.name)) continue;
+          let realDirectory = '';
+          try {
+            realDirectory = fs.realpathSync(entryPath);
+          } catch (_) {
+            continue;
+          }
+          if (visitedDirectories.has(realDirectory)) continue;
+          visitedDirectories.add(realDirectory);
+          pending.push({ directory: realDirectory, depth: depth + 1 });
+        } else if (entry.isFile() && isSnakemakeWorkflowFileName(entry.name)) {
+          registerWorkflow(entryPath, source, resolvedRoot);
+        }
+      }
+    }
+  };
+
+  const appRoot = path.resolve(__dirname);
+  scanWorkflowDirectory(path.join(appRoot, 'workflows'), 'app', { maxDepth: 4 });
+
+  const workspaceRoot = path.resolve(getWorkspaceRoot());
+  scanWorkflowDirectory(workspaceRoot, 'workspace', { maxDepth: 4 });
+
+  try {
+    scanWorkflowDirectory(path.join(app.getPath('userData'), 'workflows'), 'user', { maxDepth: 4 });
+  } catch (_) { }
+
+  workflows.sort((left, right) => left.name.localeCompare(right.name) || left.path.localeCompare(right.path));
+  return { workflows, workspaceRoot };
+};
+
+const findSnakemakeWorkflow = (workflowPath) => {
+  const requestedPath = String(workflowPath || '').trim();
+  if (!requestedPath) return null;
+  const resolvedPath = path.resolve(requestedPath);
+  const { workflows } = discoverSnakemakeWorkflows();
+  return workflows.find((workflow) => pathsReferToSameFile(workflow.path, resolvedPath)) || null;
+};
+
 const getWritableBioinformaticsScriptPath = (environmentName) => {
   const safeName = String(environmentName || '').trim();
   if (!/^[A-Za-z0-9_.-]+$/.test(safeName)) throw new Error('Invalid Micromamba environment name.');
   return path.join(app.getPath('userData'), 'bioinformatics-env-scripts', `${safeName}.sh`);
 };
 
-const getDefaultBioinformaticsEnvScript = (environmentName) => {
-  if (environmentName === 'fastq_quality') return `#!/usr/bin/env bash
+const getDefaultBioinformaticsEnvScript = () => `#!/usr/bin/env bash
+set -euo pipefail
+
+manager=\${BIOINFORMATICS_ENV_MANAGER:-micromamba}
+environment_prefix=\${BIOINFORMATICS_ENV_PREFIX:?Select a Micromamba environment first}
+exec "$manager" run -p "$environment_prefix" "$@"
+`;
+
+const LEGACY_FASTQC_ENV_SCRIPT = `#!/usr/bin/env bash
 set -euo pipefail
 
 mode=\${1:?Usage: fastqc_workflow.sh single|auto FASTQ_FILE_OR_FOLDER}
@@ -1876,14 +2119,14 @@ if [[ "\${manager##*/}" == micromamba* ]]; then
 fi
 exec "$manager" run --no-capture-output -p "$environment_prefix" fastqc --outdir "$output_dir" "\${files[@]}"
 `;
-  return `#!/usr/bin/env bash
+
+const LEGACY_FASTQC_ENV_RUNNER_SCRIPT = `#!/usr/bin/env bash
 set -euo pipefail
 
 manager=\${BIOINFORMATICS_ENV_MANAGER:-micromamba}
 environment_prefix=\${BIOINFORMATICS_ENV_PREFIX:?Select a Micromamba environment first}
-exec "$manager" run -p "$environment_prefix" "$@"
+exec "$manager" run -p "$environment_prefix" fastqc "$@"
 `;
-};
 
 const ensureWritableBioinformaticsEnvScript = (environmentName) => {
   const scriptPath = getWritableBioinformaticsScriptPath(environmentName);
@@ -1891,14 +2134,8 @@ const ensureWritableBioinformaticsEnvScript = (environmentName) => {
     fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
     fs.writeFileSync(scriptPath, getDefaultBioinformaticsEnvScript(environmentName), 'utf8');
   } else if (environmentName === 'fastq_quality') {
-    const previousFastqcRunner = `#!/usr/bin/env bash
-set -euo pipefail
-
-manager=\${BIOINFORMATICS_ENV_MANAGER:-micromamba}
-environment_prefix=\${BIOINFORMATICS_ENV_PREFIX:?Select a Micromamba environment first}
-exec "$manager" run -p "$environment_prefix" fastqc "$@"
-`;
-    if (fs.readFileSync(scriptPath, 'utf8') === previousFastqcRunner) {
+    const existingScript = fs.readFileSync(scriptPath, 'utf8');
+    if (existingScript === LEGACY_FASTQC_ENV_RUNNER_SCRIPT || existingScript === LEGACY_FASTQC_ENV_SCRIPT) {
       fs.writeFileSync(scriptPath, getDefaultBioinformaticsEnvScript(environmentName), 'utf8');
     }
   }
@@ -7138,6 +7375,121 @@ app.whenReady().then(async () => {
     });
   }));
 
+  // Source-side OpenCode Go allowance and Console budgets reported by the
+  // signed-in OpenCode service. These are provider limits, not locally
+  // accumulated token counts.
+  const parseOpenCodeUsageLimits = (payload) => {
+    const clampPercent = (value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    const toEpochMs = (value) => {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric <= 0) return null;
+      return numeric < 1e12 ? numeric * 1000 : numeric;
+    };
+    const info = payload?.data;
+    if (!info || typeof info !== 'object') {
+      return {
+        available: false,
+        meters: [],
+        message: 'Sign in to OpenCode to read OpenCode usage limits.'
+      };
+    }
+    const meters = [];
+    const go = info.go && typeof info.go === 'object' ? info.go : null;
+    [
+      ['rolling', '5h', 'Rolling 5-hour'],
+      ['weekly', 'wk', 'Weekly'],
+      ['monthly', 'mo', 'Monthly']
+    ].forEach(([key, label, title]) => {
+      const meter = go?.[key];
+      if (!meter || typeof meter !== 'object') return;
+      const percent = Number(meter.percent);
+      if (!Number.isFinite(percent)) return;
+      meters.push({
+        id: `go:${key}`,
+        key,
+        kind: 'quota',
+        label,
+        title,
+        usedPercent: clampPercent(percent),
+        limited: Boolean(meter.limited),
+        resetsAt: toEpochMs(meter.resetsAt)
+      });
+    });
+    const budgets = Array.isArray(info.budgets) ? info.budgets : [];
+    budgets.forEach((budget, index) => {
+      if (!budget || typeof budget !== 'object') return;
+      const limit = Number(budget.limit);
+      const spent = Number(budget.spent);
+      if (!Number.isFinite(limit) || limit <= 0) return;
+      const safeSpent = Number.isFinite(spent) && spent > 0 ? spent : 0;
+      meters.push({
+        id: `budget:${budget.id || index}`,
+        key: `budget-${index}`,
+        kind: 'budget',
+        label: budgets.length > 1 ? `B${index + 1}` : 'Budget',
+        title: budgets.length > 1 ? `Console budget ${index + 1}` : 'Console budget',
+        usedPercent: clampPercent((safeSpent / limit) * 100),
+        limited: safeSpent >= limit,
+        resetsAt: toEpochMs(budget.resetsAt),
+        spentUsd: safeSpent,
+        limitUsd: limit
+      });
+    });
+    return {
+      available: meters.length > 0,
+      meters,
+      workspace: info.workspace && typeof info.workspace === 'object' ? {
+        id: String(info.workspace.id || ''),
+        name: String(info.workspace.name || ''),
+        usageURL: String(info.workspace.usageURL || '')
+      } : null,
+      ...(meters.length > 0 ? {} : { message: 'No OpenCode Go allowance or Console budget is reported for this account.' })
+    };
+  };
+
+  ipcMain.handle('opencode-usage-limits', async () => new Promise((resolve) => {
+    const cleanOutput = (value) => String(value || '').replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '').trim();
+    execFile('opencode', ['api', 'GET', '/api/experimental/usage/limits'], {
+      cwd: getWorkspaceRoot(),
+      env: getOpenCodeEnv(),
+      timeout: 15000,
+      maxBuffer: 1024 * 1024
+    }, (error, stdout = '', stderr = '') => {
+      const rawStdout = cleanOutput(stdout);
+      if (error && !rawStdout) {
+        resolve({
+          success: false,
+          provider: 'opencode',
+          available: false,
+          meters: [],
+          error: error?.code === 'ENOENT'
+            ? 'OpenCode is not available on PATH.'
+            : (cleanOutput(stderr) || error?.message || 'Could not read OpenCode usage limits.'),
+          fetchedAt: Date.now()
+        });
+        return;
+      }
+      try {
+        const parsed = JSON.parse(rawStdout);
+        resolve({
+          success: true,
+          provider: 'opencode',
+          ...parseOpenCodeUsageLimits(parsed),
+          fetchedAt: Date.now()
+        });
+      } catch (_) {
+        resolve({
+          success: false,
+          provider: 'opencode',
+          available: false,
+          meters: [],
+          error: cleanOutput(stderr) || error?.message || 'OpenCode returned an unreadable usage response.',
+          fetchedAt: Date.now()
+        });
+      }
+    });
+  }));
+
   const openCodeActiveProcesses = new Map();
   const clineActiveProcesses = new Map();
   const getClineProviderSettingsPath = () => {
@@ -7238,20 +7590,43 @@ app.whenReady().then(async () => {
     if (clineActiveProcesses.has(requestKey)) return { success: false, error: 'This Cline request is already running.' };
     const prompt = String(payload?.prompt || '').trim();
     if (!prompt) return { success: false, error: 'Cline received an empty prompt.' };
+    const isReviewMode = payload?.mode === 'review';
     const requestedDirectory = String(payload?.cwd || '').trim();
-    const cwd = path.isAbsolute(requestedDirectory) && fs.existsSync(requestedDirectory)
+    let cwd = path.isAbsolute(requestedDirectory) && fs.existsSync(requestedDirectory)
       && fs.statSync(requestedDirectory).isDirectory() ? requestedDirectory : process.cwd();
+    let reviewerTempDirectory = '';
+    if (isReviewMode) {
+      try {
+        reviewerTempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ngr-cline-review-'));
+        cwd = reviewerTempDirectory;
+      } catch (error) {
+        return { success: false, error: `Could not prepare an isolated Cline reviewer: ${error?.message || error}` };
+      }
+    }
+    const cleanupReviewerDirectory = () => {
+      if (!reviewerTempDirectory) return;
+      try { fs.rmSync(reviewerTempDirectory, { recursive: true, force: true }); } catch (_) { }
+      reviewerTempDirectory = '';
+    };
     const model = String(payload?.model || '').trim();
     const args = ['--json', '--provider', 'cline'];
+    if (isReviewMode) args.push('--plan');
     if (model) args.push('--model', model);
     args.push(prompt);
 
     return new Promise((resolve) => {
-      const child = spawn('cline', args, {
-        cwd,
-        env: process.env,
-        stdio: ['ignore', 'pipe', 'pipe']
-      });
+      let child;
+      try {
+        child = spawn('cline', args, {
+          cwd,
+          env: process.env,
+          stdio: ['ignore', 'pipe', 'pipe']
+        });
+      } catch (error) {
+        cleanupReviewerDirectory();
+        resolve({ success: false, error: error?.message || 'Could not start Cline.' });
+        return;
+      }
       clineActiveProcesses.set(requestKey, child);
       let stdout = '';
       let stderr = '';
@@ -7259,10 +7634,12 @@ app.whenReady().then(async () => {
       child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
       child.on('error', (error) => {
         if (clineActiveProcesses.get(requestKey) === child) clineActiveProcesses.delete(requestKey);
+        cleanupReviewerDirectory();
         resolve({ success: false, error: error.code === 'ENOENT' ? 'Cline CLI is not available on PATH.' : error.message });
       });
       child.on('close', (code) => {
         if (clineActiveProcesses.get(requestKey) === child) clineActiveProcesses.delete(requestKey);
+        cleanupReviewerDirectory();
         const textParts = [];
         const visit = (value) => {
           if (!value || typeof value !== 'object') return;
@@ -8115,6 +8492,194 @@ if (isTRUE(res$ok)) {
     saveREditorApiKeys(apiKeys)
   ));
 
+  ipcMain.handle('openrouter-usage-limits', async () => {
+    const apiKey = String(loadAIConfig()?.rEditorApiKeys?.openrouter || '').trim();
+    if (!apiKey) {
+      return {
+        success: true,
+        provider: 'openrouter',
+        available: false,
+        meters: [],
+        message: 'Add an OpenRouter API key to read its key budget and usage limits.',
+        fetchedAt: Date.now()
+      };
+    }
+    const clampPercent = (value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    const toEpochMs = (value) => {
+      if (typeof value === 'string' && value.trim() && !/^\d+(?:\.\d+)?$/.test(value.trim())) {
+        const parsed = Date.parse(value);
+        return Number.isFinite(parsed) ? parsed : null;
+      }
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric <= 0) return null;
+      return numeric < 1e12 ? numeric * 1000 : numeric;
+    };
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await net.fetch('https://openrouter.ai/api/v1/key', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          Accept: 'application/json'
+        },
+        signal: controller.signal
+      });
+      let payload = null;
+      try { payload = await response.json(); } catch (_) { }
+      if (!response.ok) {
+        const errorMessage = response.status === 401 || response.status === 403
+          ? 'OpenRouter rejected the saved API key.'
+          : `OpenRouter key usage request failed (HTTP ${response.status}).`;
+        return {
+          success: false,
+          provider: 'openrouter',
+          available: false,
+          meters: [],
+          error: errorMessage,
+          fetchedAt: Date.now()
+        };
+      }
+      const info = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+      if (!info || typeof info !== 'object') {
+        return {
+          success: false,
+          provider: 'openrouter',
+          available: false,
+          meters: [],
+          error: 'OpenRouter returned an unreadable key usage response.',
+          fetchedAt: Date.now()
+        };
+      }
+      const meters = [];
+      const addBudget = (budget, fallbackTitle, idSuffix) => {
+        if (!budget || typeof budget !== 'object') return;
+        const limit = Number(budget.limit_usd ?? budget.limit);
+        if (!Number.isFinite(limit) || limit <= 0) return;
+        const rawSpent = Number(budget.spend_usd ?? budget.usage);
+        const rawRemaining = Number(budget.remaining_usd ?? budget.limit_remaining);
+        let spent = Number.isFinite(rawSpent) ? rawSpent : null;
+        if (spent === null && Number.isFinite(rawRemaining)) {
+          spent = Math.max(0, limit - rawRemaining);
+        }
+        if (spent === null) spent = 0;
+        const remaining = Number.isFinite(rawRemaining)
+          ? rawRemaining
+          : (limit - spent);
+        const scope = String(budget.scope || '').trim();
+        const titleSuffix = scope && scope !== 'key_limit' ? ` (${scope.replace(/_/g, ' ')})` : '';
+        meters.push({
+          id: `openrouter:budget:${budget.budget_id || budget.guardrail_id || idSuffix || meters.length}`,
+          key: `budget-${idSuffix || meters.length}`,
+          kind: 'budget',
+          label: 'Credits',
+          title: `${fallbackTitle || 'OpenRouter key budget'}${titleSuffix}`,
+          usedPercent: clampPercent((spent / limit) * 100),
+          limited: remaining <= 0 || spent >= limit,
+          resetsAt: toEpochMs(budget.resets_at ?? budget.resetsAt),
+          spentUsd: spent,
+          limitUsd: limit
+        });
+      };
+      const effectiveBudget = info.effective_budget;
+      if (effectiveBudget && typeof effectiveBudget === 'object') {
+        addBudget(effectiveBudget, 'OpenRouter API key budget', 'effective');
+      } else if (Array.isArray(info.budgets) && info.budgets.length > 0) {
+        info.budgets.slice(0, 4).forEach((budget, index) => {
+          addBudget(
+            budget,
+            info.budgets.length > 1 ? `OpenRouter budget ${index + 1}` : 'OpenRouter API key budget',
+            String(budget?.budget_id || budget?.guardrail_id || index)
+          );
+        });
+      } else if (Number(info.limit) > 0) {
+        addBudget({
+          limit_usd: info.limit,
+          spend_usd: info.usage,
+          remaining_usd: info.limit_remaining,
+          resets_at: info.resets_at ?? info.resetsAt
+        }, 'OpenRouter API key budget', 'key');
+      }
+      const freeDaily = info.free_model_daily_requests;
+      if (freeDaily && typeof freeDaily === 'object') {
+        const freeLimit = Number(freeDaily.limit);
+        const freeUsed = Number(freeDaily.used);
+        if (Number.isFinite(freeLimit) && freeLimit > 0 && Number.isFinite(freeUsed) && freeUsed >= 0) {
+          if (meters.length === 0 || info.is_free_tier === true) {
+            meters.push({
+              id: 'openrouter:free-daily',
+              key: 'free-daily',
+              kind: 'quota',
+              label: 'Daily',
+              title: 'OpenRouter free-model daily requests',
+              usedPercent: clampPercent((freeUsed / freeLimit) * 100),
+              limited: freeUsed >= freeLimit,
+              resetsAt: null,
+              detail: `${freeUsed} of ${freeLimit} requests used`
+            });
+          }
+        }
+      }
+      const available = meters.length > 0;
+      return {
+        success: true,
+        provider: 'openrouter',
+        available,
+        meters,
+        planInfo: {
+          limitReset: info.limit_reset || null,
+          isFreeTier: Boolean(info.is_free_tier)
+        },
+        ...(available ? {} : { message: 'No key spend limit or free-model quota is reported for this OpenRouter API key.' }),
+        fetchedAt: Date.now()
+      };
+    } catch (error) {
+      return {
+        success: false,
+        provider: 'openrouter',
+        available: false,
+        meters: [],
+        error: error?.name === 'AbortError'
+          ? 'OpenRouter usage request timed out.'
+          : (error?.message || 'Could not read OpenRouter usage limits.'),
+        fetchedAt: Date.now()
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
+
+  ipcMain.handle('provider-usage-limits', async (_event, providerValue = '') => {
+    const provider = String(providerValue || '').trim().toLowerCase();
+    const baseResponse = {
+      provider,
+      available: false,
+      meters: [],
+      fetchedAt: Date.now()
+    };
+    if (provider === 'ollama') {
+      return {
+        success: true,
+        ...baseResponse,
+        message: isLocalOllama()
+          ? 'Local Ollama models do not have account usage limits.'
+          : 'Ollama Cloud does not expose account usage limits through this integration.'
+      };
+    }
+    const unavailableMessages = {
+      cline: 'Cline does not expose a remaining subscription quota through its account API.',
+      unorouter: 'UnoRouter API keys do not expose account quota or usage limits.',
+      openai: 'OpenAI API keys do not expose subscription quota or spend limits without an organization Admin key.',
+      anthropic: 'Anthropic API keys do not expose subscription quota or usage limits without an Admin API key.',
+      nvidia: 'NVIDIA API keys do not expose account quota or usage limits.'
+    };
+    return {
+      success: true,
+      ...baseResponse,
+      message: unavailableMessages[provider] || 'This provider does not expose source-side usage limits.'
+    };
+  });
+
   ipcMain.handle('get-ai-completion', async (event, context, model, promptIndex = 1) => {
     try {
       const ready = await ensureActiveAiEndpointReady();
@@ -8794,6 +9359,25 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
     return { success: true, path: selectedPath };
   });
 
+  ipcMain.handle('select-dnaseq-fastq-folder', async () => {
+    const response = await dialog.showOpenDialog({
+      title: 'Select folder with paired-end FASTQ samples',
+      defaultPath: getWorkspaceRoot(),
+      properties: ['openDirectory']
+    });
+    return response.canceled || !response.filePaths?.[0]
+      ? { success: false, canceled: true }
+      : { success: true, path: response.filePaths[0] };
+  });
+
+  ipcMain.handle('scan-dnaseq-fastq-folder', async (_event, payload = {}) => {
+    try {
+      return discoverDnaSeqFastqPairs(payload.folder || payload.path || '');
+    } catch (error) {
+      return { success: false, error: error?.message || 'Could not scan the FASTQ folder.', samples: [], unmatched: [] };
+    }
+  });
+
   ipcMain.handle('select-dnaseq-reference', async () => {
     const response = await dialog.showOpenDialog({
       title: 'Select the reference genome FASTA',
@@ -9229,42 +9813,120 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
     }
     if (!files.length) return { success: false, error: 'No FASTQ files were found in the selected folder.' };
 
+    const snakemake = await findSnakemakeExecutable();
+    if (!snakemake) return { success: false, error: 'Snakemake was not found on the system PATH.' };
+    const workflowPath = path.join(__dirname, 'workflows', 'fastq_quality', 'Snakefile');
+    if (!fs.existsSync(workflowPath)) return { success: false, error: 'The FastQC Snakemake workflow is missing from this app build.' };
+
     const manager = await getBioinformaticsEnvManager();
     if (!manager) return { success: false, needsEnvironment: true, managerMissing: true, error: 'Micromamba, mamba, or conda was not found.' };
     const status = await getFastqcEnvStatus(manager);
     if (!status.environmentReady) return { success: false, needsEnvironment: true, error: 'The fastq_quality environment is missing FastQC.' };
 
     const outputPath = path.join(mode === 'single' ? path.dirname(inputPath) : inputPath, 'fastqc_results');
-    if (process.platform === 'win32') fs.mkdirSync(outputPath, { recursive: true });
-    const args = ['--outdir', outputPath, ...files];
-    const env = {
-      ...getBioinformaticsManagerEnv(manager),
-      BIOINFORMATICS_ENV_PREFIX: status.environmentPrefix
+    try {
+      fs.mkdirSync(outputPath, { recursive: true });
+    } catch (error) {
+      return { success: false, error: `Could not create the FastQC output folder: ${error.message}` };
+    }
+
+    const sampleFiles = {};
+    for (const filePath of files) {
+      // Match FastQC's output naming: it strips only lowercase .fastq/.fq
+      // (optionally followed by .gz) from the input basename.
+      const label = path.basename(filePath).replace(/(?:\.fastq|\.fq)(?:\.gz)?$/, '');
+      if (!label) return { success: false, error: `Could not derive a FastQC sample name from ${path.basename(filePath)}.` };
+      if (Object.prototype.hasOwnProperty.call(sampleFiles, label)) {
+        return { success: false, error: `Two FASTQ files share the FastQC sample name "${label}". Rename one before running FastQC.` };
+      }
+      sampleFiles[label] = filePath;
+    }
+
+    const availableCores = Math.max(1, Math.min(16, Math.floor(Number(payload.threads) || os.cpus().length || 1)));
+    const parallelJobs = Math.max(1, Math.min(files.length, availableCores, 4));
+    const threads = Math.max(1, Math.min(4, Math.floor(availableCores / parallelJobs)));
+    const cores = Math.min(availableCores, parallelJobs * threads);
+    const configPath = path.join(outputPath, 'run_config.json');
+    const workflowConfig = {
+      mode,
+      input_path: inputPath,
+      output_dir: outputPath,
+      samples: sampleFiles,
+      threads,
+      tools: { fastqc: status.fastqcExecutable }
     };
-    const micromambaManager = isMicromambaManager(manager);
-    const runArgs = [
-      'run',
-      ...(micromambaManager ? [] : ['--no-capture-output']),
-      '-n', 'fastq_quality', 'fastqc', ...args
+    try {
+      fs.writeFileSync(configPath, JSON.stringify(workflowConfig, null, 2), 'utf8');
+    } catch (error) {
+      return { success: false, error: `Could not write the FastQC workflow configuration: ${error.message}` };
+    }
+
+    const args = [
+      '--snakefile', workflowPath,
+      '--configfile', configPath,
+      '--directory', outputPath,
+      '--cores', String(cores),
+      '--printshellcmds',
+      '--rerun-incomplete',
+      '--show-failed-logs'
     ];
-    fastqcProcess = spawn(
-      process.platform === 'win32' ? manager : 'bash',
-      process.platform === 'win32'
-        ? runArgs
-        : [ensureWritableBioinformaticsEnvScript('fastq_quality'), mode, inputPath],
-      { env, cwd: path.dirname(inputPath), windowsHide: true }
-    );
-    event.sender.send('fastqc-output', { type: 'start', kind: 'run', command: `fastqc --outdir "${outputPath}" ${files.map((file) => `"${file}"`).join(' ')}`, outputPath, fileCount: files.length });
-    fastqcProcess.stdout?.on('data', (data) => event.sender.send('fastqc-output', { type: 'stdout', kind: 'run', text: data.toString() }));
-    fastqcProcess.stderr?.on('data', (data) => event.sender.send('fastqc-output', { type: 'stderr', kind: 'run', text: data.toString() }));
-    fastqcProcess.on('error', (error) => {
-      event.sender.send('fastqc-output', { type: 'error', kind: 'run', text: error.message });
+    const envBins = status.fastqcExecutable ? [path.dirname(status.fastqcExecutable)] : [];
+    const runEnv = {
+      ...process.env,
+      PATH: [...envBins, process.env.PATH || ''].filter(Boolean).join(path.delimiter),
+      MAMBA_ROOT_PREFIX: getWritableMicromambaRoot(),
+      PYTHONUNBUFFERED: '1'
+    };
+    const expectedOutputs = Object.keys(sampleFiles).flatMap((label) => [
+      path.join(outputPath, `${label}_fastqc.html`),
+      path.join(outputPath, `${label}_fastqc.zip`)
+    ]);
+    const send = (data) => {
+      if (!event.sender.isDestroyed()) event.sender.send('fastqc-output', data);
+    };
+    try {
+      fastqcProcess = spawn(snakemake, args, {
+        cwd: outputPath,
+        env: runEnv,
+        windowsHide: true,
+        detached: process.platform !== 'win32'
+      });
+      send({
+        type: 'start',
+        kind: 'run',
+        command: `snakemake --snakefile "${workflowPath}" --configfile "${configPath}" --directory "${outputPath}" --cores ${cores}`,
+        outputPath,
+        fileCount: files.length
+      });
+      fastqcProcess.stdout?.on('data', (data) => send({ type: 'stdout', kind: 'run', text: data.toString() }));
+      fastqcProcess.stderr?.on('data', (data) => send({ type: 'stderr', kind: 'run', text: data.toString() }));
+      fastqcProcess.on('error', (error) => {
+        send({ type: 'error', kind: 'run', text: error.message });
+        fastqcProcess = null;
+      });
+      fastqcProcess.on('close', (code) => {
+        const exitCode = typeof code === 'number' ? code : -1;
+        const missingOutputs = expectedOutputs.filter((filePath) => !fs.existsSync(filePath));
+        const success = exitCode === 0 && missingOutputs.length === 0;
+        send({
+          type: 'exit',
+          kind: 'run',
+          code: exitCode,
+          outputPath,
+          fileCount: files.length,
+          outputs: success ? expectedOutputs : [],
+          error: exitCode !== 0
+            ? `Snakemake exited with code ${exitCode}.`
+            : (missingOutputs.length
+              ? `Snakemake exited without creating every expected FastQC report: ${missingOutputs.map((filePath) => path.basename(filePath)).join(', ')}.`
+              : '')
+        });
+        fastqcProcess = null;
+      });
+    } catch (error) {
       fastqcProcess = null;
-    });
-    fastqcProcess.on('close', (code) => {
-      event.sender.send('fastqc-output', { type: 'exit', kind: 'run', code: typeof code === 'number' ? code : -1, outputPath, fileCount: files.length });
-      fastqcProcess = null;
-    });
+      return { success: false, error: error.message };
+    }
     return { success: true, outputPath, fileCount: files.length };
   });
 
@@ -9392,6 +10054,69 @@ ${groundedExecutionClause} ${claudeCodeAgentClause}`
       return { success: true, scriptPath };
     } catch (error) {
       return { success: false, error: error?.message || 'Could not save the environment script.' };
+    }
+  });
+
+  ipcMain.handle('get-snakemake-workflows', async () => {
+    try {
+      const discovery = discoverSnakemakeWorkflows();
+      const snakemakePath = await findSnakemakeExecutable();
+      let version = '';
+      if (snakemakePath) {
+        const versionResult = await runSpawnCapture(snakemakePath, ['--version'], {
+          env: process.env,
+          windowsHide: true
+        });
+        version = versionResult.code === 0 ? String(versionResult.stdout || '').trim().split(/\r?\n/)[0] : '';
+      }
+      return {
+        success: true,
+        found: Boolean(snakemakePath),
+        path: snakemakePath,
+        version,
+        workflows: discovery.workflows,
+        workspaceRoot: discovery.workspaceRoot
+      };
+    } catch (error) {
+      return {
+        success: false,
+        found: false,
+        path: '',
+        version: '',
+        workflows: [],
+        error: error?.message || 'Could not list Snakemake workflows.'
+      };
+    }
+  });
+
+  ipcMain.handle('get-snakemake-workflow', async (_event, workflowPath = '') => {
+    try {
+      const workflow = findSnakemakeWorkflow(workflowPath);
+      if (!workflow) return { success: false, error: 'Snakemake workflow was not found.' };
+      const stats = fs.statSync(workflow.path);
+      if (stats.size > 2 * 1024 * 1024) return { success: false, error: 'This Snakefile is too large to open.' };
+      return {
+        success: true,
+        workflow,
+        content: fs.readFileSync(workflow.path, 'utf8')
+      };
+    } catch (error) {
+      return { success: false, error: error?.message || 'Could not load the Snakemake workflow.' };
+    }
+  });
+
+  ipcMain.handle('save-snakemake-workflow', async (_event, payload = {}) => {
+    try {
+      const content = String(payload?.content ?? '');
+      if (content.length > 512 * 1024) {
+        return { success: false, error: 'Snakemake workflows must be smaller than 512 KB.' };
+      }
+      const workflow = findSnakemakeWorkflow(payload?.workflowPath);
+      if (!workflow) return { success: false, error: 'Snakemake workflow was not found.' };
+      writeFileAtomicUtf8(workflow.path, content);
+      return { success: true, workflowPath: workflow.path, workflow };
+    } catch (error) {
+      return { success: false, error: error?.message || 'Could not save the Snakemake workflow.' };
     }
   });
 
@@ -10123,6 +10848,216 @@ Requirements:
 
   ipcMain.handle('claude-code-auth-status', async () => readClaudeCodeAuth());
 
+  const getClaudeCodeCredentialsPath = () => {
+    const configDirectory = String(process.env.CLAUDE_CONFIG_DIR || '').trim();
+    const baseDirectory = configDirectory
+      ? path.resolve(configDirectory)
+      : path.join(os.homedir(), '.claude');
+    return path.join(baseDirectory, '.credentials.json');
+  };
+
+  const extractClaudeCodeOAuthCredentials = (parsed) => {
+    const oauth = parsed?.claudeAiOauth && typeof parsed.claudeAiOauth === 'object'
+      ? parsed.claudeAiOauth
+      : (parsed && typeof parsed === 'object' ? parsed : null);
+    const accessToken = String(oauth?.accessToken || oauth?.access_token || '').trim();
+    if (!accessToken) return null;
+    const expiresAtRaw = Number(oauth?.expiresAt ?? oauth?.expires_at);
+    const expiresAt = Number.isFinite(expiresAtRaw) && expiresAtRaw > 0
+      ? (expiresAtRaw < 1e12 ? expiresAtRaw * 1000 : expiresAtRaw)
+      : null;
+    return {
+      accessToken,
+      expiresAt,
+      subscriptionType: String(oauth?.subscriptionType || oauth?.subscription_type || '').trim() || null
+    };
+  };
+
+  const readClaudeCodeOAuthCredentials = () => {
+    const envToken = String(process.env.CLAUDE_CODE_OAUTH_TOKEN || '').trim();
+    if (envToken) return { accessToken: envToken, expiresAt: null, subscriptionType: null };
+    try {
+      const credentialsPath = getClaudeCodeCredentialsPath();
+      if (fs.existsSync(credentialsPath)) {
+        const parsed = JSON.parse(fs.readFileSync(credentialsPath, 'utf8'));
+        const credentials = extractClaudeCodeOAuthCredentials(parsed);
+        if (credentials) return credentials;
+      }
+    } catch (_) { }
+    if (process.platform === 'darwin') {
+      try {
+        const keychainResult = spawnSync(
+          'security',
+          ['find-generic-password', '-s', 'Claude Code-credentials', '-w'],
+          { encoding: 'utf8', timeout: 5000 }
+        );
+        if (keychainResult.status === 0 && String(keychainResult.stdout || '').trim()) {
+          const parsed = JSON.parse(String(keychainResult.stdout).trim());
+          const credentials = extractClaudeCodeOAuthCredentials(parsed);
+          if (credentials) return credentials;
+        }
+      } catch (_) { }
+    }
+    return null;
+  };
+
+  const normalizeClaudeCodeUsageLimits = (payload = {}) => {
+    const clampPercent = (value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    const toEpochMs = (value) => {
+      if (typeof value === 'string' && value.trim() && !/^\d+(?:\.\d+)?$/.test(value.trim())) {
+        const parsed = Date.parse(value);
+        return Number.isFinite(parsed) ? parsed : null;
+      }
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric <= 0) return null;
+      return numeric < 1e12 ? numeric * 1000 : numeric;
+    };
+    const root = payload?.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
+      ? payload.data
+      : payload;
+    const meters = [];
+    const seen = new Set();
+    const addWindow = (key, entry, fallbackLabel, fallbackTitle) => {
+      if (!entry || typeof entry !== 'object' || seen.has(key)) return;
+      const utilization = Number(entry.utilization ?? entry.usedPercent ?? entry.percent ?? entry.used_percent);
+      if (!Number.isFinite(utilization)) return;
+      seen.add(key);
+      const label = String(entry.label || entry.name || fallbackLabel || 'Limit').trim() || 'Limit';
+      const title = String(entry.title || entry.description || fallbackTitle || label).trim() || label;
+      meters.push({
+        id: `claude:${key}`,
+        key,
+        kind: 'quota',
+        label,
+        title,
+        usedPercent: clampPercent(utilization),
+        limited: Boolean(entry.is_at_limit || entry.at_limit || utilization >= 100),
+        resetsAt: toEpochMs(entry.resets_at ?? entry.resetsAt ?? entry.reset_time)
+      });
+    };
+    addWindow('five_hour', root?.five_hour, '5h', 'Claude 5-hour limit');
+    addWindow('seven_day', root?.seven_day, 'Weekly', 'Claude weekly limit');
+    addWindow('seven_day_opus', root?.seven_day_opus, 'Opus', 'Claude Opus weekly limit');
+    addWindow('seven_day_sonnet', root?.seven_day_sonnet, 'Sonnet', 'Claude Sonnet weekly limit');
+    addWindow('seven_day_oauth_apps', root?.seven_day_oauth_apps, 'OAuth', 'Claude OAuth apps weekly limit');
+    if (root && typeof root === 'object' && !Array.isArray(root)) {
+      Object.entries(root).forEach(([key, entry]) => {
+        if (seen.has(key) || key === 'extra_usage') return;
+        if (!/(?:^|_)(?:hour|day|week|month)(?:s|_|$)/i.test(key)) return;
+        addWindow(key, entry, key.replace(/_/g, ' '), `Claude ${key.replace(/_/g, ' ')} limit`);
+      });
+    }
+    const extra = root?.extra_usage;
+    if (extra && typeof extra === 'object' && extra.is_enabled !== false) {
+      let utilization = Number(extra.utilization ?? extra.usedPercent ?? extra.used_percent);
+      if (!Number.isFinite(utilization)) {
+        const monthlyLimit = Number(extra.monthly_limit);
+        const usedCredits = Number(extra.used_credits);
+        if (Number.isFinite(monthlyLimit) && monthlyLimit > 0 && Number.isFinite(usedCredits) && usedCredits >= 0) {
+          utilization = (usedCredits / monthlyLimit) * 100;
+        }
+      }
+      if (Number.isFinite(utilization)) {
+        meters.push({
+          id: 'claude:extra_usage',
+          key: 'extra_usage',
+          kind: 'quota',
+          label: 'Extra',
+          title: 'Claude extra usage',
+          usedPercent: clampPercent(utilization),
+          limited: Boolean(extra.is_enabled && extra.monthly_limit > 0 && extra.used_credits >= extra.monthly_limit) || utilization >= 100,
+          resetsAt: toEpochMs(extra.resets_at ?? extra.resetsAt ?? extra.reset_time)
+        });
+      }
+    }
+    return {
+      available: meters.length > 0,
+      meters,
+      ...(meters.length > 0 ? {} : { message: 'Claude Code did not report any subscription usage limits for this account.' })
+    };
+  };
+
+  ipcMain.handle('claude-code-usage-limits', async () => {
+    const credentials = readClaudeCodeOAuthCredentials();
+    if (!credentials?.accessToken) {
+      return {
+        success: true,
+        provider: 'claude',
+        available: false,
+        meters: [],
+        message: 'Sign in with a Claude subscription in Claude Code to read usage limits.',
+        fetchedAt: Date.now()
+      };
+    }
+    if (credentials.expiresAt && credentials.expiresAt <= Date.now()) {
+      return {
+        success: true,
+        provider: 'claude',
+        available: false,
+        meters: [],
+        message: 'Claude Code sign-in expired. Open Claude Code to refresh it, then retry.',
+        fetchedAt: Date.now()
+      };
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await net.fetch('https://api.anthropic.com/api/oauth/usage', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${credentials.accessToken}`,
+          Accept: 'application/json',
+          'anthropic-beta': 'oauth-2025-04-20',
+          'anthropic-version': '2023-06-01'
+        },
+        signal: controller.signal
+      });
+      let payload = null;
+      try { payload = await response.json(); } catch (_) { }
+      if (!response.ok) {
+        return {
+          success: false,
+          provider: 'claude',
+          available: false,
+          meters: [],
+          error: response.status === 401 || response.status === 403
+            ? 'Claude Code sign-in token was rejected. Open Claude Code to refresh the sign-in.'
+            : `Claude usage request failed (HTTP ${response.status}).`,
+          fetchedAt: Date.now()
+        };
+      }
+      if (!payload || typeof payload !== 'object') {
+        return {
+          success: false,
+          provider: 'claude',
+          available: false,
+          meters: [],
+          error: 'Claude returned an unreadable usage response.',
+          fetchedAt: Date.now()
+        };
+      }
+      return {
+        success: true,
+        provider: 'claude',
+        ...normalizeClaudeCodeUsageLimits(payload),
+        fetchedAt: Date.now()
+      };
+    } catch (error) {
+      return {
+        success: false,
+        provider: 'claude',
+        available: false,
+        meters: [],
+        error: error?.name === 'AbortError'
+          ? 'Claude usage request timed out.'
+          : (error?.message || 'Could not read Claude Code usage limits.'),
+        fetchedAt: Date.now()
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  });
+
   ipcMain.handle('claude-code-login', async () => {
     if (claudeCodeLoginProcess && claudeCodeLoginProcess.exitCode === null && !claudeCodeLoginProcess.killed) {
       return { success: true, started: true };
@@ -10246,6 +11181,93 @@ Requirements:
   const codexThreadRequestKeys = new Map();
   const codexTurnRequestKeys = new Map();
   let codexLoginProcess = null;
+  let codexAppServerReady = false;
+  let codexRateLimitsRefreshPending = false;
+
+  const normalizeCodexUsageSnapshot = (result = {}) => {
+    const clampPercent = (value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    const toEpochMs = (value) => {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric <= 0) return null;
+      return numeric < 1e12 ? numeric * 1000 : numeric;
+    };
+    const formatWindowLabel = (minutes) => {
+      const numeric = Number(minutes);
+      if (!Number.isFinite(numeric) || numeric <= 0) return 'Limit';
+      if (numeric < 60) return `${Math.round(numeric)}m`;
+      if (numeric < 1440) {
+        const hours = numeric / 60;
+        return `${Number.isInteger(hours) ? hours : Number(hours.toFixed(1))}h`;
+      }
+      const days = numeric / 1440;
+      return `${Number.isInteger(days) ? days : Number(days.toFixed(1))}d`;
+    };
+    const meters = [];
+    const seen = new Set();
+    const addSnapshot = (snapshot, fallbackId = 'codex') => {
+      if (!snapshot || typeof snapshot !== 'object') return;
+      const limitId = String(snapshot.limitId || fallbackId || 'codex');
+      const groupLabel = String(snapshot.limitName || (limitId === 'codex' ? 'Codex' : limitId));
+      ['primary', 'secondary'].forEach((key) => {
+        const window = snapshot[key];
+        if (!window || typeof window !== 'object') return;
+        const percent = Number(window.usedPercent);
+        if (!Number.isFinite(percent)) return;
+        const dedupeKey = `${limitId}:${key}`;
+        if (seen.has(dedupeKey)) return;
+        seen.add(dedupeKey);
+        const windowMins = Number(window.windowDurationMins);
+        const label = formatWindowLabel(windowMins);
+        meters.push({
+          id: `codex:${dedupeKey}`,
+          key,
+          kind: 'quota',
+          label,
+          title: `${groupLabel} ${label === 'Limit' ? 'usage limit' : `${label} limit`}`,
+          usedPercent: clampPercent(percent),
+          resetsAt: toEpochMs(window.resetsAt),
+          windowDurationMins: Number.isFinite(windowMins) && windowMins > 0 ? windowMins : null
+        });
+      });
+    };
+    const byLimitId = result?.rateLimitsByLimitId;
+    if (byLimitId && typeof byLimitId === 'object' && Object.keys(byLimitId).length > 0) {
+      Object.entries(byLimitId).forEach(([id, snapshot]) => addSnapshot(snapshot, id));
+    } else if (result?.rateLimits) {
+      addSnapshot(result.rateLimits, 'codex');
+    }
+    const primarySnapshot = result?.rateLimits
+      || (byLimitId && typeof byLimitId === 'object' ? Object.values(byLimitId)[0] : null)
+      || null;
+    const credits = primarySnapshot?.credits && typeof primarySnapshot.credits === 'object'
+      ? {
+        hasCredits: Boolean(primarySnapshot.credits.hasCredits),
+        unlimited: Boolean(primarySnapshot.credits.unlimited),
+        balance: primarySnapshot.credits.balance ?? null
+      }
+      : null;
+    const planType = primarySnapshot?.planType || null;
+    const limitReachedType = primarySnapshot?.rateLimitReachedType || null;
+    const available = meters.length > 0;
+    return {
+      available,
+      meters,
+      planType,
+      credits,
+      limitReachedType,
+      ...(available ? {} : { message: 'Codex did not report any usage limits for this account.' })
+    };
+  };
+
+  const sendCodexUsageLimitsUpdate = (result) => {
+    if (!mainAppWindow || mainAppWindow.isDestroyed()) return;
+    mainAppWindow.webContents.send('codex-usage-limits-updated', {
+      success: true,
+      provider: 'codex',
+      ...normalizeCodexUsageSnapshot(result),
+      fetchedAt: Date.now()
+    });
+  };
 
   const CODEX_R_PYTHON_EXPERT_SYSTEM_PROMPT = `You are Codex, an expert AI assistant for R, Python, statistics, data science, scientific visualization, and bioinformatics inside the NGR Statistical Analysis App.
 
@@ -10367,6 +11389,17 @@ Use all provided context to give accurate, grounded responses.`;
     let message;
     try { message = JSON.parse(line); } catch (_) { return; }
 
+    if (message?.method === 'account/rateLimits/updated') {
+      if (codexAppServerReady && !codexRateLimitsRefreshPending) {
+        codexRateLimitsRefreshPending = true;
+        codexRpcRequest('account/rateLimits/read', {})
+          .then((result) => sendCodexUsageLimitsUpdate(result))
+          .catch(() => { })
+          .finally(() => { codexRateLimitsRefreshPending = false; });
+      }
+      return;
+    }
+
     if (message?.id !== undefined && message?.method) {
       const approvalMethod = String(message.method);
       if (approvalMethod.includes('Approval') || approvalMethod.includes('approval')) {
@@ -10431,6 +11464,7 @@ Use all provided context to give accurate, grounded responses.`;
     if (!codexAppServer) return;
     const child = codexAppServer;
     codexAppServer = null;
+    codexAppServerReady = false;
     try { child.kill(); } catch (_) { }
     rejectCodexRpc(new Error('Codex app-server stopped.'));
     codexActiveTurns.forEach((active) => active.reject(new Error('Codex request cancelled.')));
@@ -10458,6 +11492,7 @@ Use all provided context to give accurate, grounded responses.`;
       stdio: ['pipe', 'pipe', 'pipe']
     });
     codexAppServer = child;
+    codexAppServerReady = false;
     codexRpcBuffer = '';
     child.stdout.on('data', (chunk) => {
       codexRpcBuffer += String(chunk);
@@ -10498,6 +11533,7 @@ Use all provided context to give accurate, grounded responses.`;
         reject(error);
       }
     });
+    codexAppServerReady = true;
     return child;
   };
 
@@ -10621,6 +11657,38 @@ ${String(payload?.instruction || '').trim()}`;
       return { success: true, models };
     } catch (error) {
       return { success: false, error: error.message || 'Could not load Codex models.' };
+    }
+  });
+
+  ipcMain.handle('codex-usage-limits', async () => {
+    const auth = readCodexAuth();
+    if (!auth.accessToken || auth.authMode === 'apikey') {
+      return {
+        success: true,
+        provider: 'codex',
+        available: false,
+        meters: [],
+        message: 'Sign in with ChatGPT to read Codex usage limits.',
+        fetchedAt: Date.now()
+      };
+    }
+    try {
+      const result = await codexRpcRequest('account/rateLimits/read', {});
+      return {
+        success: true,
+        provider: 'codex',
+        ...normalizeCodexUsageSnapshot(result),
+        fetchedAt: Date.now()
+      };
+    } catch (error) {
+      return {
+        success: false,
+        provider: 'codex',
+        available: false,
+        meters: [],
+        error: error?.message || 'Could not read Codex usage limits.',
+        fetchedAt: Date.now()
+      };
     }
   });
 
@@ -10773,6 +11841,140 @@ ${String(payload?.instruction || '').trim()}`;
       .filter(Boolean);
   };
 
+  const normalizeAntigravityUsageLimits = (payload = {}) => {
+    const clampPercent = (value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    const toEpochMs = (value) => {
+      if (typeof value === 'string' && value.trim() && !/^\d+(?:\.\d+)?$/.test(value.trim())) {
+        const parsed = Date.parse(value);
+        return Number.isFinite(parsed) ? parsed : null;
+      }
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric) || numeric <= 0) return null;
+      return numeric < 1e12 ? numeric * 1000 : numeric;
+    };
+    const data = payload?.command?.data && typeof payload.command.data === 'object'
+      ? payload.command.data
+      : null;
+    const groups = Array.isArray(data?.groups) ? data.groups : [];
+    const meters = [];
+    const seen = new Set();
+    const labelByWindow = {
+      weekly: 'Weekly',
+      daily: 'Daily',
+      monthly: 'Monthly',
+      hourly: 'Hourly',
+      five_hour: '5h',
+      '5-hour': '5h',
+      '5h': '5h',
+      '7d': 'Weekly'
+    };
+    groups.forEach((group, groupIndex) => {
+      if (!group || typeof group !== 'object') return;
+      const groupName = String(group.name || `Quota ${groupIndex + 1}`).trim();
+      const buckets = Array.isArray(group.buckets) ? group.buckets : [];
+      buckets.forEach((bucket, bucketIndex) => {
+        if (!bucket || typeof bucket !== 'object') return;
+        const remainingRaw = Number(bucket.remaining_fraction);
+        if (!Number.isFinite(remainingRaw)) return;
+        const remainingFraction = Math.max(0, Math.min(1, remainingRaw));
+        const bucketId = String(bucket.id || `${groupIndex}-${bucketIndex}`).trim();
+        const dedupeKey = `${groupName}:${bucketId}`;
+        if (seen.has(dedupeKey)) return;
+        seen.add(dedupeKey);
+        const windowName = String(bucket.window || '').trim().toLowerCase();
+        const cleanedName = String(bucket.name || '')
+          .replace(/\s*(?:limit\s*)?remaining\s*$/i, '')
+          .replace(/\s+limit$/i, '')
+          .trim();
+        let label = labelByWindow[windowName] || cleanedName || 'Quota';
+        if (label.length > 12) label = label.split(/\s+/).slice(0, 2).join(' ');
+        const detail = String(bucket.description || '').trim();
+        meters.push({
+          id: `antigravity:${dedupeKey}`,
+          key: bucketId,
+          kind: 'quota',
+          label,
+          title: `${groupName}${bucket.name ? ` · ${bucket.name}` : ''}`,
+          usedPercent: clampPercent((1 - remainingFraction) * 100),
+          limited: remainingFraction <= 0.0001,
+          resetsAt: toEpochMs(bucket.reset_time ?? bucket.resets_at),
+          ...(detail ? { detail } : {})
+        });
+      });
+    });
+    return {
+      available: meters.length > 0,
+      meters,
+      ...(meters.length > 0 ? {} : { message: 'Antigravity did not report any quota buckets for this account.' })
+    };
+  };
+
+  ipcMain.handle('antigravity-usage-limits', async () => new Promise((resolve) => {
+    const cleanOutput = (value) => String(value || '').replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '').trim();
+    execFile(getAntigravityBinary(), ['usage', '--json'], {
+      cwd: getWorkspaceRoot(),
+      env: { ...process.env, NO_COLOR: '1' },
+      timeout: 15000,
+      maxBuffer: 1024 * 1024
+    }, (error, stdout = '', stderr = '') => {
+      const rawStdout = cleanOutput(stdout);
+      if (error && !rawStdout) {
+        resolve({
+          success: false,
+          provider: 'antigravity',
+          available: false,
+          meters: [],
+          error: error?.code === 'ENOENT'
+            ? 'Antigravity CLI (agy) is not available on PATH.'
+            : (cleanOutput(stderr) || error?.message || 'Could not read Antigravity usage limits.'),
+          fetchedAt: Date.now()
+        });
+        return;
+      }
+      try {
+        const parsed = JSON.parse(rawStdout);
+        const status = String(parsed?.status || '').trim().toUpperCase();
+        if (status && status !== 'SUCCESS') {
+          const message = cleanOutput(parsed?.response || parsed?.error || stderr) || 'Antigravity usage lookup failed.';
+          const looksSignedOut = /sign\s*in|log\s*in|auth|not\s+logged|unauthori[sz]ed|no\s+account/i.test(message);
+          resolve(looksSignedOut
+            ? {
+              success: true,
+              provider: 'antigravity',
+              available: false,
+              meters: [],
+              message,
+              fetchedAt: Date.now()
+            }
+            : {
+              success: false,
+              provider: 'antigravity',
+              available: false,
+              meters: [],
+              error: message,
+              fetchedAt: Date.now()
+            });
+          return;
+        }
+        resolve({
+          success: true,
+          provider: 'antigravity',
+          ...normalizeAntigravityUsageLimits(parsed),
+          fetchedAt: Date.now()
+        });
+      } catch (_) {
+        resolve({
+          success: false,
+          provider: 'antigravity',
+          available: false,
+          meters: [],
+          error: cleanOutput(stderr) || cleanOutput(rawStdout) || error?.message || 'Antigravity returned an unreadable usage response.',
+          fetchedAt: Date.now()
+        });
+      }
+    });
+  }));
+
   ipcMain.handle('antigravity-auth-status', async () => {
     try {
       const models = await readAntigravityModels();
@@ -10800,9 +12002,24 @@ ${String(payload?.instruction || '').trim()}`;
     const model = String(payload.model || '').trim();
     const effort = String(payload.effort || '').trim();
     const effortConflict = /conflicts with --effort\b|--effort is not supported for model\b/i;
-    const cwd = String(payload.cwd || process.cwd());
     const prompt = String(payload.prompt || '').trim();
     if (!prompt) return { success: false, error: 'Antigravity prompt is empty.' };
+    const isReviewMode = payload?.mode === 'review';
+    let cwd = String(payload.cwd || process.cwd());
+    let reviewerTempDirectory = '';
+    if (isReviewMode) {
+      try {
+        reviewerTempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ngr-antigravity-review-'));
+        cwd = reviewerTempDirectory;
+      } catch (error) {
+        return { success: false, error: `Could not prepare an isolated Antigravity reviewer: ${error?.message || error}` };
+      }
+    }
+    const cleanupReviewerDirectory = () => {
+      if (!reviewerTempDirectory) return;
+      try { fs.rmSync(reviewerTempDirectory, { recursive: true, force: true }); } catch (_) { }
+      reviewerTempDirectory = '';
+    };
 
     const runAntigravityAttempt = (withEffort) => new Promise((resolve) => {
       const child = spawn(getAntigravityBinary(), [
@@ -10810,6 +12027,7 @@ ${String(payload?.instruction || '').trim()}`;
         '--output-format', 'stream-json',
         ...(model ? ['--model', model] : []),
         ...(withEffort && effort ? ['--effort', effort] : []),
+        ...(isReviewMode ? ['--mode', 'plan', '--disable-slash-commands'] : []),
         '--print-timeout', '10m',
         '--print', ''
       ], {
@@ -10874,8 +12092,13 @@ ${String(payload?.instruction || '').trim()}`;
         finish({ success: false, error: error.message || 'Could not send the Antigravity prompt.' });
       }
     });
-    let result = await runAntigravityAttempt(Boolean(effort));
-    if (result.retryWithoutEffort) result = await runAntigravityAttempt(false);
+    let result;
+    try {
+      result = await runAntigravityAttempt(Boolean(effort));
+      if (result.retryWithoutEffort) result = await runAntigravityAttempt(false);
+    } finally {
+      cleanupReviewerDirectory();
+    }
     if (!event.sender.isDestroyed()) event.sender.send('antigravity-response-chunk', { requestKey, text: '', done: true });
     return result;
   });
