@@ -1,5 +1,5 @@
 
-const { app, BrowserWindow, ipcMain, dialog, session, shell, Menu, net, safeStorage, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, session, shell, Menu, net, safeStorage, protocol, screen } = require('electron');
 const path = require('path');
 const url = require('url');
 const crypto = require('crypto');
@@ -3532,6 +3532,45 @@ app.whenReady().then(async () => {
 
   ipcMain.on('window-close', (event) => {
     BrowserWindow.fromWebContents(event.sender)?.close();
+  });
+
+  ipcMain.handle('window-scale-set', (event, requestedScale = 'fit') => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!window || window.isDestroyed() || window !== mainAppWindow) {
+      return { success: false, error: 'The main application window is unavailable.' };
+    }
+
+    const designWidth = 1280;
+    const designHeight = 800;
+    const scaleOptions = {
+      '75': 0.75,
+      '90': 0.9,
+      '100': 1,
+      '110': 1.1,
+      '125': 1.25,
+      '150': 1.5,
+    };
+    const display = screen.getDisplayMatching(window.getBounds()) || screen.getPrimaryDisplay();
+    const workArea = display.workArea;
+    const widthLimit = Math.max(8, workArea.width);
+    const heightLimit = Math.max(5, workArea.height);
+    const fitScale = Math.min(1.75, widthLimit / designWidth, heightLimit / designHeight);
+    const requestedFactor = requestedScale === 'fit' ? fitScale : scaleOptions[String(requestedScale)];
+    if (!Number.isFinite(requestedFactor)) {
+      return { success: false, error: 'Choose a supported window scale.' };
+    }
+
+    const scale = Math.min(requestedFactor, fitScale);
+    const width = Math.max(8, Math.floor((designWidth * scale) / 8) * 8);
+    const height = (width * designHeight) / designWidth;
+    const x = workArea.x + Math.floor((widthLimit - width) / 2);
+    const y = workArea.y + Math.floor((heightLimit - height) / 2);
+
+    if (!window.isMaximized()) {
+      window.setBounds({ x, y, width, height });
+    }
+    window.webContents.setZoomFactor(width / designWidth);
+    return { success: true, scale: width / designWidth };
   });
 
   ipcMain.handle('check-for-prompt', (event) => {

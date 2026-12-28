@@ -387,7 +387,7 @@ npm run react-build
 npm start
 ```
 
-The Linux desktop window starts at the original resizable `1280 × 800` size. The interface uses responsive breakpoints, so the cards and panels adapt when the window is resized.
+The desktop window starts at `1280 × 800`. Use the **Window scale** menu in the top bar to fit it to the monitor or choose a saved scale from 75% to 150%. The scale choice is remembered between launches.
 
 After changing `main.js`, JSX, or CSS, rebuild the React renderer and restart Electron:
 

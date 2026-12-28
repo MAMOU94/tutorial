@@ -12,6 +12,23 @@
             // pre-minified ESM, which corrupts its DECRQM handler and throws
             // "ReferenceError: r is not defined" on terminal mode queries.
             target: 'chrome120',
+            rollupOptions: {
+              output: {
+                // Keep large, rarely-changing vendor libraries in their own
+                // long-lived chunks. Heavy lazy panels still load on demand.
+                manualChunks(id) {
+                  const normalized = id.replace(/\\/g, '/')
+                  if (!normalized.includes('node_modules')) return undefined
+                  if (/node_modules\/(react|react-dom|scheduler)\//.test(normalized)) {
+                    return 'vendor-react'
+                  }
+                  if (/node_modules\/(@codemirror|@lezer|@uiw|codemirror-lang-r)\//.test(normalized)) {
+                    return 'vendor-codemirror'
+                  }
+                  return undefined
+                },
+              },
+            },
           }
         })
         
