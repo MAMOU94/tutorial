@@ -16,7 +16,7 @@ R scripts and Python programs do the work delegated to those runtimes. The AI pr
 
 ## 2. Startup and runtime
 
-The root `package.json` identifies `main.js` as the Electron entry point. On startup, Electron creates a frameless 1280 × 800 window and loads the built React app from `react-app/dist/index.html`, unless `ELECTRON_START_URL` is set. The renderer mounts `App` under a React error boundary.
+The root `package.json` identifies `main.js` as the Electron entry point. On startup, Electron creates a frameless 1280 × 800 window and loads the built React app from `react-app/dist/index.html`, unless `ELECTRON_START_URL` is set. The top bar's scale menu can resize the window to fit its monitor or apply a saved scale choice. The renderer mounts `App` under a React error boundary.
 
 Useful commands:
 

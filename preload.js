@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   toggleMaximizeWindow: () => ipcRenderer.send('window-toggle-maximize'),
   closeWindow: () => ipcRenderer.send('window-close'),
+  setWindowScale: (scale) => ipcRenderer.invoke('window-scale-set', scale),
   runRAnalysis: (
     filePath,
     group_var,
