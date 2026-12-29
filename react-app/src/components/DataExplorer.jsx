@@ -41,6 +41,7 @@ import {
   Underline
 } from 'lucide-react';
 import DataExplorerAIAgent from './DataExplorerAIAgent.jsx';
+import ConfidentialityMode from './ConfidentialityMode.jsx';
 import DataExplorerCalculations from './DataExplorerCalculations.jsx';
 import { ApplyDatabaseEditsButton } from './DatabaseConnectionPanel.jsx';
 import { isMissingDataValue } from '../utils/dataQuality';
@@ -2127,6 +2128,8 @@ const MemoizedVirtualTable = React.memo(({
 export default function DataExplorer({
   // Data props
   fullData,
+  confidentialityMode = false,
+  onConfidentialityModeChange,
   filteredRowIndices,
   columns,
   searchTerm,
@@ -7046,6 +7049,7 @@ export default function DataExplorer({
                   )}
                 </div>
 
+                <ConfidentialityMode enabled={confidentialityMode} onChange={onConfidentialityModeChange} />
                 <button
                   type="button"
                   onClick={() => handleSaveDatasetCsv?.({
@@ -7054,7 +7058,7 @@ export default function DataExplorer({
                     ...exportFormatting,
                     useFullData: true
                   })}
-                  disabled={isApplyingDplyrTidyr || isSavingDatasetCsv || fullData.length === 0 || columns.length === 0}
+                  disabled={confidentialityMode || isApplyingDplyrTidyr || isSavingDatasetCsv || fullData.length === 0 || columns.length === 0}
                   className="toolbar-menu-trigger toolbar-header-action disabled:opacity-50 disabled:cursor-not-allowed"
                   title="Export current working dataset as CSV"
                 >
@@ -7070,7 +7074,7 @@ export default function DataExplorer({
                       ...exportFormatting,
                       useFullData: true
                     })}
-                    disabled={isApplyingDplyrTidyr || isSavingDatasetXlsx || fullData.length === 0 || columns.length === 0}
+                    disabled={confidentialityMode || isApplyingDplyrTidyr || isSavingDatasetXlsx || fullData.length === 0 || columns.length === 0}
                     className="toolbar-menu-trigger toolbar-header-action disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Export current working dataset as XLSX"
                   >
@@ -7082,7 +7086,7 @@ export default function DataExplorer({
                   <button
                     type="button"
                     onClick={() => handleSaveDatasetPdf?.({ columnColors, useFullData: true })}
-                    disabled={isApplyingDplyrTidyr || isSavingDatasetPdf || fullData.length === 0 || columns.length === 0 || selectedColumns.length === 0}
+                    disabled={confidentialityMode || isApplyingDplyrTidyr || isSavingDatasetPdf || fullData.length === 0 || columns.length === 0 || selectedColumns.length === 0}
                     className="toolbar-menu-trigger toolbar-header-action disabled:opacity-50 disabled:cursor-not-allowed"
                     title="Export PDF"
                   >
@@ -7181,7 +7185,7 @@ export default function DataExplorer({
                   : effectiveSelectedColumns}
                 allColumns={columns}
                 selectedRowIndices={selectedDataRowIndices}
-                additionalContext={databaseSource?.target && databaseAccessMode === 'read-write' && !databaseWriteDisabledReason
+                additionalContext={!confidentialityMode && databaseSource?.target && databaseAccessMode === 'read-write' && !databaseWriteDisabledReason
                   ? `Connected database table: ${[databaseSource.target.catalog, databaseSource.target.schema, databaseSource.target.table].filter(Boolean).join('.')}. Dialect: ${databaseSource.dialect || 'database default'}. Columns: ${(databaseSource.databaseColumns || columns).join(', ')}. Primary keys: ${(databaseSource.primaryKeys || []).join(', ') || '(none)'}. Rows loaded in DEM: ${fullData.length}. In this chat, use DATA_ACTION blocks only for in-grid DEM edits; do not claim raw SQL was executed directly here—database SQL is generated and run through Advanced Mode when the user presses Manual Play.`
                   : ''}
                 theme={theme}

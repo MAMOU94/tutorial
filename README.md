@@ -1,10 +1,19 @@
 <p align="center">
-  <img src="loading-screen.svg" alt="NGR loading screen" width="720" />
+  <img src="loading-screen.svg" alt="NGR startup screen with the octagonal R logo and tagline" width="900" />
 </p>
 
-# NGR Application
+<p align="center">
+  <strong>Prepare data, run statistical workflows, and explore results in one desktop workspace.</strong>
+</p>
 
-NGR is a desktop application for preparing datasets, running statistical analyses, building visualizations, and working with R, Python, and AI-assisted research tools. It combines an Electron desktop shell with a React interface, R analysis workers, and Python utilities.
+<p align="center">
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#what-the-application-is-for">How it works</a> ·
+  <a href="#application-sections">Features</a> ·
+  <a href="#installation">Install and develop</a>
+</p>
+
+NGR brings together an editable data workspace, R-powered analysis, R and Python tools, visualization, and optional AI assistance in an Electron and React desktop app.
 
 ## Screenshots
 
@@ -188,6 +197,12 @@ It works on the current working dataset and provides:
 - dplyr/tidyr-style transformation pipelines.
 - Dataset undo and workspace restoration points.
 - Workbook sheet management.
+
+#### Confidentiality mode
+
+Use the **Confidentiality** switch in Data Explorer to replace the active dataset values with locally generated synthetic values. Numeric values are randomized, dates are replaced with synthetic dates, and categorical values are replaced with aliases. Repeated categories and row order are retained, so the resulting table is useful for demonstrations and workflow setup but should not be treated as anonymized research data.
+
+While the mode is on, Data Explorer edits are temporary: dataset exports and database write-back are disabled, and the synthetic values are not written to the source file or dataset cache. Turn the mode off to restore the original in-memory dataset. Switching to a different file or sheet turns the mode off automatically. If Data Explorer is connected to the R editor, the synthetic dataset can be synced there as well.
 
 #### Data Explorer tools
 
@@ -466,4 +481,6 @@ For a source-based comparison with Galaxy and jamovi, see [`NGR_vs_Galaxy_vs_Jam
 
 ## Security and data handling
 
-NGR can execute R/Python processes and connect to local or cloud AI providers. Review provider settings before use, avoid storing credentials in source files, and do not commit API keys or sensitive datasets.
+NGR can execute R/Python processes and connect to local or cloud AI providers. **Confidentiality mode is a temporary synthetic-data aid, not a security boundary or a guarantee of anonymization.** It changes values in the active Data Explorer dataset, but it does not secure the original file or prevent other app features from accessing or sending original data. Check the context and provider before sending data to an AI service, especially a cloud provider.
+
+Review provider settings before use, avoid storing credentials in source files, and do not commit API keys or sensitive datasets.
