@@ -204,6 +204,8 @@ The objective of **Confidentiality mode** is to keep original values from the ac
 
 While the mode is on, Data Explorer edits are temporary: dataset exports and database write-back are disabled, and the synthetic values are not written to the source file or dataset cache. Turn the mode off to restore the original in-memory dataset. Switching to a different file or sheet turns the mode off automatically. If Data Explorer is connected to the R editor, the synthetic dataset can be synced there as well.
 
+After the AI finishes generating R code, turn Confidentiality mode off before running it on the original dataset. The app restores the original DEM values and automatically changes matching quoted synthetic category aliases in open R editor tabs back to their original level names. Review the generated code before running it: this translation does not validate the code or replace randomized numeric and date values that may have been written as literals.
+
 #### Data Explorer tools
 
 - **Data View**: edit and inspect the current table.
