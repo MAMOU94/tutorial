@@ -25,6 +25,7 @@ import EditorOpenedFilesBar from './components/EditorOpenedFilesBar';
 import useSnakemake from './hooks/useSnakemake';
 import useMicromamba from './hooks/useMicromamba';
 import useTabPillGlide from './hooks/useTabPillGlide';
+import ConfidentialityMode, { createConfidentialityDataset } from './components/ConfidentialityMode.jsx';
 
 // Lazy-loaded heavy panels: they are split into separate chunks and only fetched
 // the first time the user opens the corresponding view/panel.
@@ -7204,10 +7205,71 @@ function App() {
   const [selectedImage, setSelectedImage] = useState(null);
   const [columns, setColumns] = useState([]);
   const [fullData, setFullData] = useState([]);
+  const [activeSheetName, setActiveSheetName] = useState('');
+  const [confidentialityMode, setConfidentialityMode] = useState(false);
+  const confidentialitySnapshotRef = useRef(null);
+  const confidentialitySourceKeyRef = useRef('');
+  const skipConfidentialityCacheWriteRef = useRef(false);
+  const skipConfidentialityCsvWriteRef = useRef(false);
   const fullDataRef = useRef(fullData);
   useLayoutEffect(() => {
     fullDataRef.current = fullData;
   }, [fullData]);
+  const hasActiveDemDataset = Array.isArray(columns) && columns.length > 0 && Array.isArray(fullData) && fullData.length > 0;
+  const handleConfidentialityModeChange = async (nextEnabled) => {
+    const shouldEnable = Boolean(nextEnabled);
+    if (shouldEnable === confidentialityMode) return;
+    if (shouldEnable && !hasActiveDemDataset) return;
+    const syncRowsToR = async (rows) => {
+      if (editorLanguage !== 'r' || !isDataExplorerConnectedRef.current) return false;
+      const result = await syncExplorerToRConsole(null, activeSheetName, { columns, rows }, true);
+      return result !== false;
+    };
+    if (shouldEnable) {
+      confidentialitySourceKeyRef.current = `${file?.path || ''}::${activeSheetName || ''}`;
+      confidentialitySnapshotRef.current = {
+        rows: fullData.map((row) => ({ ...(row || {}) })),
+        rowNames: Array.isArray(datasetRowNames) ? [...datasetRowNames] : []
+      };
+      const syntheticDataset = createConfidentialityDataset(fullData, columns);
+      confidentialitySnapshotRef.current.aliases = syntheticDataset.aliases;
+      translateConfidentialityAliasesInREditor(syntheticDataset.aliases, 'toSynthetic');
+      setFullData(syntheticDataset.rows);
+      setDatasetRowNames((previous) => previous.map((_, index) => `sample_${index + 1}`));
+      setConfidentialityMode(true);
+      const synced = await syncRowsToR(syntheticDataset.rows);
+      const dataframeName = sanitizeRIdentifier(activeSheetName || 'dataset');
+      setViewerNotice({
+        type: 'success',
+        text: `Confidentiality mode is on. Synthetic values are shown in DEM${synced ? ` and synced to R as ${dataframeName}` : '; switch to R and connect Data Explorer to sync them'}. Edits and exports are temporary until you turn it off.`
+      });
+      return;
+    }
+    if (confidentialitySnapshotRef.current && Array.isArray(confidentialitySnapshotRef.current.rows)) {
+      translateConfidentialityAliasesInREditor(confidentialitySnapshotRef.current.aliases, 'toOriginal');
+      setFullData(confidentialitySnapshotRef.current.rows);
+      setDatasetRowNames(confidentialitySnapshotRef.current.rowNames);
+      await syncRowsToR(confidentialitySnapshotRef.current.rows);
+    }
+    confidentialitySnapshotRef.current = null;
+    confidentialitySourceKeyRef.current = '';
+    skipConfidentialityCacheWriteRef.current = false;
+    skipConfidentialityCsvWriteRef.current = false;
+    setConfidentialityMode(false);
+    setViewerNotice({ type: 'success', text: 'Confidentiality mode is off. Original DEM data has been restored.' });
+  };
+  useEffect(() => {
+    if (!confidentialityMode) return;
+    const currentSourceKey = `${file?.path || ''}::${activeSheetName || ''}`;
+    if (!confidentialitySourceKeyRef.current || currentSourceKey === confidentialitySourceKeyRef.current) return;
+    // A different sheet/file has its own original data; don't restore the previous sheet over it.
+    confidentialitySnapshotRef.current = null;
+    confidentialitySourceKeyRef.current = '';
+    skipConfidentialityCacheWriteRef.current = true;
+    skipConfidentialityCsvWriteRef.current = true;
+    setConfidentialityMode(false);
+    setViewerNotice({ type: 'success', text: 'Confidentiality mode turned off because the active dataset changed.' });
+  }, [activeSheetName, confidentialityMode, file?.path]);
   const [datasetRowNames, setDatasetRowNames] = useState([]);
   const [groupVar, setGroupVar] = useState('');
   const [groupVar2, setGroupVar2] = useState(''); // Second factor for factorial designs
@@ -11163,7 +11225,6 @@ function App() {
   const [isSavingDatasetPdf, setIsSavingDatasetPdf] = useState(false);
   const [datasetUndoStack, setDatasetUndoStack] = useState([]);
   const [datasetSheets, setDatasetSheets] = useState([]);
-  const [activeSheetName, setActiveSheetName] = useState('');
   const activeSheetNameRef = useRef('');
   useEffect(() => {
     activeSheetNameRef.current = activeSheetName;
@@ -11324,6 +11385,10 @@ function App() {
   }, []);
 
   const persistSheetDatasetCache = useCallback((sheetName, nextColumns, nextRows, nextRowNames = []) => {
+    if (confidentialityMode || skipConfidentialityCacheWriteRef.current) {
+      skipConfidentialityCacheWriteRef.current = false;
+      return;
+    }
     const safeSheetName = String(sheetName || '').trim();
     if (!safeSheetName) return;
     sheetDatasetCacheRef.current[safeSheetName] = {
@@ -11331,14 +11396,18 @@ function App() {
       rows: Array.isArray(nextRows) ? nextRows : [],
       rowNames: Array.isArray(nextRowNames) ? nextRowNames : []
     };
-  }, []);
+  }, [confidentialityMode]);
 
   useEffect(() => {
+    if (skipConfidentialityCsvWriteRef.current) {
+      skipConfidentialityCsvWriteRef.current = false;
+      return undefined;
+    }
     const sourcePath = String(file?.path || '').trim();
     const sheetName = String(activeSheetName || '').trim();
     const isPhysicalCsv = Boolean(sourcePath && /\.csv$/i.test(sourcePath));
     const isDirty = Boolean(sheetName && sheetDirtyStateRef.current[sheetName]);
-    if (!isPhysicalCsv || !isDirty || !window.electronAPI?.writeDatasetCsv || columns.length === 0) return undefined;
+    if (confidentialityMode || !isPhysicalCsv || !isDirty || !window.electronAPI?.writeDatasetCsv || columns.length === 0) return undefined;
 
     if (csvAutoSaveTimerRef.current) clearTimeout(csvAutoSaveTimerRef.current);
     csvAutoSaveTimerRef.current = setTimeout(async () => {
@@ -11361,7 +11430,7 @@ function App() {
         csvAutoSaveTimerRef.current = null;
       }
     };
-  }, [activeSheetName, columns, file?.path, fullData]);
+  }, [activeSheetName, columns, file?.path, fullData, confidentialityMode]);
 
   const rememberDataMemoryDataset = useCallback((datasetName, nextColumns, nextRows, sourceLabel = '', language = 'r') => {
     const safeName = String(datasetName || '').trim();
@@ -13158,6 +13227,52 @@ function App() {
   });
   const rIdeTypingTimerRef = useRef(null);
   const rConsoleEditorRef = useRef(null);
+  const translateConfidentialityAliasesInREditor = (aliases, direction = 'toOriginal') => {
+    if (!Array.isArray(aliases) || aliases.length === 0) return;
+    const aliasMap = direction === 'toSynthetic'
+      ? new Map(aliases.map(({ alias, value }) => [String(value ?? ''), String(alias)]))
+      : new Map(aliases.map(({ alias, value }) => [String(alias), String(value ?? '')]));
+    const replaceAliases = (source) => {
+      let updated = String(source ?? '');
+      aliasMap.forEach((value, alias) => {
+        const escapedAlias = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const quotedAlias = new RegExp(`(["'])${escapedAlias}\\1`, 'g');
+        updated = updated.replace(quotedAlias, JSON.stringify(value));
+      });
+      return updated;
+    };
+
+    const activeTabId = activeEditorTabIdRef.current;
+    const currentView = rConsoleEditorRef.current;
+    let activeContent = null;
+    const updatedTabs = (editorOpenedTabsRef.current || []).map((tab) => {
+      if (tab.language !== 'r') return tab;
+      const source = tab.id === activeTabId && currentView
+        ? currentView.state.doc.toString()
+        : tab.content;
+      const content = replaceAliases(source);
+      if (content === source) return tab;
+      if (tab.id === activeTabId) activeContent = content;
+      return { ...tab, content, isDirty: true };
+    });
+    editorOpenedTabsRef.current = updatedTabs;
+    setEditorOpenedTabs(updatedTabs);
+
+    if (activeContent !== null && currentView) {
+      currentView.dispatch({
+        changes: { from: 0, to: currentView.state.doc.length, insert: activeContent }
+      });
+    }
+    const currentRContent = editorContentsRef.current?.r;
+    if (activeContent !== null || typeof currentRContent === 'string') {
+      const nextContents = {
+        ...(editorContentsRef.current || {}),
+        r: replaceAliases(activeContent !== null ? activeContent : currentRContent)
+      };
+      editorContentsRef.current = nextContents;
+      setEditorContents(nextContents);
+    }
+  };
   const getVisibleRConsoleEditor = useCallback(() => {
     const currentView = rConsoleEditorRef.current;
     if (currentView?.dom?.isConnected && currentView.dom.getClientRects().length > 0) {
@@ -15786,9 +15901,7 @@ function App() {
         const scopedContextPayload = activeChunk
           ? { ...contextPayload, editorCode: activeChunkCode, activeRMarkdownChunk: true, activeRMarkdownChunkIndex: activeChunk.index }
           : contextPayload;
-        const sourceDatabaseTable = String(contextPayload.sourceDatabaseTable || (databaseSource?.target
-          ? [databaseSource.target.catalog, databaseSource.target.schema, databaseSource.target.table].filter(Boolean).join('.')
-          : '')).trim();
+        const sourceDatabaseTable = String(contextPayload.sourceDatabaseTable || '').trim();
         const preferredDataFrameName = String(contextPayload.preferredDataFrameName || '').trim();
         const databaseTableInstruction = editorLanguage === 'sql' && canSelectSqlEditor
           ? `${target?.autoRunSql ? activeSqlDatabaseContext : `${buildAdvancedSqlDatabaseContext()} Generate expert SQL appropriate to the user's request, including DDL or data changes when requested. Use supplied schema details when available and never claim a statement ran.`}`
@@ -17961,8 +18074,12 @@ ${historyContext || '(none)'}`;
 
     const includeDataExplorerContext = options?.includeDataExplorerContext === true
       || (options?.includeDataExplorerContext !== false && isDataExplorerConnected);
+    const selectedColumnsSnapshot = includeDataExplorerContext && Array.isArray(selectedColumns)
+      ? columns.filter((columnName) => selectedColumns.includes(columnName)).map((columnName) => String(columnName || '').trim()).filter(Boolean)
+      : [];
+    const selectedColumnSet = new Set(selectedColumnsSnapshot);
     const datasetColumnEntries = includeDataExplorerContext && Array.isArray(columns)
-      ? columns.map((columnName, index) => {
+      ? columns.filter((columnName) => selectedColumnSet.has(columnName)).map((columnName, index) => {
         const key = String(columnName ?? '').trim();
         return {
           key,
@@ -17971,32 +18088,40 @@ ${historyContext || '(none)'}`;
       })
       : [];
     const datasetColumns = datasetColumnEntries.map((column) => column.key);
-    const datasetRows = includeDataExplorerContext && Array.isArray(fullData) ? fullData : [];
+    const allDatasetRows = includeDataExplorerContext && Array.isArray(fullData) ? fullData : [];
+    const selectedRowSet = new Set((Array.isArray(selectedRows) ? selectedRows : []).map(Number));
+    const datasetRowIndices = allDatasetRows
+      .map((_, index) => index)
+      .filter((index) => selectedRowsMode === 'subset' ? selectedRowSet.has(index) : !selectedRowSet.has(index));
+    const datasetRows = datasetRowIndices.map((index) => allDatasetRows[index]);
+    const rowIndexRanges = [];
+    datasetRowIndices.forEach((zeroBasedIndex) => {
+      const currentIndex = zeroBasedIndex + 1;
+      const previousRange = rowIndexRanges[rowIndexRanges.length - 1];
+      if (previousRange && currentIndex === previousRange.end + 1) previousRange.end = currentIndex;
+      else rowIndexRanges.push({ start: currentIndex, end: currentIndex });
+    });
+    const rowIndexRangeText = rowIndexRanges
+      .map(({ start, end }) => start === end ? String(start) : `${start}-${end}`)
+      .join(', ');
     const activeDataExplorerSheetName = includeDataExplorerContext
       ? String(activeSheetName || '').trim()
       : '';
-    const workbookSheetNames = includeDataExplorerContext
-      ? normalizeSheetNames(datasetSheetsRef.current.length > 0 ? datasetSheetsRef.current : datasetSheets)
-      : [];
-    const sourceDataExplorerFileName = includeDataExplorerContext
-      ? String(file?.name || '').trim()
-      : '';
-    const sourceDataExplorerFilePath = includeDataExplorerContext
-      ? String(file?.path || '').trim()
-      : '';
-    const sourceDatabaseTable = includeDataExplorerContext && databaseSource?.target
-      ? [databaseSource.target.catalog, databaseSource.target.schema, databaseSource.target.table]
-        .filter(Boolean)
-        .map((part) => String(part).trim())
-        .filter(Boolean)
-        .join('.')
-      : '';
+    const workbookSheetNames = [];
+    const sourceDataExplorerFileName = '';
+    const sourceDataExplorerFilePath = '';
+    const sourceDatabaseTable = '';
     const datasetName = includeDataExplorerContext
-      ? (activeDataExplorerSheetName || sourceDataExplorerFileName || 'In-memory data frame')
+      ? (confidentialityMode ? 'Synthetic confidentiality dataset' : 'Active Data Explorer dataset')
       : '';
     const preferredDataFrameName = includeDataExplorerContext
       ? sanitizeRIdentifier(activeDataExplorerSheetName || sourceDataExplorerFileName || 'dataset')
       : '';
+    const rSelectedRowsExpression = rowIndexRanges.length > 0
+      ? `c(${rowIndexRanges.map(({ start, end }) => start === end ? String(start) : `seq.int(${start}, ${end})`).join(', ')})`
+      : 'integer(0)';
+    const rSelectedColumnsExpression = datasetColumns.map((columnName) => JSON.stringify(columnName)).join(', ');
+    const selectedDataFrameExpression = `${preferredDataFrameName || 'dataset'}[${rSelectedRowsExpression}, c(${rSelectedColumnsExpression}), drop = FALSE]`;
     const typeSampleRows = datasetRows.slice(0, 1200);
     const schemaColumns = datasetColumnEntries.slice(0, 60);
     const previewColumns = datasetColumnEntries.slice(0, 24);
@@ -18052,26 +18177,21 @@ ${historyContext || '(none)'}`;
       return out;
     });
 
-    const selectedColumnsSnapshot = includeDataExplorerContext && Array.isArray(selectedColumns)
-      ? selectedColumns.map((columnName) => String(columnName || '').trim()).filter(Boolean).slice(0, 40)
-      : [];
-
     const datasetContextMeta = includeDataExplorerContext
       ? [
+        ...(confidentialityMode ? ['confidentiality_mode: enabled; DEM contains locally-generated synthetic values. Do not treat values or summaries as real dataset results.'] : []),
         `dataset_name: ${datasetName}`,
-        `source_type: ${sourceDatabaseTable ? 'database table' : (sourceDataExplorerFilePath ? 'local file' : 'in-memory dataset')}`,
-        ...(sourceDatabaseTable ? [`source_database_table: ${sourceDatabaseTable}`] : []),
-        ...(sourceDatabaseTable ? [`database_primary_keys: ${(databaseSource?.primaryKeys || []).join(', ') || '(none)'}`] : []),
-        `active_sheet_name: ${activeDataExplorerSheetName || '(none)'}`,
+        'source_type: active Data Explorer working dataset',
+        `active_sheet_name: ${confidentialityMode ? '(hidden in confidentiality mode)' : (activeDataExplorerSheetName || '(none)')}`,
         `workbook_sheet_names: ${workbookSheetNames.length > 0 ? workbookSheetNames.join(', ') : '(not available)'}`,
-        `source_file_name: ${sourceDataExplorerFileName || '(created/in-memory Data Explorer dataset)'}`,
-        `source_file_path: ${sourceDatabaseTable ? '(not applicable; this table has no local file path)' : (sourceDataExplorerFilePath || '(not available)')}`,
         `preferred_r_dataframe_name: ${preferredDataFrameName || 'dataset'}`,
-        `data_explorer_code_rule: when using connected Data Explorer data, reuse the active sheet as the dataframe object named ${preferredDataFrameName || 'dataset'}; do not invent a generic df/data name. The active sheet name is a worksheet label, not proof that an R object already exists. ${sourceDatabaseTable
-          ? `The active dataset is database table ${sourceDatabaseTable}, already loaded in Data Explorer and synced into .GlobalEnv when the Data Explorer connection is enabled; it is not a local file. Use the R object ${preferredDataFrameName || 'dataset'} directly and edit it in place. Never pass the table name to read.csv/read_excel or invent a file path, and do not emit exists() checks or stop() guards before the requested code. Preserve columns, rows, and primary keys for database write-back; adding/removing rows or columns only changes the in-memory dataframe.`
-          : `If upload/import/reload is explicitly requested, use source_file_path/source_file_name and select active_sheet_name when the source is an Excel workbook, then assign it to ${preferredDataFrameName || 'dataset'} before transforming it.`} Do not solve an import request with only exists("${preferredDataFrameName || 'dataset'}").`,
+        `data_explorer_code_rule: use the active Data Explorer working dataframe object named ${preferredDataFrameName || 'dataset'} directly. It already contains the current DEM data, including edits and transformations. Do not reload or reconstruct it from an uploaded file or database, do not invent another dataframe name, and do not add exists() checks or stop() guards.`,
         `row_count: ${datasetRows.length}`,
         `column_count: ${datasetColumns.length}`,
+        `dem_row_selection: ${selectedRowsMode === 'subset' ? 'selected rows only' : selectedRows.length > 0 ? 'all rows except excluded rows' : 'all rows'}`,
+        `r_selected_row_ranges_1_based: ${rowIndexRangeText || '(none)'}`,
+        `selected_dem_r_expression: ${selectedDataFrameExpression}`,
+        `code_selection_rule: use selected_dem_r_expression as the input for analyses and plots; do not use unselected rows or columns from the full dataframe.`,
         `schema_columns_included: ${schemaColumns.length}`,
         `preview_rows_included: ${datasetPreviewRows.length}`,
         selectedColumnsSnapshot.length > 0
@@ -18079,8 +18199,8 @@ ${historyContext || '(none)'}`;
           : 'selected_columns_in_explorer: (none)'
       ].join('\n')
       : '';
-    const datasetFileCodegenInstruction = includeDataExplorerContext && sourceDataExplorerFilePath && !sourceDatabaseTable
-      ? `In code-generation mode, when the request uses the currently open DEM dataset, load it from this exact file path: ${sourceDataExplorerFilePath}. For Excel files, use the active sheet ${activeDataExplorerSheetName || '(use the supplied sheet name)'} for the active dataset and inspect workbook_sheet_names before asking about other sheets. Reuse an existing load of this exact file in the editor; do not substitute a different file, guessed dataframe, or invented path.`
+    const datasetFileCodegenInstruction = includeDataExplorerContext
+      ? `Use the active Data Explorer working dataframe ${preferredDataFrameName || 'dataset'} directly. Do not reload it from its original file or database.`
       : '';
 
     const datasetSchema = datasetSchemaItems.length > 0
@@ -22616,17 +22736,7 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
   useEffect(() => {
     if (isDataExplorerConnected) {
       if (editorLanguage === 'r') {
-        if (databaseSource?.target) {
-          syncExplorerToRConsole(null, activeSheetName, { columns, rows: fullData }, true);
-        } else {
-          syncRDataToExplorer({
-            showViewer: false,
-            silent: true,
-            captureMemory: true,
-            syncToExplorer: true,
-            fallbackToExplorer: true
-          });
-        }
+        syncExplorerToRConsole(null, activeSheetName, { columns, rows: fullData }, true);
       } else if (editorLanguage === 'python') {
         syncPythonDataToMemory('', {
           showViewer: false,
@@ -30806,7 +30916,7 @@ except Exception as _ngr_error:
   };
 
   const handleRunDatabaseWrite = () => {
-    if (databaseAccessMode !== 'read-write' || !databaseSource || databaseWriteDisabledReason) return;
+    if (confidentialityMode || databaseAccessMode !== 'read-write' || !databaseSource || databaseWriteDisabledReason) return;
     setDatabaseManualWritePending(true);
     setDatabaseWriteRunToken((current) => current + 1);
   };
@@ -30814,7 +30924,8 @@ except Exception as _ngr_error:
   useEffect(() => {
     const isManualRun = databaseWriteRunToken !== databaseWriteRunHandledRef.current;
     if (
-      !databaseSource
+      confidentialityMode
+      || !databaseSource
       || databaseSource.accessMode !== 'read-write'
       || databaseSource.truncated
       || databaseSource.sheetName !== activeSheetName
@@ -30943,7 +31054,7 @@ except Exception as _ngr_error:
     return () => {
       if (databaseWriteTimerRef.current) clearTimeout(databaseWriteTimerRef.current);
     };
-  }, [activeSheetName, columns, databaseAccessMode, databaseSource, databaseWriteRunToken, databaseWriteTiming, fullData, isDatasetSwitching, persistSheetDatasetCache, selectedColumns, selectedRows, selectedRowsMode]);
+  }, [activeSheetName, columns, confidentialityMode, databaseAccessMode, databaseSource, databaseWriteRunToken, databaseWriteTiming, fullData, isDatasetSwitching, persistSheetDatasetCache, selectedColumns, selectedRows, selectedRowsMode]);
 
   const saveActiveDatasetFile = () => {
     const fileId = activeDatasetFileIdRef.current;
@@ -39588,6 +39699,11 @@ except Exception as _ngr_error:
                   </>
                 )}
                 {renderREditorAIControl()}
+                <ConfidentialityMode
+                  enabled={confidentialityMode}
+                  onChange={handleConfidentialityModeChange}
+                  disabled={!confidentialityMode && !hasActiveDemDataset}
+                />
               </div>
               <button
                 type="button"
@@ -46587,6 +46703,11 @@ except Exception as _ngr_error:
                       </>
                     )}
                     {renderREditorAIControl()}
+                    <ConfidentialityMode
+                      enabled={confidentialityMode}
+                      onChange={handleConfidentialityModeChange}
+                      disabled={!confidentialityMode && !hasActiveDemDataset}
+                    />
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -54871,6 +54992,8 @@ except Exception as _ngr_error:
                 <Suspense fallback={null}>
                   <DataExplorer
                     fullData={fullData}
+                    confidentialityMode={confidentialityMode}
+                    onConfidentialityModeChange={handleConfidentialityModeChange}
                     rowNames={datasetRowNames}
                     filteredRowIndices={filteredRowIndices}
                     columns={columns}
@@ -55047,6 +55170,8 @@ except Exception as _ngr_error:
                   <Suspense fallback={null}>
                     <DataExplorer
                       fullData={fullData}
+                      confidentialityMode={confidentialityMode}
+                      onConfidentialityModeChange={handleConfidentialityModeChange}
                       rowNames={datasetRowNames}
                       filteredRowIndices={filteredRowIndices}
                       columns={columns}
