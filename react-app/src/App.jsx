@@ -7231,7 +7231,12 @@ function App() {
         rows: fullData.map((row) => ({ ...(row || {}) })),
         rowNames: Array.isArray(datasetRowNames) ? [...datasetRowNames] : []
       };
-      const syntheticDataset = createConfidentialityDataset(fullData, columns);
+      const syntheticDataset = createConfidentialityDataset(
+        fullData,
+        columns,
+        columnDataTypes,
+        descriptiveCategoricalColumns
+      );
       confidentialitySnapshotRef.current.aliases = syntheticDataset.aliases;
       translateConfidentialityAliasesInREditor(syntheticDataset.aliases, 'toSynthetic');
       setFullData(syntheticDataset.rows);

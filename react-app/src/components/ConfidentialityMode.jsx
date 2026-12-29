@@ -10,7 +10,7 @@ function makeGenerator(seed) {
   };
 }
 
-export function createConfidentialityDataset(rows, columns) {
+export function createConfidentialityDataset(rows, columns, columnTypes = {}, categoricalColumns = []) {
   const sourceRows = Array.isArray(rows) ? rows : [];
   const sourceColumns = Array.from(new Set([
     ...(Array.isArray(columns) ? columns.map(String) : []),
@@ -34,6 +34,7 @@ export function createConfidentialityDataset(rows, columns) {
     levelsByColumn.set(column, levels);
   });
   const aliasesByColumn = new Map();
+  const categoricalColumnSet = new Set(Array.isArray(categoricalColumns) ? categoricalColumns.map(String) : []);
   const aliasesByValue = new Map();
   const usedAliases = new Set();
   levelsByColumn.forEach((levels, column) => {
@@ -61,7 +62,12 @@ export function createConfidentialityDataset(rows, columns) {
       if (isEmpty(value)) return;
       const levels = levelsByColumn.get(column) || [];
       const numericValues = levels.filter((level) => typeof level === 'number' || /^[-+]?\d+(?:\.\d+)?$/.test(String(level).trim()));
-      const isNumeric = numericValues.length > 0 && numericValues.length === levels.length;
+      const declaredType = String(columnTypes?.[column] || '').toLowerCase();
+      const explicitlyCategorical = ['nominal', 'ordinal', 'binary', 'identifier'].includes(declaredType);
+      const explicitlyNumeric = ['continuous', 'discrete'].includes(declaredType);
+      const detectedAsCategorical = !explicitlyNumeric && categoricalColumnSet.has(column);
+      const isNumeric = !explicitlyCategorical
+        && (explicitlyNumeric || (!detectedAsCategorical && numericValues.length > 0 && numericValues.length === levels.length));
       const isDateLike = levels.length > 0 && levels.every((level) => {
         const text = String(level).trim();
         return /^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(text) && Number.isFinite(Date.parse(text));
@@ -73,8 +79,8 @@ export function createConfidentialityDataset(rows, columns) {
           : Number((random() * 100).toFixed(4));
         syntheticRow[column] = typeof value === 'string' ? String(safeNumber) : safeNumber;
       } else if (typeof value === 'boolean') {
-        // Boolean levels are generic and their exact row pattern is useful to preserve.
-        syntheticRow[column] = value;
+        // Keep the boolean schema while replacing every source value independently.
+        syntheticRow[column] = random() >= 0.5;
       } else if (isDateLike || value instanceof Date) {
         const levelIndex = levels.findIndex((level) => `${typeof level}:${String(level)}` === `${typeof value}:${String(value)}`);
         const date = new Date(Date.UTC(2020, 0, 1) + Math.max(levelIndex, 0) * 86400000);
