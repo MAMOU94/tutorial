@@ -200,7 +200,7 @@ It works on the current working dataset and provides:
 
 #### Confidentiality mode
 
-Use the **Confidentiality** switch in Data Explorer to replace the active dataset values with locally generated synthetic values. Numeric values are randomized, dates are replaced with synthetic dates, and categorical values are replaced with aliases. Repeated categories and row order are retained, so the resulting table is useful for demonstrations and workflow setup but should not be treated as anonymized research data.
+The objective of **Confidentiality mode** is to let you demonstrate Data Explorer or test an analysis workflow without displaying the dataset's real values in the active table. Turn on the **Confidentiality** switch to replace those values with locally generated synthetic values. Numeric values are randomized, dates are replaced with synthetic dates, and categorical values are replaced with aliases. Repeated categories and row order are retained, so the resulting table is useful for demonstrations and workflow setup but should not be treated as anonymized research data.
 
 While the mode is on, Data Explorer edits are temporary: dataset exports and database write-back are disabled, and the synthetic values are not written to the source file or dataset cache. Turn the mode off to restore the original in-memory dataset. Switching to a different file or sheet turns the mode off automatically. If Data Explorer is connected to the R editor, the synthetic dataset can be synced there as well.
 
