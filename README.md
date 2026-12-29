@@ -200,7 +200,7 @@ It works on the current working dataset and provides:
 
 #### Confidentiality mode
 
-The objective of **Confidentiality mode** is to let you demonstrate Data Explorer or test an analysis workflow without displaying the dataset's real values in the active table. Turn on the **Confidentiality** switch to replace those values with locally generated synthetic values. Numeric values are randomized, dates are replaced with synthetic dates, and categorical values are replaced with aliases. Repeated categories and row order are retained, so the resulting table is useful for demonstrations and workflow setup but should not be treated as anonymized research data.
+The objective of **Confidentiality mode** is to keep original values from the active Data Explorer dataset out of AI requests that use the DEM as context. Turn on the **Confidentiality** switch to replace those values locally with synthetic values before the dataset is provided as AI context. Numeric values are randomized, dates are replaced with synthetic dates, and categorical values are replaced with aliases. Repeated categories and row order are retained, so the resulting table is useful for demonstrations and workflow setup but should not be treated as anonymized research data.
 
 While the mode is on, Data Explorer edits are temporary: dataset exports and database write-back are disabled, and the synthetic values are not written to the source file or dataset cache. Turn the mode off to restore the original in-memory dataset. Switching to a different file or sheet turns the mode off automatically. If Data Explorer is connected to the R editor, the synthetic dataset can be synced there as well.
 
@@ -481,6 +481,6 @@ For a source-based comparison with Galaxy and jamovi, see [`NGR_vs_Galaxy_vs_Jam
 
 ## Security and data handling
 
-NGR can execute R/Python processes and connect to local or cloud AI providers. **Confidentiality mode is a temporary synthetic-data aid, not a security boundary or a guarantee of anonymization.** It changes values in the active Data Explorer dataset, but it does not secure the original file or prevent other app features from accessing or sending original data. Check the context and provider before sending data to an AI service, especially a cloud provider.
+NGR can execute R/Python processes and connect to local or cloud AI providers. **Confidentiality mode is designed to keep the active DEM's original cell values out of AI requests that use the DEM as context.** It replaces those values locally before the AI context is built. Column names and structural details such as row and column counts can still be included, and the mode does not redact original data pasted into a prompt, attached separately, or supplied through another app feature. It is not a security boundary or a guarantee of anonymization. Check the context and provider before sending data to an AI service, especially a cloud provider.
 
 Review provider settings before use, avoid storing credentials in source files, and do not commit API keys or sensitive datasets.
