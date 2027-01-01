@@ -567,7 +567,7 @@ const Topbar = ({
         )}
         title={isBiostatsModeEnabled ? 'Hide Analysis Configuration' : 'Show Analysis Configuration'}
       >
-        <TopbarImageIcon src={biostatModeIcon} size={15} />
+        <TopbarImageIcon src={biostatModeIcon} size={20} />
         Biostats Mode
       </button>
 
@@ -582,7 +582,7 @@ const Topbar = ({
         )}
         title={isBioinformaticsModeEnabled ? 'Hide Omics Mode' : 'Show Omics Mode'}
       >
-        <TopbarImageIcon src={omicsModeIcon} size={15} />
+        <TopbarImageIcon src={omicsModeIcon} size={19} />
         Omics Mode
       </button>
 
