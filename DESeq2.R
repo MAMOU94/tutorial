@@ -315,6 +315,8 @@ tryCatch({
     ggplot2::theme_minimal() +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
   ggplot2::ggsave(qc_library_path, library_plot, width = 8, height = 5, dpi = 220, bg = "white")
+  svg_dev <- if (requireNamespace("svglite", quietly = TRUE)) svglite::svglite else "svg"
+  try(ggplot2::ggsave(sub("\\.png$", ".svg", qc_library_path, ignore.case = TRUE), library_plot, width = 8, height = 5, device = svg_dev, bg = "white"), silent = TRUE)
 
   distribution_data <- data.frame(
     SampleID = rep(sample_names, each = nrow(count_matrix)),
@@ -328,6 +330,7 @@ tryCatch({
     ggplot2::theme_minimal() +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
   ggplot2::ggsave(qc_distribution_path, distribution_plot, width = 8, height = 5, dpi = 220, bg = "white")
+  try(ggplot2::ggsave(sub("\\.png$", ".svg", qc_distribution_path, ignore.case = TRUE), distribution_plot, width = 8, height = 5, device = svg_dev, bg = "white"), silent = TRUE)
 
   qc_annotations <- data.frame(Condition = metadata[[condition_column]], row.names = sample_names)
   if (!is.null(batch_column)) qc_annotations$Batch <- metadata[[batch_column]]
@@ -340,6 +343,15 @@ tryCatch({
     width = 8,
     height = 7
   )
+  try(pheatmap::pheatmap(
+    sample_correlations,
+    annotation_col = qc_annotations,
+    annotation_row = qc_annotations,
+    main = "Sample correlations (VST, Pearson)",
+    filename = sub("\\.png$", ".svg", qc_correlation_path, ignore.case = TRUE),
+    width = 8,
+    height = 7
+  ), silent = TRUE)
 
   pca_data <- data.frame(
     SampleID = rownames(qc_pca$x),
@@ -363,6 +375,7 @@ tryCatch({
     ) +
     ggplot2::theme_minimal()
   ggplot2::ggsave(qc_pca_path, pca_plot, width = 8, height = 6, dpi = 220, bg = "white")
+  try(ggplot2::ggsave(sub("\\.png$", ".svg", qc_pca_path, ignore.case = TRUE), pca_plot, width = 8, height = 6, device = svg_dev, bg = "white"), silent = TRUE)
   qc_plot_paths <- c(qc_library_path, qc_distribution_path, qc_correlation_path, qc_pca_path)
   qc_plot_titles <- c("Library sizes", "Count distributions", "Sample correlation heatmap", "PCA of VST-transformed counts")
 
@@ -513,7 +526,7 @@ tryCatch({
     if (!element_enabled(volcano_cfg, "show_legend", TRUE)) volcano <- volcano + ggplot2::theme(legend.position = "none")
     volcano <- apply_editor_state(volcano, "deseq2_volcano_plot")
     ggplot2::ggsave(volcano_plot_path, volcano, width = 8, height = 6, dpi = 220, bg = "white")
-    try(ggplot2::ggsave(sub("\\.png$", ".svg", volcano_plot_path, ignore.case = TRUE), volcano, width = 8, height = 6, device = "svg", bg = "white"), silent = TRUE)
+    try(ggplot2::ggsave(sub("\\.png$", ".svg", volcano_plot_path, ignore.case = TRUE), volcano, width = 8, height = 6, device = if (requireNamespace("svglite", quietly = TRUE)) svglite::svglite else "svg", bg = "white"), silent = TRUE)
     volcano_plot_paths <- c(volcano_plot_paths, volcano_plot_path)
   }
 
@@ -640,7 +653,7 @@ tryCatch({
         heatmap_height <- max(1, sum(grid::convertHeight(heatmap$heights, "in", valueOnly = TRUE)))
         ggplot2::ggsave(heatmap_path, heatmap, width = heatmap_width, height = heatmap_height, dpi = 220, bg = "white")
       }
-      try(ggplot2::ggsave(sub("\\.png$", ".svg", heatmap_path, ignore.case = TRUE), heatmap, width = heatmap_width, height = heatmap_height, device = "svg", bg = "white"), silent = TRUE)
+      try(ggplot2::ggsave(sub("\\.png$", ".svg", heatmap_path, ignore.case = TRUE), heatmap, width = heatmap_width, height = heatmap_height, device = if (requireNamespace("svglite", quietly = TRUE)) svglite::svglite else "svg", bg = "white"), silent = TRUE)
       heatmap_paths <- c(heatmap_paths, heatmap_path)
     }
   }

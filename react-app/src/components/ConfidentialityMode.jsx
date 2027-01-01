@@ -1,6 +1,8 @@
 import React from 'react';
 
-const isEmpty = (value) => value === null || value === undefined || String(value).trim() === '';
+const isEmpty = (value) => value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
+const NUMERIC_TEXT_RE = /^[-+]?\d+(?:\.\d+)?$/;
+const DATE_TEXT_RE = /^\d{4}[-/]\d{1,2}[-/]\d{1,2}/;
 
 function makeGenerator(seed) {
   let state = seed >>> 0 || 1;
@@ -12,89 +14,182 @@ function makeGenerator(seed) {
 
 export function createConfidentialityDataset(rows, columns, columnTypes = {}, categoricalColumns = []) {
   const sourceRows = Array.isArray(rows) ? rows : [];
-  const sourceColumns = Array.from(new Set([
-    ...(Array.isArray(columns) ? columns.map(String) : []),
-    ...sourceRows.flatMap((row) => Object.keys(row || {}))
-  ]));
-  const random = makeGenerator(Date.now() ^ sourceRows.length ^ sourceColumns.length);
-  const levelsByColumn = new Map();
+  const rowCount = sourceRows.length;
 
-  sourceColumns.forEach((column) => {
-    const levels = [];
-    const seen = new Set();
-    sourceRows.forEach((row) => {
-      const value = row?.[column];
-      if (isEmpty(value)) return;
-      const key = `${typeof value}:${String(value)}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        levels.push(value);
-      }
-    });
-    levelsByColumn.set(column, levels);
-  });
-  const aliasesByColumn = new Map();
+  // Collect columns without allocating a giant flatMap array across all rows.
+  const columnSet = new Set();
+  if (Array.isArray(columns)) {
+    for (let i = 0; i < columns.length; i += 1) {
+      columnSet.add(String(columns[i]));
+    }
+  }
+  if (columnSet.size === 0) {
+    const sampleLimit = Math.min(rowCount, 50);
+    for (let r = 0; r < sampleLimit; r += 1) {
+      const row = sourceRows[r];
+      if (!row || typeof row !== 'object') continue;
+      const keys = Object.keys(row);
+      for (let k = 0; k < keys.length; k += 1) columnSet.add(keys[k]);
+    }
+  }
+  const sourceColumns = Array.from(columnSet);
+  const colCount = sourceColumns.length;
+
+  const random = makeGenerator(Date.now() ^ rowCount ^ colCount);
   const categoricalColumnSet = new Set(Array.isArray(categoricalColumns) ? categoricalColumns.map(String) : []);
   const aliasesByValue = new Map();
   const usedAliases = new Set();
-  levelsByColumn.forEach((levels, column) => {
-    const aliases = new Map();
-    levels.forEach((value) => {
-      const valueKey = `${typeof value}:${String(value)}`;
-      let alias = aliasesByValue.get(valueKey);
-      if (!alias) {
-        do {
-          alias = `group_${Math.floor(random() * 0x1000000).toString(36).padStart(5, '0')}`;
-        } while (usedAliases.has(alias));
-        usedAliases.add(alias);
-        aliasesByValue.set(valueKey, alias);
-      }
-      aliases.set(valueKey, alias);
-    });
-    aliasesByColumn.set(column, aliases);
-  });
-
   const aliasValues = new Map();
-  const syntheticRows = sourceRows.map((row) => {
-    const syntheticRow = { ...row };
-    sourceColumns.forEach((column, columnIndex) => {
-      const value = row?.[column];
-      if (isEmpty(value)) return;
-      const levels = levelsByColumn.get(column) || [];
-      const numericValues = levels.filter((level) => typeof level === 'number' || /^[-+]?\d+(?:\.\d+)?$/.test(String(level).trim()));
-      const declaredType = String(columnTypes?.[column] || '').toLowerCase();
-      const explicitlyCategorical = ['nominal', 'ordinal', 'binary', 'identifier'].includes(declaredType);
-      const explicitlyNumeric = ['continuous', 'discrete'].includes(declaredType);
-      const detectedAsCategorical = !explicitlyNumeric && categoricalColumnSet.has(column);
-      const isNumeric = !explicitlyCategorical
-        && (explicitlyNumeric || (!detectedAsCategorical && numericValues.length > 0 && numericValues.length === levels.length));
-      const isDateLike = levels.length > 0 && levels.every((level) => {
-        const text = String(level).trim();
-        return /^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(text) && Number.isFinite(Date.parse(text));
-      });
-      if (isNumeric) {
-        const numeric = Number(value);
+
+  // Precompute per-column metadata ONCE in a single pass instead of inside the row loop.
+  const columnConfigs = new Array(colCount);
+  for (let c = 0; c < colCount; c += 1) {
+    const column = sourceColumns[c];
+    const declaredType = String(columnTypes?.[column] || '').toLowerCase();
+    const explicitlyCategorical = ['nominal', 'ordinal', 'binary', 'identifier'].includes(declaredType);
+    const explicitlyNumeric = ['continuous', 'discrete'].includes(declaredType);
+    const detectedAsCategorical = !explicitlyNumeric && categoricalColumnSet.has(column);
+
+    let allNumeric = !explicitlyCategorical;
+    let allDateLike = true;
+    let hasNonEmpty = false;
+    const seenKeys = new Map(); // valueKey -> alias (or date index)
+
+    // Fast path: if explicitly numeric, we don't need to collect distinct levels at all!
+    if (explicitlyNumeric) {
+      columnConfigs[c] = {
+        column,
+        kind: 'numeric',
+        seenKeys: null
+      };
+      continue;
+    }
+
+    let levelCount = 0;
+    for (let r = 0; r < rowCount; r += 1) {
+      const value = sourceRows[r]?.[column];
+      if (isEmpty(value)) continue;
+      hasNonEmpty = true;
+
+      if (allNumeric) {
+        if (typeof value === 'number') {
+          // numeric
+        } else if (typeof value === 'string') {
+          if (!NUMERIC_TEXT_RE.test(value.trim())) allNumeric = false;
+        } else {
+          allNumeric = false;
+        }
+      }
+
+      if (allDateLike) {
+        if (value instanceof Date) {
+          // date
+        } else if (typeof value === 'string') {
+          const text = value.trim();
+          if (!DATE_TEXT_RE.test(text) || !Number.isFinite(Date.parse(text))) allDateLike = false;
+        } else {
+          allDateLike = false;
+        }
+      }
+
+      // Track unique levels for categorical/date aliasing.
+      if (!allNumeric || detectedAsCategorical || explicitlyCategorical) {
+        const valueKey = `${typeof value}:${String(value)}`;
+        if (!seenKeys.has(valueKey)) {
+          seenKeys.set(valueKey, levelCount);
+          levelCount += 1;
+        }
+      } else if (allNumeric && !detectedAsCategorical && !explicitlyCategorical) {
+        // Only check remaining rows for type consistency; no need to store levels if purely numeric.
+        continue;
+      }
+    }
+
+    const isNumeric = !explicitlyCategorical && (explicitlyNumeric || (!detectedAsCategorical && hasNonEmpty && allNumeric));
+    if (isNumeric) {
+      columnConfigs[c] = {
+        column,
+        kind: 'numeric',
+        seenKeys: null
+      };
+    } else if (hasNonEmpty && allDateLike) {
+      // Build O(1) date offset lookup map.
+      const dateMap = new Map();
+      if (seenKeys.size > 0) {
+        for (const [valueKey, idx] of seenKeys.entries()) {
+          dateMap.set(valueKey, new Date(Date.UTC(2020, 0, 1) + idx * 86400000));
+        }
+      }
+      columnConfigs[c] = {
+        column,
+        kind: 'date',
+        dateMap
+      };
+    } else {
+      // Pre-assign stable 1-to-1 aliases for every distinct level in this column.
+      const aliasMap = new Map();
+      for (const valueKey of seenKeys.keys()) {
+        let alias = aliasesByValue.get(valueKey);
+        if (!alias) {
+          do {
+            alias = `group_${Math.floor(random() * 0x1000000).toString(36).padStart(5, '0')}`;
+          } while (usedAliases.has(alias));
+          usedAliases.add(alias);
+          aliasesByValue.set(valueKey, alias);
+        }
+        aliasMap.set(valueKey, alias);
+      }
+      columnConfigs[c] = {
+        column,
+        kind: 'alias',
+        aliasMap,
+        fallback: `level_${c + 1}`
+      };
+    }
+  }
+
+  // Second pass: O(1) per-cell replacement with zero regex or linear searches.
+  const syntheticRows = new Array(rowCount);
+  for (let r = 0; r < rowCount; r += 1) {
+    const sourceRow = sourceRows[r];
+    const syntheticRow = { ...sourceRow };
+
+    for (let c = 0; c < colCount; c += 1) {
+      const cfg = columnConfigs[c];
+      const column = cfg.column;
+      const value = sourceRow?.[column];
+      if (isEmpty(value)) continue;
+
+      if (typeof value === 'boolean') {
+        syntheticRow[column] = random() >= 0.5;
+        continue;
+      }
+
+      if (cfg.kind === 'numeric') {
+        const numeric = typeof value === 'number' ? value : Number(value);
         const safeNumber = Number.isInteger(numeric)
           ? Math.floor(random() * 1000)
           : Number((random() * 100).toFixed(4));
         syntheticRow[column] = typeof value === 'string' ? String(safeNumber) : safeNumber;
-      } else if (typeof value === 'boolean') {
-        // Keep the boolean schema while replacing every source value independently.
-        syntheticRow[column] = random() >= 0.5;
-      } else if (isDateLike || value instanceof Date) {
-        const levelIndex = levels.findIndex((level) => `${typeof level}:${String(level)}` === `${typeof value}:${String(value)}`);
-        const date = new Date(Date.UTC(2020, 0, 1) + Math.max(levelIndex, 0) * 86400000);
+      } else if (cfg.kind === 'date' || value instanceof Date) {
+        const valueKey = `${typeof value}:${String(value)}`;
+        let date = cfg.dateMap?.get(valueKey);
+        if (!date) {
+          date = new Date(Date.UTC(2020, 0, 1));
+          if (cfg.dateMap) cfg.dateMap.set(valueKey, date);
+        }
         syntheticRow[column] = value instanceof Date ? date : date.toISOString().slice(0, 10);
       } else {
-        // A stable one-to-one alias keeps group membership, repeated values, and row order intact.
         const valueKey = `${typeof value}:${String(value)}`;
-        const alias = aliasesByColumn.get(column)?.get(valueKey) || `level_${columnIndex + 1}`;
+        const alias = cfg.aliasMap.get(valueKey) || cfg.fallback;
         syntheticRow[column] = alias;
         if (!aliasValues.has(alias)) aliasValues.set(alias, value);
       }
-    });
-    return syntheticRow;
-  });
+    }
+
+    syntheticRows[r] = syntheticRow;
+  }
+
   return {
     rows: syntheticRows,
     aliases: Array.from(aliasValues, ([alias, value]) => ({ alias, value }))

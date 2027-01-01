@@ -566,7 +566,7 @@
           default_x = "",
           default_y = ""
         )
-        png(output_image, width = 1000, height = 800)
+        ngr_open_png_with_svg(output_image, width = 1000, height = 800)
         par(mfrow = c(2, 2), oma = c(0, 0, 3.2, 0))
         plot(model, col = palette_main)
         if (nzchar(label_cfg$title)) {
@@ -575,7 +575,7 @@
         if (nzchar(label_cfg$caption)) {
           mtext(label_cfg$caption, outer = TRUE, side = 1, line = 0.8, cex = 0.85, adj = 1, col = "#475569")
         }
-       dev.off()
+       ngr_close_png_with_svg()
         result_list$plot_generated <- TRUE
         result_list$plot_path <- output_image
       }, error = function(e) {
@@ -1002,7 +1002,7 @@
                  default_x = "1 - Specificity",
                  default_y = "Sensitivity"
                )
-               png(output_image, width = 800, height = 600)
+               ngr_open_png_with_svg(output_image, width = 800, height = 600)
                pROC::plot.roc(roc_obj, 
                     main = "",
                     xlab = "",
@@ -1010,7 +1010,7 @@
                     col = palette_main, lwd = 3, legacy.axes = TRUE,
                     print.auc = FALSE, grid = TRUE)
                render_base_label_config(label_cfg, title_line = 1.2, x_line = 2.8, y_line = 3.0, caption_line = 4.4)
-               dev.off()
+               ngr_close_png_with_svg()
                
                result_list$plot_generated <- TRUE
                result_list$plot_path <- output_image

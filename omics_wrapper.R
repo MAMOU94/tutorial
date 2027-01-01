@@ -266,7 +266,7 @@ tryCatch({
   volcano <- apply_editor_state(volcano, "deseq2_volcano_plot")
   ggplot2::ggsave(volcano_plot_path, volcano, width = 8, height = 6, dpi = 220, bg = "white")
   volcano_svg <- sub("\\.png$", ".svg", volcano_plot_path, ignore.case = TRUE)
-  try(ggplot2::ggsave(volcano_svg, volcano, width = 8, height = 6, device = "svg", bg = "white"), silent = TRUE)
+  try(ggplot2::ggsave(volcano_svg, volcano, width = 8, height = 6, device = if (requireNamespace("svglite", quietly = TRUE)) svglite::svglite else "svg", bg = "white"), silent = TRUE)
 
   emit_progress(80, "DESeq2", "Create significant gene heatmap")
   heatmap_path <- sub("\\.png$", "_heatmap.png", output_image, ignore.case = TRUE)
@@ -359,7 +359,7 @@ tryCatch({
         heatmap <- heatmap_result$gtable
         ggplot2::ggsave(heatmap_path, heatmap, width = 12, height = 9, dpi = 220, bg = "white")
       }
-      try(ggplot2::ggsave(sub("\\.png$", ".svg", heatmap_path, ignore.case = TRUE), heatmap, width = 12, height = 9, device = "svg", bg = "white"), silent = TRUE)
+      try(ggplot2::ggsave(sub("\\.png$", ".svg", heatmap_path, ignore.case = TRUE), heatmap, width = 12, height = 9, device = if (requireNamespace("svglite", quietly = TRUE)) svglite::svglite else "svg", bg = "white"), silent = TRUE)
     } else heatmap_path <- NULL
   } else heatmap_path <- NULL
 

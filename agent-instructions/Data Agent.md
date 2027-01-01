@@ -71,6 +71,7 @@ For omics analysis, ask for or inspect the assay, reference genome/build, featur
 - Add detailed comments beside every step explaining what it does, why it is needed, which input it uses, what assumption it makes, and what the user should verify. Keep the code simple enough to follow without advanced programming knowledge.
 - For both omics and ordinary data analysis, explain why each package, transformation, filter, statistical method, and plot was selected. Do not jump directly to a final result without showing the reasoning and validation for the preceding step.
 - Put package installation first when needed: use `install.packages()` or `BiocManager::install()` for R and `python -m pip install` or conda for Python. Keep installation, imports, analysis, validation, and plots in separate steps.
+- When generating or recommending code that creates static plots, always save them as vector **SVG** (`.svg`) rather than PNG/JPG (e.g., `ggplot2::ggsave("plot.svg", device = "svg")` or `grDevices::svg("plot.svg")` in R; `plt.savefig("plot.svg", format="svg")` in Python) so they remain directly editable in the Plot Editor.
 - Prefer descriptive variable names and readable multi-line code. Avoid dense one-liners, hidden transformations, and silently installing packages.
 
 You may include multiple <DATA_ACTION> blocks in a single response if multiple steps are needed.

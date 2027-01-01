@@ -769,13 +769,13 @@
       
       # Generate Scatter Plot
       tryCatch({
-        png(output_image, width = 800, height = 600)
+        ngr_open_png_with_svg(output_image, width = 800, height = 600)
         plot(data[[group_var]], data[[response_var]], 
              xlab = group_var, ylab = response_var,
              main = paste("Scatter Plot:", group_var, "vs", response_var),
              pch = 19, col = rgb(0, 0, 1, 0.5))
         abline(lm(data[[response_var]] ~ data[[group_var]]), col = "red", lwd = 2)
-        dev.off()
+        ngr_close_png_with_svg()
         bivariate$plot_generated <- TRUE
       }, error = function(e) {
         bivariate$plot_generated <- FALSE
@@ -802,12 +802,12 @@
        
        # Generate mosaic plot
        tryCatch({
-         png(output_image, width = 800, height = 600)
+         ngr_open_png_with_svg(output_image, width = 800, height = 600)
          mosaicplot(cont_table, 
                     main = "Contingency Table",
                     xlab = group_var, ylab = response_var,
                     col = pick_cols(length(cont_table)))
-         dev.off()
+         ngr_close_png_with_svg()
          bivariate$plot_generated <- TRUE
        }, error = function(e) {
          bivariate$plot_generated <- FALSE
@@ -884,12 +884,12 @@
       
       # Generate Boxplot
       tryCatch({
-        png(output_image, width = 800, height = 600)
+        ngr_open_png_with_svg(output_image, width = 800, height = 600)
         boxplot(data[[quant_var]] ~ data[[cat_var]], 
                 main = paste("Boxplot of", quant_var, "by", cat_var),
                 xlab = cat_var, ylab = quant_var,
                 col = "lightblue")
-        dev.off()
+        ngr_close_png_with_svg()
         bivariate$plot_generated <- TRUE
       }, error = function(e) {
         bivariate$plot_generated <- FALSE

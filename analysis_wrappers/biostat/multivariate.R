@@ -1154,7 +1154,7 @@
                       default_x = "",
                       default_y = ""
                     )
-                    png(mca_dendro_path, width = 900, height = 560)
+                    ngr_open_png_with_svg(mca_dendro_path, width = 900, height = 560)
                     plot(
                       hc_auto,
                       main = "",
@@ -1170,7 +1170,7 @@
                       paste0(if (isTRUE(manual_k_override_mca$enabled)) "Manual k = " else "Selected k = ", as.integer(chosen_k_auto), " | Hierarchical partition"),
                       side = 1, line = 3.5, cex = 0.82, col = "#475569"
                     )
-                    dev.off()
+                    ngr_close_png_with_svg()
                     result_list$dendrogram_path <- mca_dendro_path
                     result_list$mca_dendrogram_path <- mca_dendro_path
                   }, error = function(e) {
@@ -1186,10 +1186,10 @@
                         default_x = "",
                         default_y = ""
                       )
-                      png(sil_path, width = 650, height = 430)
+                      ngr_open_png_with_svg(sil_path, width = 650, height = 430)
                       plot(sil_obj_final, main = "", col = palette_main, border = NA)
                       render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-                      dev.off()
+                      ngr_close_png_with_svg()
                       result_list$silhouette_plot_path <- sil_path
                       result_list$silhouette_table <- build_silhouette_table_payload(
                         sil_obj_final,
@@ -1363,7 +1363,7 @@
                         default_x = "Number of Clusters K",
                         default_y = "Total WSS"
                       )
-                      png(elbow_path, width = 700, height = 450)
+                      ngr_open_png_with_svg(elbow_path, width = 700, height = 450)
                       plot(
                         seq_len(max_k_eval),
                         wss_eval,
@@ -1376,7 +1376,7 @@
                         col = palette_main
                       )
                       render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-                      dev.off()
+                      ngr_close_png_with_svg()
                       result_list$elbow_plot_path <- elbow_path
                     }, error = function(e) {
                       result_list$elbow_plot_error <- e$message
@@ -1394,7 +1394,7 @@
                         default_x = "Number of Clusters K",
                         default_y = "Avg Silhouette Width"
                       )
-                      png(silhouette_trend_path, width = 700, height = 450)
+                      ngr_open_png_with_svg(silhouette_trend_path, width = 700, height = 450)
                       if (max_k_eval >= 2) {
                         plot(
                           2:max_k_eval,
@@ -1415,7 +1415,7 @@
                         text(0.5, 0.5, "Silhouette trend unavailable (need at least k=2).")
                       }
                       render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-                      dev.off()
+                      ngr_close_png_with_svg()
                       result_list$silhouette_trend_plot_path <- silhouette_trend_path
                     }, error = function(e) {
                       result_list$silhouette_trend_plot_error <- e$message
@@ -1448,10 +1448,10 @@
                         default_x = "",
                         default_y = ""
                       )
-                      png(sil_path, width = 650, height = 430)
+                      ngr_open_png_with_svg(sil_path, width = 650, height = 430)
                       plot(sil_obj_final, main = "", col = palette_main, border = NA)
                       render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-                      dev.off()
+                      ngr_close_png_with_svg()
                       result_list$silhouette_plot_path <- sil_path
                       result_list$silhouette_table <- build_silhouette_table_payload(
                         sil_obj_final,
@@ -1621,14 +1621,14 @@
            default_x = "MCA Dimension",
            default_y = "Percentage of Inertia"
          )
-         png(scree_path, width = 800, height = 600)
+         ngr_open_png_with_svg(scree_path, width = 800, height = 600)
          barplot(variance_pct[1:min(10, length(variance_pct))],
                  main = "",
                  xlab = "", ylab = "",
                  col = "steelblue", border = "white", ylim = c(0, max(variance_pct) * 1.1))
          lines(x = 1:min(10, length(variance_pct)), y = variance_pct[1:min(10, length(variance_pct))], type = "b", pch = 19, col = "red")
          render_base_label_config(label_cfg, title_line = 1.2, x_line = 2.8, y_line = 3.0, caption_line = 4.4)
-         dev.off()
+         ngr_close_png_with_svg()
          result_list$scree_plot_path <- scree_path
       }, error = function(e) {
          result_list$scree_plot_error <- e$message
@@ -2165,7 +2165,7 @@
                       default_x = "",
                       default_y = ""
                     )
-                    png(dendro_path, width = 920, height = 580)
+                    ngr_open_png_with_svg(dendro_path, width = 920, height = 580)
                     plot(
                       hc_auto,
                       main = "",
@@ -2188,7 +2188,7 @@
                       cex = 0.82,
                       col = "#475569"
                     )
-                    dev.off()
+                    ngr_close_png_with_svg()
                     result_list$dendrogram_path <- dendro_path
                   }, error = function(e) {
                     result_list$dendrogram_error <- e$message
@@ -2202,10 +2202,10 @@
                         default_x = "",
                         default_y = ""
                       )
-                      png(sil_path, width = 650, height = 430)
+                      ngr_open_png_with_svg(sil_path, width = 650, height = 430)
                       plot(sil_obj_final, main = "", col = palette_main, border = NA)
                       render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-                      dev.off()
+                      ngr_close_png_with_svg()
                       result_list$silhouette_plot_path <- sil_path
                       result_list$silhouette_table <- build_silhouette_table_payload(
                         sil_obj_final,
@@ -2287,7 +2287,7 @@
                     default_x = "Number of Clusters K",
                     default_y = "Total WSS"
                   )
-                  png(auto_elbow_path, width = 700, height = 450)
+                  ngr_open_png_with_svg(auto_elbow_path, width = 700, height = 450)
                   plot(
                     seq_len(max_k_auto),
                     wss_auto,
@@ -2300,7 +2300,7 @@
                     col = palette_main
                   )
                   render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-                  dev.off()
+                  ngr_close_png_with_svg()
                   result_list$elbow_plot_path <- auto_elbow_path
                 }, error = function(e) {
                   result_list$elbow_plot_error <<- e$message
@@ -2318,7 +2318,7 @@
                     default_x = "Number of Clusters K",
                     default_y = "Avg Silhouette Width"
                   )
-                  png(auto_silhouette_path, width = 700, height = 450)
+                  ngr_open_png_with_svg(auto_silhouette_path, width = 700, height = 450)
                   if (max_k_auto >= 2) {
                     plot(
                       2:max_k_auto,
@@ -2339,7 +2339,7 @@
                     text(0.5, 0.5, "Silhouette trend unavailable (need at least k=2).")
                   }
                   render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-                  dev.off()
+                  ngr_close_png_with_svg()
                   result_list$silhouette_trend_plot_path <- auto_silhouette_path
                 }, error = function(e) {
                   result_list$silhouette_trend_plot_error <<- e$message
@@ -2405,10 +2405,10 @@
                       default_x = "",
                       default_y = ""
                     )
-                    png(sil_path, width = 650, height = 430)
+                    ngr_open_png_with_svg(sil_path, width = 650, height = 430)
                     plot(sil_obj_final, main = "", col = palette_main, border = NA)
                     render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-                    dev.off()
+                    ngr_close_png_with_svg()
                     result_list$silhouette_plot_path <- sil_path
                     result_list$auto_cluster_avg_silhouette <- as.numeric(mean(sil_obj_final[, 3], na.rm = TRUE))
                     result_list$silhouette_table <- build_silhouette_table_payload(
@@ -2507,14 +2507,14 @@
               default_x = "Principal Component",
               default_y = "Percentage of Variance"
             )
-            png(scree_path, width = 800, height = 600)
+            ngr_open_png_with_svg(scree_path, width = 800, height = 600)
             barplot(variance_pct[1:min(10, length(variance_pct))], 
                     main = "",
                     xlab = "", ylab = "",
                     col = "steelblue", border = "white", ylim = c(0, max(variance_pct)*1.1))
             lines(x = 1:min(10, length(variance_pct)), y = variance_pct[1:min(10, length(variance_pct))], type="b", pch=19, col="red")
             render_base_label_config(label_cfg, title_line = 1.2, x_line = 2.8, y_line = 3.0, caption_line = 4.4)
-            dev.off()
+            ngr_close_png_with_svg()
             result_list$scree_plot_path <- scree_path
             result_list$plot_generated <- TRUE
          }, error = function(e) {
@@ -2821,14 +2821,14 @@
             default_x = "Co-Inertia Axis",
             default_y = "Percentage of Shared Covariance"
           )
-          png(scree_path, width = 800, height = 600)
+          ngr_open_png_with_svg(scree_path, width = 800, height = 600)
           barplot(variance_pct[1:min(10, length(variance_pct))],
                   main = "",
                   xlab = "", ylab = "",
                   col = "steelblue", border = "white", ylim = c(0, max(variance_pct) * 1.1))
           lines(x = 1:min(10, length(variance_pct)), y = variance_pct[1:min(10, length(variance_pct))], type = "b", pch = 19, col = "red")
           render_base_label_config(label_cfg, title_line = 1.2, x_line = 2.8, y_line = 3.0, caption_line = 4.4)
-          dev.off()
+          ngr_close_png_with_svg()
           result_list$scree_plot_path <- scree_path
        }, error = function(e) {
           result_list$scree_plot_error <- e$message
@@ -3452,14 +3452,14 @@
             default_x = "BCA Axis",
             default_y = "Percentage of Between-Class Inertia"
           )
-          png(scree_path, width = 800, height = 600)
+          ngr_open_png_with_svg(scree_path, width = 800, height = 600)
           barplot(variance_pct[1:min(10, length(variance_pct))],
                   main = "",
                   xlab = "", ylab = "",
                   col = "steelblue", border = "white", ylim = c(0, max(variance_pct) * 1.1))
           lines(x = 1:min(10, length(variance_pct)), y = variance_pct[1:min(10, length(variance_pct))], type = "b", pch = 19, col = "red")
           render_base_label_config(label_cfg, title_line = 1.2, x_line = 2.8, y_line = 3.0, caption_line = 4.4)
-          dev.off()
+          ngr_close_png_with_svg()
           result_list$scree_plot_path <- scree_path
        }, error = function(e) {
           result_list$scree_plot_error <- e$message
@@ -3598,13 +3598,13 @@
             default_x = "Number of Clusters K",
             default_y = "Total WSS"
           )
-          png(elbow_path, width = 600, height = 400)
+          ngr_open_png_with_svg(elbow_path, width = 600, height = 400)
           # Elbow Plot
           plot(k_seq, wss, type = "b", pch = 19, frame = FALSE, 
                xlab = "", ylab = "",
                main = "", col = palette_main)
           render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-          dev.off()
+          ngr_close_png_with_svg()
           result_list$elbow_plot_path <- elbow_path
        }, error = function(e) {
           result_list$elbow_plot_error <<- e$message
@@ -3618,7 +3618,7 @@
             default_x = "Number of Clusters K",
             default_y = "Avg Silhouette Width"
           )
-          png(silhouette_trend_path, width = 600, height = 400)
+          ngr_open_png_with_svg(silhouette_trend_path, width = 600, height = 400)
           # Silhouette Trend Plot
           if (max_k >= 2) {
             plot(2:max_k, avg_sil_width[2:max_k], type = "b", pch = 19, frame = FALSE,
@@ -3632,7 +3632,7 @@
             text(0.5, 0.5, "Silhouette trend unavailable (need at least k=2).")
           }
           render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-          dev.off()
+          ngr_close_png_with_svg()
           result_list$silhouette_trend_plot_path <- silhouette_trend_path
        }, error = function(e) {
           result_list$silhouette_trend_plot_error <<- e$message
@@ -3661,10 +3661,10 @@
                default_x = "",
                default_y = ""
              )
-             png(sil_path, width = 600, height = 400)
+             ngr_open_png_with_svg(sil_path, width = 600, height = 400)
              plot(sil, main = "", col = palette_main, border = NA)
              render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-             dev.off()
+             ngr_close_png_with_svg()
              
              result_list$silhouette_plot_path <- sil_path
              result_list$avg_silhouette_width <- mean(sil[, 3])
@@ -3859,10 +3859,10 @@
              default_x = "",
              default_y = ""
            )
-           png(sil_path, width = 650, height = 430)
+           ngr_open_png_with_svg(sil_path, width = 650, height = 430)
            plot(sil_obj_opt, main = "", col = palette_main, border = NA)
            render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-           dev.off()
+           ngr_close_png_with_svg()
            result_list$silhouette_plot_path <- sil_path
            result_list$silhouette_table <- build_silhouette_table_payload(
              sil_obj_opt,
@@ -3900,7 +3900,7 @@
            default_x = "",
            default_y = ""
          )
-         png(output_image, width = 1020, height = 620)
+         ngr_open_png_with_svg(output_image, width = 1020, height = 620)
          h_ticks <- pretty(hc$height, n = 6)
          plot(
            hc,
@@ -3928,7 +3928,7 @@
            cex = 0.83,
            col = "#475569"
          )
-         dev.off()
+         ngr_close_png_with_svg()
          result_list$plot_path <- output_image
          result_list$plot_generated <- TRUE
        }, error = function(e) {
