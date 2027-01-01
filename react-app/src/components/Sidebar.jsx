@@ -116,7 +116,7 @@ const DemSidebarIcon = ({ size = 36 }) => (
   </svg>
 );
 
-const PlotEditorSidebarIcon = ({ size = 24 }) => (
+const PlotEditorSidebarIcon = ({ size = 24, style }) => (
   <svg
     width={size}
     height={size}
@@ -124,6 +124,7 @@ const PlotEditorSidebarIcon = ({ size = 24 }) => (
     fill="none"
     aria-hidden="true"
     className="shrink-0"
+    style={style}
   >
     {/* Window frame (clipped so diagonal pencil pops cleanly over the right edge) */}
     <defs>
@@ -276,7 +277,7 @@ const Sidebar = ({
               title={item.key === 'terminal' ? (showCliTerminal ? 'Hide CLI terminal' : 'Open CLI terminal') : item.label}
             >
               {item.key === 'plot_editor'
-                ? <PlotEditorSidebarIcon size={27} />
+                ? <PlotEditorSidebarIcon size={27} style={{ transform: 'translate(1.5px, 1px)' }} />
                 : SIDEBAR_CUSTOM_ICONS[item.key]
                   ? <SidebarImageIcon
                       src={SIDEBAR_CUSTOM_ICONS[item.key]}
