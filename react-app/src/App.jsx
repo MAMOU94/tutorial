@@ -506,6 +506,8 @@ const isLikelyOrdinalColumn = (columnName, rows) => {
   const numericValues = uniqueValues.map(Number);
   if (ordinalName && numericValues.every(Number.isFinite) && numericValues.every((value) => Number.isInteger(value))) return true;
 
+  if (uniqueValues.every((value) => /^level[_\s-]?\d+$/i.test(value))) return true;
+
   return ORDINAL_LABEL_SEQUENCES.some((sequence) => {
     const indexes = uniqueValues.map((value) => sequence.indexOf(value));
     return indexes.every((index) => index >= 0);

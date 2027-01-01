@@ -1,7 +1,28 @@
 import React from 'react';
 import {
-  Check, ChevronDown, ChevronRight, Container, Dna, FileText, FlaskConical, FolderOpen, Monitor, Pencil, RefreshCw, UploadCloud
+  Check, ChevronDown, ChevronRight, Container, FileText, FolderOpen, Monitor, Pencil, RefreshCw, UploadCloud
 } from 'lucide-react';
+import biostatModeIcon from '../assets/icons/biostat-mode.png';
+import omicsModeIcon from '../assets/icons/omics-mode.png';
+
+const TopbarImageIcon = ({ src, size = 15 }) => (
+  <span
+    aria-hidden="true"
+    className="inline-block shrink-0 bg-current"
+    style={{
+      width: size,
+      height: size,
+      WebkitMaskImage: `url("${src}")`,
+      maskImage: `url("${src}")`,
+      WebkitMaskSize: 'contain',
+      maskSize: 'contain',
+      WebkitMaskRepeat: 'no-repeat',
+      maskRepeat: 'no-repeat',
+      WebkitMaskPosition: 'center',
+      maskPosition: 'center',
+    }}
+  />
+);
 
 const Topbar = ({
   topBarGlideRef,
@@ -546,7 +567,7 @@ const Topbar = ({
         )}
         title={isBiostatsModeEnabled ? 'Hide Analysis Configuration' : 'Show Analysis Configuration'}
       >
-        <FlaskConical size={12} />
+        <TopbarImageIcon src={biostatModeIcon} size={15} />
         Biostats Mode
       </button>
 
@@ -561,7 +582,7 @@ const Topbar = ({
         )}
         title={isBioinformaticsModeEnabled ? 'Hide Omics Mode' : 'Show Omics Mode'}
       >
-        <Dna size={12} />
+        <TopbarImageIcon src={omicsModeIcon} size={15} />
         Omics Mode
       </button>
 

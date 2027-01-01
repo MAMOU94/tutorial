@@ -1,6 +1,44 @@
 import React from 'react';
-import { FolderOpen } from 'lucide-react';
 import StartingRLogo from './BrandLogo';
+import advancedModeIcon from '../assets/icons/advanced-mode.png';
+import fileExplorerIcon from '../assets/icons/file-explorer.png';
+import fileReaderIcon from '../assets/icons/file-reader.png';
+import igvIcon from '../assets/icons/igv.png';
+import plotsGalleryIcon from '../assets/icons/plots-gallery.png';
+import qualityControlIcon from '../assets/icons/quality-control.png';
+import terminalIcon from '../assets/icons/terminal.png';
+import vcfIcon from '../assets/icons/vcf.png';
+
+const SIDEBAR_CUSTOM_ICONS = {
+  files: fileExplorerIcon,
+  console: advancedModeIcon,
+  terminal: terminalIcon,
+  plots: plotsGalleryIcon,
+  file_reader: fileReaderIcon,
+  fqc: qualityControlIcon,
+  genome_browser: igvIcon,
+  variant_review: vcfIcon,
+};
+
+const SidebarImageIcon = ({ src, size = 24, className = '', style }) => (
+  <span
+    aria-hidden="true"
+    className={`inline-block shrink-0 bg-current ${className}`}
+    style={{
+      width: size,
+      height: size,
+      WebkitMaskImage: `url("${src}")`,
+      maskImage: `url("${src}")`,
+      WebkitMaskSize: 'contain',
+      maskSize: 'contain',
+      WebkitMaskRepeat: 'no-repeat',
+      maskRepeat: 'no-repeat',
+      WebkitMaskPosition: 'center',
+      maskPosition: 'center',
+      ...style,
+    }}
+  />
+);
 
 const DemSidebarIcon = ({ size = 36 }) => (
   <svg
@@ -184,7 +222,7 @@ const Sidebar = ({
       aria-label="File Explorer"
       title="File Explorer"
     >
-      <FolderOpen size={18} />
+      <SidebarImageIcon src={fileExplorerIcon} size={23} />
     </button>
 
     <button
@@ -202,7 +240,7 @@ const Sidebar = ({
         : 'Load a dataset to use Data Explorer'}
       aria-label="Data Explorer (DEM)"
     >
-      <DemSidebarIcon size={36} />
+      <DemSidebarIcon size={31} />
       {openDatasetFiles.length > 0 && (
         <span className="absolute -right-1 -top-1 min-w-4 h-4 rounded-full border px-1 text-[9px] font-semibold leading-[14px] shadow-[0_1px_4px_rgba(0,0,0,0.7)]" style={{ backgroundColor: '#bdbdbd', borderColor: '#f0f0f0', color: '#111111' }}>
           {openDatasetFiles.length > 99 ? '99+' : openDatasetFiles.length}
@@ -213,7 +251,7 @@ const Sidebar = ({
 
     <div className="my-3 h-px w-8 bg-[#242424]" />
 
-    <div className="flex flex-1 flex-col items-center gap-1.5 overflow-y-auto custom-scrollbar px-1">
+    <div className="flex w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {lateralPanelItems.filter((item) => item.key !== 'files').map((item) => {
         const ItemIcon = item.icon;
         const isActive = isLateralItemActive(item.key);
@@ -238,10 +276,16 @@ const Sidebar = ({
               title={item.key === 'terminal' ? (showCliTerminal ? 'Hide CLI terminal' : 'Open CLI terminal') : item.label}
             >
               {item.key === 'plot_editor'
-                ? <PlotEditorSidebarIcon size={24} />
-                : ItemIcon
-                  ? <ItemIcon size={18} />
-                  : <span className={`${item.key === 'genome_browser' ? 'text-[12px]' : 'text-[10px]'} font-bold uppercase tracking-[0.03em]`}>{item.key === 'fqc' ? 'FQC' : item.key === 'genome_browser' ? 'IGV' : item.key === 'variant_review' ? 'VCF' : item.key.toUpperCase()}</span>
+                ? <PlotEditorSidebarIcon size={27} />
+                : SIDEBAR_CUSTOM_ICONS[item.key]
+                  ? <SidebarImageIcon
+                      src={SIDEBAR_CUSTOM_ICONS[item.key]}
+                      size={item.key === 'console' ? 27 : 23}
+                      style={item.key === 'console' ? { transform: 'translateX(1.5px)' } : undefined}
+                    />
+                  : ItemIcon
+                    ? <ItemIcon size={23} />
+                    : <span className={`${item.key === 'genome_browser' ? 'text-[12px]' : 'text-[10px]'} font-bold uppercase tracking-[0.03em]`}>{item.key === 'fqc' ? 'FQC' : item.key === 'genome_browser' ? 'IGV' : item.key === 'variant_review' ? 'VCF' : item.key.toUpperCase()}</span>
               }
               {item.key === 'plots' && generatedPlots.length > 0 && (
                 <span className="absolute -right-1 -top-1 min-w-4 h-4 rounded-full border px-1 text-[9px] font-semibold leading-[14px] shadow-[0_1px_4px_rgba(0,0,0,0.7)]" style={{ backgroundColor: '#bdbdbd', borderColor: '#f0f0f0', color: '#111111' }}>
