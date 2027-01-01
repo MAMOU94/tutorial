@@ -1,6 +1,40 @@
 # R script wrapper - Conditional Analysis Workflow (Step-by-Step)
 options(show.error.messages = TRUE)
 options(repos = c(CRAN = "https://cloud.r-project.org"))
+
+# Capture base R graphics display list so every PNG plot also emits a vector SVG companion.
+.ngr_active_plot_meta <- NULL
+# Use svglite when installed so SVG plots keep real editable <text> nodes (not Cairo glyph outlines).
+ngr_svg_device_fn <- function() {
+  if (requireNamespace("svglite", quietly = TRUE)) svglite::svglite else grDevices::svg
+}
+ngr_open_png_with_svg <- function(filename, width = 800, height = 600, ...) {
+  grDevices::png(filename, width = width, height = height, ...)
+  try(grDevices::dev.control(displaylist = "enable"), silent = TRUE)
+  .ngr_active_plot_meta <<- list(filename = filename, width = width, height = height)
+}
+ngr_close_png_with_svg <- function() {
+  meta <- .ngr_active_plot_meta
+  .ngr_active_plot_meta <<- NULL
+  rp <- NULL
+  if (!is.null(meta) && grepl("\\.png$", meta$filename, ignore.case = TRUE)) {
+    rp <- tryCatch(grDevices::recordPlot(), error = function(e) NULL)
+  }
+  res <- try(grDevices::dev.off(), silent = TRUE)
+  if (!is.null(rp) && !is.null(meta)) {
+    svg_path <- sub("\\.png$", ".svg", meta$filename, ignore.case = TRUE)
+    tryCatch({
+      svg_dev <- ngr_svg_device_fn()
+      svg_dev(svg_path, width = as.numeric(meta$width) / 96, height = as.numeric(meta$height) / 96, bg = "white")
+      grDevices::replayPlot(rp)
+      grDevices::dev.off()
+    }, error = function(e) {
+      if (grDevices::dev.cur() > 1L) try(grDevices::dev.off(), silent = TRUE)
+      invisible(NULL)
+    })
+  }
+  invisible(res)
+}
 # Match RStudio: use the R installation and user library configured for the
 # system Rscript. Missing packages may be installed into that user library,
 # never into the project directory.
@@ -1014,10 +1048,10 @@ run_manual_kmeans_verification <- function(
       default_x = "",
       default_y = ""
     )
-    png(sil_path, width = 650, height = 430)
+    ngr_open_png_with_svg(sil_path, width = 650, height = 430)
     plot(sil_obj, main = "", col = palette_main, border = NA)
     render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-    dev.off()
+    ngr_close_png_with_svg()
     verification$silhouette_plot_path <- sil_path
   }, error = function(e) {
     verification$silhouette_error <- e$message
@@ -1149,7 +1183,7 @@ run_manual_cluster_validation <- function(
       default_x = "Number of Clusters K",
       default_y = "Avg Silhouette Width"
     )
-    png(sil_trend_path, width = 700, height = 450)
+    ngr_open_png_with_svg(sil_trend_path, width = 700, height = 450)
     if (max_k_eval >= 2L) {
       plot(
         2:max_k_eval,
@@ -1189,7 +1223,7 @@ run_manual_cluster_validation <- function(
       text(0.5, 0.5, "Silhouette trend unavailable (need at least k=2).")
     }
     render_base_label_config(label_cfg, title_line = 1.1, x_line = 2.6, y_line = 2.8, caption_line = 4.1)
-    dev.off()
+    ngr_close_png_with_svg()
     validation$silhouette_trend_plot_path <- sil_trend_path
   }, error = function(e) {
     validation$silhouette_trend_plot_error <- e$message
@@ -2987,14 +3021,13 @@ custom_ggsave <- function(filename, plot = ggplot2::last_plot(), plot_key = NULL
   plot <- apply_custom_labels(plot, plot_key = resolved_plot_key)
   ggplot2::ggsave(filename, plot = plot, ...)
 
-  # Keep the existing PNG for display, and write a vector companion for SVG exports.
-  is_plot_only_refresh <- exists("analysis_plot_only_refresh", inherits = TRUE) && isTRUE(analysis_plot_only_refresh)
-  if (grepl("\\.png$", filename, ignore.case = TRUE) && !is_plot_only_refresh) {
+  # Keep the existing PNG for display, and always write a vector SVG companion.
+  if (grepl("\\.png$", filename, ignore.case = TRUE)) {
     vector_filename <- sub("\\.png$", ".svg", filename, ignore.case = TRUE)
     vector_args <- list(...)
     vector_args$device <- NULL
     tryCatch(
-      do.call(ggplot2::ggsave, c(list(filename = vector_filename, plot = plot, device = "svg"), vector_args)),
+      do.call(ggplot2::ggsave, c(list(filename = vector_filename, plot = plot, device = if (requireNamespace("svglite", quietly = TRUE)) svglite::svglite else "svg"), vector_args)),
       error = function(e) invisible(NULL)
     )
   }
@@ -5563,11 +5596,11 @@ create_sphericity_overview_plot <- function(sphericity_checks, base_output_image
     default_y = "p-value (log scale)"
   )
   ok <- tryCatch({
-    png(sphericity_plot_path, width = 1100, height = 700)
+    ngr_open_png_with_svg(sphericity_plot_path, width = 1100, height = 700)
     old_par <- par(no.readonly = TRUE)
     on.exit({
       par(old_par)
-      dev.off()
+      ngr_close_png_with_svg()
     }, add = TRUE)
     par(mar = c(8, 5, 4, 2) + 0.1)
 
@@ -5629,11 +5662,11 @@ create_residual_qq_plot <- function(residual_values, base_output_image, title_te
     default_y = "Sample Quantiles"
   )
   ok <- tryCatch({
-    png(qq_path, width = 900, height = 700)
+    ngr_open_png_with_svg(qq_path, width = 900, height = 700)
     old_par <- par(no.readonly = TRUE)
     on.exit({
       par(old_par)
-      dev.off()
+      ngr_close_png_with_svg()
     }, add = TRUE)
     par(mar = c(5, 5, 4, 2) + 0.1)
     qqnorm(
@@ -5686,11 +5719,11 @@ create_group_qq_plot <- function(group_values, base_output_image, title_text = "
   )
   omitted_count <- length(group_values) - length(valid_groups)
   ok <- tryCatch({
-    png(qq_path, width = 1200, height = 850)
+    ngr_open_png_with_svg(qq_path, width = 1200, height = 850)
     old_par <- par(no.readonly = TRUE)
     on.exit({
       par(old_par)
-      dev.off()
+      ngr_close_png_with_svg()
     }, add = TRUE)
 
     plot_count <- length(valid_groups)
@@ -5761,11 +5794,11 @@ create_residual_fitted_plot <- function(fitted_values, residual_values, base_out
     default_y = "Residuals"
   )
   ok <- tryCatch({
-    png(diag_path, width = 950, height = 700)
+    ngr_open_png_with_svg(diag_path, width = 950, height = 700)
     old_par <- par(no.readonly = TRUE)
     on.exit({
       par(old_par)
-      dev.off()
+      ngr_close_png_with_svg()
     }, add = TRUE)
     par(mar = c(5, 5, 4, 2) + 0.1)
     plot(
@@ -7389,7 +7422,7 @@ analyze_variable <- function(data_vector, var_name, output_dir = "/tmp") {
   plot_path <- file.path(output_dir, paste0("plot_", safe_var_name, "_", as.numeric(Sys.time()), "_", sample(10000, 1), ".png"))
   
   tryCatch({
-    png(plot_path, width = 600, height = 400)
+    ngr_open_png_with_svg(plot_path, width = 600, height = 400)
     
     # Get plot-specific palette for this variable
     var_palette_name <- get_plot_color(var_name, default_color_scheme)
@@ -7460,7 +7493,7 @@ analyze_variable <- function(data_vector, var_name, output_dir = "/tmp") {
       render_base_label_config(label_cfg, title_line = 1.2, x_line = 3.2, y_line = 3.4, caption_line = 4.8)
     }
     
-    dev.off()
+    ngr_close_png_with_svg()
     stats$plot_path <- plot_path
     
   }, error = function(e) {
@@ -8216,7 +8249,7 @@ plot_exploratory_chart <- function(data, chart_type, x_var, y_var = NULL, output
       default_x = "",
       default_y = ""
     )
-    png(output_path, width = 800, height = 500)
+    ngr_open_png_with_svg(output_path, width = 800, height = 500)
     par(mar = c(2.2, 2.2, 3.5, 2.2))
     plot.new()
     if (isTRUE(show_stem_text)) {
@@ -8250,7 +8283,7 @@ plot_exploratory_chart <- function(data, chart_type, x_var, y_var = NULL, output
       }
     }
     render_base_label_config(label_cfg, title_line = 1.2, x_line = 2.8, y_line = 2.8, caption_line = 4.2)
-    dev.off()
+    ngr_close_png_with_svg()
     return(invisible(TRUE))
   }
 
@@ -8737,7 +8770,7 @@ plot_exploratory_chart <- function(data, chart_type, x_var, y_var = NULL, output
         default_y = y_var
       )
       tab <- table(df$x, df$y)
-      png(output_path, width = 800, height = 500)
+      ngr_open_png_with_svg(output_path, width = 800, height = 500)
       par(mar = c(3.1, 3.0, 3.6, 2.2))
       if (isTRUE(show_mosaic)) {
         mosaicplot(
@@ -8774,7 +8807,7 @@ plot_exploratory_chart <- function(data, chart_type, x_var, y_var = NULL, output
         }
       }
       render_base_label_config(label_cfg, title_line = 1.2, x_line = 2.8, y_line = 2.9, caption_line = 4.2)
-      dev.off()
+      ngr_close_png_with_svg()
       return(invisible(TRUE))
     }
 

@@ -4394,9 +4394,13 @@ app.whenReady().then(async () => {
               };
 
               result.heatmap_image = readCorrelationImage(cm.heatmap_image, 'heatmap_image') || result.heatmap_image;
+              result.heatmap_svg = readSvgAsDataUrl(cm.heatmap_image, 'heatmap_svg') || result.heatmap_svg;
               result.spearman_heatmap_image = readCorrelationImage(cm.spearman_heatmap_image, 'spearman_heatmap_image') || result.spearman_heatmap_image;
+              result.spearman_heatmap_svg = readSvgAsDataUrl(cm.spearman_heatmap_image, 'spearman_heatmap_svg') || result.spearman_heatmap_svg;
               result.linearity_plot_image = readCorrelationImage(cm.linearity_plot_image, 'linearity_plot_image') || result.linearity_plot_image;
+              result.linearity_plot_svg = readSvgAsDataUrl(cm.linearity_plot_image, 'linearity_plot_svg') || result.linearity_plot_svg;
               result.spearman_linearity_plot_image = readCorrelationImage(cm.spearman_linearity_plot_image, 'spearman_linearity_plot_image') || result.spearman_linearity_plot_image;
+              result.spearman_linearity_plot_svg = readSvgAsDataUrl(cm.spearman_linearity_plot_image, 'spearman_linearity_plot_svg') || result.spearman_linearity_plot_svg;
             }
 
             // Process additional univariate analysis plots
@@ -4407,6 +4411,8 @@ app.whenReady().then(async () => {
                   try {
                     const plotBitmap = fs.readFileSync(stats.plot_path);
                     stats.plot_image = Buffer.from(plotBitmap).toString('base64');
+                    const plotSvg = readSvgAsDataUrl(stats.plot_path, `${varName} SVG`);
+                    if (plotSvg) stats.plot_svg = plotSvg;
                     // Clean up temp file
                     fs.unlinkSync(stats.plot_path);
                     delete stats.plot_path; // Remove path from result
@@ -4545,10 +4551,14 @@ app.whenReady().then(async () => {
         return { success: false, error: 'The cached plot refresh did not produce an image.' };
       }
       const image = `data:image/png;base64,${fs.readFileSync(outputPath).toString('base64')}`;
+      const vectorPath = outputPath.replace(/\.png$/i, '.svg');
+      const image_svg = fs.existsSync(vectorPath)
+        ? `data:image/svg+xml;base64,${fs.readFileSync(vectorPath).toString('base64')}`
+        : null;
       return {
         success: true,
         analysisCacheToken: cacheToken,
-        result: { image, plot_only_refresh: true, analysisCacheToken: cacheToken }
+        result: { image, ...(image_svg ? { image_svg } : {}), plot_only_refresh: true, analysisCacheToken: cacheToken }
       };
     } catch (error) {
       return { success: false, error: error?.message || 'Cached plot refresh failed.' };
@@ -4826,6 +4836,24 @@ app.whenReady().then(async () => {
     }
   });
 
+  ipcMain.handle('write-temp-sync-csv', async (_event, payload) => {
+    try {
+      const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+      const columns = normalizeDatasetColumns(rows, payload?.columns);
+      if (columns.length === 0) {
+        return { success: false, error: 'No columns available to sync.' };
+      }
+      const tempDir = path.join(os.tmpdir(), 'ngr_dem_sync');
+      if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+      const safeName = String(payload?.name || 'dataset').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'dataset';
+      const tempPath = path.join(tempDir, `${safeName}_${Date.now()}.csv`);
+      fs.writeFileSync(tempPath, buildCsvFromRows(rows, columns), 'utf8');
+      return { success: true, filePath: tempPath };
+    } catch (e) {
+      return { success: false, error: e?.message || 'Failed to prepare temporary sync CSV.' };
+    }
+  });
+
   ipcMain.handle('write-dataset-csv', async (event, payload) => {
     try {
       const sourcePath = path.resolve(String(payload?.sourcePath || '').trim());
@@ -4931,6 +4959,87 @@ app.whenReady().then(async () => {
       };
     } catch (e) {
       return { success: false, error: e?.message || 'Failed to save dataset XLSX.' };
+    }
+  });
+
+  ipcMain.handle('list-workspace-plots', async () => {
+    try {
+      const root = path.resolve(getWorkspaceRoot());
+      const PLOT_EXTS = new Set(['.png', '.svg', '.jpg', '.jpeg', '.webp']);
+      const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'dist_electron', '.venv', '__pycache__', 'chroma_db', 'tools', 'assets']);
+      const plots = [];
+      const MAX_DIRS = 400;
+      const MAX_FILES = 500;
+      const queue = [root];
+      const visited = new Set();
+
+      while (queue.length > 0 && visited.size < MAX_DIRS && plots.length < MAX_FILES) {
+        const dir = queue.shift();
+        if (visited.has(dir)) continue;
+        visited.add(dir);
+        let entries;
+        try {
+          entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch (_) {
+          continue;
+        }
+        for (const entry of entries) {
+          if (!entry?.name || entry.name.startsWith('.')) continue;
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            if (!SKIP_DIRS.has(entry.name)) queue.push(full);
+          } else if (entry.isFile()) {
+            const ext = path.extname(entry.name).toLowerCase();
+            if (!PLOT_EXTS.has(ext)) continue;
+            let mtimeMs = 0;
+            try { mtimeMs = fs.statSync(full).mtimeMs; } catch (_) { }
+            const relativePath = toWorkspaceRelativePath(full);
+            plots.push({
+              id: `ws:${full}`,
+              title: relativePath || entry.name,
+              name: entry.name,
+              relativePath,
+              absolutePath: full,
+              mtimeMs,
+              isWorkspaceFile: true
+            });
+            if (plots.length >= MAX_FILES) break;
+          }
+        }
+      }
+
+      plots.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      return { success: true, plots };
+    } catch (error) {
+      return { success: false, plots: [], error: error?.message || 'Failed to scan workspace plots.' };
+    }
+  });
+
+  ipcMain.handle('read-workspace-plot-data-url', async (_event, absolutePath = '') => {
+    try {
+      const target = path.resolve(String(absolutePath || '').trim());
+      if (!target || !fs.existsSync(target) || !fs.statSync(target).isFile()) {
+        return { success: false, error: 'Plot file not found.' };
+      }
+      const ext = path.extname(target).toLowerCase();
+      const mimeMap = {
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.svg': 'image/svg+xml',
+        '.webp': 'image/webp',
+        '.gif': 'image/gif'
+      };
+      const mime = mimeMap[ext];
+      if (!mime) return { success: false, error: 'Unsupported image format.' };
+      const buf = fs.readFileSync(target);
+      return {
+        success: true,
+        dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+        title: path.basename(target)
+      };
+    } catch (error) {
+      return { success: false, error: error?.message || 'Could not read plot file.' };
     }
   });
 
@@ -5342,6 +5451,205 @@ app.whenReady().then(async () => {
     }
   });
   // IPC Handler for Getting Metadata (Columns + Head)
+const EXCEL_INDEXED_COLORS = [
+  '000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF',
+  '000000', 'FFFFFF', 'FF0000', '00FF00', '0000FF', 'FFFF00', 'FF00FF', '00FFFF',
+  '800000', '008000', '000080', '808000', '800080', '008080', 'C0C0C0', '808080',
+  '9999FF', '993366', 'FFFFCC', 'CCFFFF', '660066', 'FF8080', '0066CC', 'CCCCFF',
+  '000080', 'FF00FF', 'FFFF00', '00FFFF', '800080', '800000', '008080', '0000FF',
+  '00CCFF', 'CCFFFF', 'CCFFCC', 'FFFF99', '99CCFF', 'FF99CC', 'CC99FF', 'FFCC99',
+  '3366FF', '33CCCC', '99CC00', 'FFCC00', 'FF9900', 'FF6600', '666699', '969696',
+  '003366', '339966', '003300', '333300', '993300', '993366', '333399', '333333'
+];
+
+const applyExcelTint = (hex, tint) => {
+  if (!hex || typeof tint !== 'number' || !Number.isFinite(tint) || tint === 0) return hex;
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  const adj = (c) => Math.max(0, Math.min(255, Math.round(tint < 0 ? c * (1 + tint) : c + (255 - c) * tint)));
+  return [adj(r), adj(g), adj(b)].map((v) => v.toString(16).padStart(2, '0')).join('');
+};
+
+const resolveExcelColor = (colorObj, themeColors = []) => {
+  if (!colorObj || typeof colorObj !== 'object') return null;
+  let hex = null;
+  if (typeof colorObj.rgb === 'string' && colorObj.rgb.length >= 6) {
+    hex = colorObj.rgb.slice(-6);
+  } else if (typeof colorObj.theme === 'number' && themeColors[colorObj.theme]) {
+    hex = themeColors[colorObj.theme];
+  } else if (typeof colorObj.indexed === 'number' && EXCEL_INDEXED_COLORS[colorObj.indexed]) {
+    hex = EXCEL_INDEXED_COLORS[colorObj.indexed];
+  }
+  if (!hex || !/^[0-9a-fA-F]{6}$/.test(hex)) return null;
+  if (typeof colorObj.tint === 'number' && colorObj.tint !== 0) {
+    hex = applyExcelTint(hex, colorObj.tint);
+  }
+  return `#${hex.toLowerCase()}`;
+};
+
+const extractThemeColors = (workbook) => {
+  const scheme = workbook?.Themes?.themeElements?.clrScheme;
+  if (!Array.isArray(scheme) || scheme.length === 0) return [];
+  // SheetJS already orders clrScheme as [lt1, dk1, lt2, dk2, accent1..6, hlink, folHlink].
+  return scheme.map((entry) => {
+    if (!entry) return null;
+    const raw = entry.srgbClr || entry.rgb || entry.lastClr || null;
+    if (typeof raw === 'string' && raw.length >= 6) return raw.slice(-6);
+    if (raw && typeof raw.val === 'string' && raw.val.length >= 6) return raw.val.slice(-6);
+    return null;
+  });
+};
+
+const extractExcelStylesAndLayout = (filePath, requestedSheet = '', columns = []) => {
+  const ext = path.extname(String(filePath || '')).toLowerCase();
+  if (!['.xlsx', '.xlsm', '.xls', '.ods'].includes(ext)) return null;
+  let XLSX;
+  try {
+    XLSX = require('xlsx');
+  } catch {
+    try {
+      XLSX = require(path.join(__dirname, 'react-app', 'node_modules', 'xlsx'));
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const safePath = path.resolve(String(filePath || '').trim());
+    if (!safePath || !fs.existsSync(safePath)) return null;
+    // Guard against freezing or OOM-crashing Electron on huge multi-sheet workbooks.
+    const stat = fs.statSync(safePath);
+    if (!stat.isFile() || stat.size > 6 * 1024 * 1024) return null;
+    const workbook = XLSX.readFile(safePath, {
+      cellDates: true,
+      cellStyles: true,
+      dense: true,
+      sheetRows: 1000,
+      ...(requestedSheet ? { sheets: requestedSheet } : {})
+    });
+    const actualSheetName = requestedSheet
+      ? Object.keys(workbook.Sheets || {}).find((name) => name.toLowerCase() === requestedSheet.toLowerCase())
+      : Object.keys(workbook.Sheets || {})[0];
+    const worksheet = actualSheetName ? workbook.Sheets[actualSheetName] : null;
+    const reference = worksheet?.['!ref'];
+    const range = reference ? XLSX.utils.decode_range(reference) : null;
+    if (!worksheet || !range) return null;
+
+    const themeColors = extractThemeColors(workbook);
+    const cellAt = (row, column) => worksheet?.['!data']?.[row]?.[column]
+      || worksheet[XLSX.utils.encode_cell({ r: row, c: column })]
+      || null;
+
+    const importedColumnWidths = {};
+    const colsMeta = Array.isArray(worksheet['!cols']) ? worksheet['!cols'] : [];
+    const colList = Array.isArray(columns) && columns.length > 0
+      ? columns
+      : Array.from({ length: Math.max(0, range.e.c - range.s.c + 1) }, (_u, offset) => {
+        const v = cellAt(range.s.r, range.s.c + offset)?.v;
+        return v === null || v === undefined ? '' : String(v);
+      });
+    colList.forEach((colName, offset) => {
+      const meta = colsMeta[range.s.c + offset];
+      if (!meta) return;
+      const px = Number.isFinite(meta.wpx) && meta.wpx > 0
+        ? Math.round(meta.wpx)
+        : (Number.isFinite(meta.wch) && meta.wch > 0 ? Math.round(meta.wch * 7.5 + 12) : null);
+      if (px) importedColumnWidths[colName] = Math.max(80, Math.min(640, px));
+    });
+
+    const importedRowHeights = { defaultHeight: 42, overrides: {} };
+    const rowsMeta = Array.isArray(worksheet['!rows']) ? worksheet['!rows'] : [];
+    for (let r = range.s.r + 1; r <= range.e.r; r += 1) {
+      const meta = rowsMeta[r];
+      if (!meta) continue;
+      const px = Number.isFinite(meta.hpx) && meta.hpx > 0
+        ? Math.round(meta.hpx)
+        : (Number.isFinite(meta.hpt) && meta.hpt > 0 ? Math.round(meta.hpt * 1.333) : null);
+      if (px) importedRowHeights.overrides[r - (range.s.r + 1)] = Math.max(24, Math.min(320, px));
+    }
+
+    const importedStyles = { cellColors: {}, cellFontStyles: {}, cellTextStyles: {} };
+    const stylesFonts = workbook?.Styles?.Fonts || [];
+    const stylesFills = workbook?.Styles?.Fills || [];
+    const stylesXfs = workbook?.Styles?.CellXf || [];
+    const isSolidOrPattern = (pt) => pt && pt !== 'none' && pt !== 'gray125';
+    const MAX_STYLED_CELLS = 25000;
+    let styledCount = 0;
+
+    const recordStyleForCell = (cellObj, styleKey) => {
+      if (!cellObj || styledCount >= MAX_STYLED_CELLS) return;
+      const style = cellObj.s;
+      if (!style || typeof style !== 'object') return;
+      let bg = null;
+      if (isSolidOrPattern(style.patternType)) {
+        bg = resolveExcelColor(style.fgColor, themeColors) || resolveExcelColor(style.bgColor, themeColors);
+      }
+      if (!bg && isSolidOrPattern(style.fill?.patternType)) {
+        bg = resolveExcelColor(style.fill.fgColor, themeColors) || resolveExcelColor(style.fill.bgColor, themeColors);
+      }
+      const xf = typeof cellObj.xf === 'number' ? stylesXfs[cellObj.xf] : null;
+      const font = style.font || (xf && typeof xf.fontId === 'number' ? stylesFonts[xf.fontId] : null);
+      if (!bg && xf && typeof xf.fillId === 'number') {
+        const fill = stylesFills[xf.fillId];
+        if (fill && isSolidOrPattern(fill.patternType)) {
+          bg = resolveExcelColor(fill.fgColor, themeColors) || resolveExcelColor(fill.bgColor, themeColors);
+        }
+      }
+      const fg = font?.color ? resolveExcelColor(font.color, themeColors) : null;
+      const hasBg = Boolean(bg && bg.toLowerCase() !== '#ffffff' && bg.toLowerCase() !== '#00000000');
+      const hasFg = Boolean(fg && fg.toLowerCase() !== '#000000');
+      const isBold = Boolean(font?.bold);
+      const isItalic = Boolean(font?.italic);
+      const isUnderline = Boolean(font?.underline);
+      const isStrike = Boolean(font?.strike);
+      const fontName = typeof font?.name === 'string' && font.name.trim() ? font.name.trim() : null;
+      const fontSize = Number.isFinite(font?.sz) && font.sz > 0 ? `${Math.round(font.sz * 1.15)}px` : null;
+      const hAlign = style.alignment?.horizontal || xf?.alignment?.horizontal || null;
+      const validAlign = hAlign === 'center' || hAlign === 'right' || hAlign === 'left' ? hAlign : null;
+
+      if (hasBg || hasFg) {
+        importedStyles.cellColors[styleKey] = {
+          ...(hasBg ? { backgroundColor: bg } : {}),
+          ...(hasFg ? { color: fg } : {})
+        };
+      }
+      if (fontName || fontSize) {
+        importedStyles.cellFontStyles[styleKey] = {
+          ...(fontName ? { fontFamily: fontName } : {}),
+          ...(fontSize ? { fontSize } : {})
+        };
+      }
+      if (hasFg || isBold || isItalic || isUnderline || isStrike || validAlign) {
+        importedStyles.cellTextStyles[styleKey] = {
+          ...(hasFg ? { color: fg } : {}),
+          ...(isBold ? { fontWeight: '700' } : {}),
+          ...(isItalic ? { fontStyle: 'italic' } : {}),
+          ...(isUnderline || isStrike ? { textDecoration: [isUnderline ? 'underline' : '', isStrike ? 'line-through' : ''].filter(Boolean).join(' ') } : {}),
+          ...(validAlign ? { textAlign: validAlign } : {})
+        };
+      }
+      if (hasBg || hasFg || isBold || isItalic || isUnderline || isStrike || validAlign || fontName || fontSize) {
+        styledCount += 1;
+      }
+    };
+
+    colList.forEach((colName, offset) => {
+      recordStyleForCell(cellAt(range.s.r, range.s.c + offset), `header::${colName}`);
+    });
+    for (let r = range.s.r + 1; r <= range.e.r && styledCount < MAX_STYLED_CELLS; r += 1) {
+      const dataRowIndex = r - (range.s.r + 1);
+      for (let offset = 0; offset < colList.length && styledCount < MAX_STYLED_CELLS; offset += 1) {
+        recordStyleForCell(cellAt(r, range.s.c + offset), `${dataRowIndex}::${colList[offset]}`);
+      }
+    }
+
+    return { importedColumnWidths, importedRowHeights, importedStyles };
+  } catch (err) {
+    console.warn('[extractExcelStylesAndLayout] skipped:', err?.message || err);
+    return null;
+  }
+};
+
   ipcMain.handle('get-file-metadata', async (event, filePath, sheetName = '') => {
     return new Promise((resolve, reject) => {
       const wrapperPath = path.join(__dirname, 'analysis_wrapper.R');
@@ -5389,6 +5697,13 @@ app.whenReady().then(async () => {
           result.fullData = normalizedRows;
           result.sheets = normalizedSheets.map((sheet) => String(sheet)).filter((sheet) => sheet.trim() !== '');
           result.active_sheet = String(result.active_sheet || result.sheets[0] || '');
+
+          const excelVisuals = extractExcelStylesAndLayout(filePath, result.active_sheet || sheetName, result.columns);
+          if (excelVisuals) {
+            result.importedColumnWidths = excelVisuals.importedColumnWidths;
+            result.importedRowHeights = excelVisuals.importedRowHeights;
+            result.importedStyles = excelVisuals.importedStyles;
+          }
 
           // Save result for AI Agent
           try {
@@ -5634,7 +5949,7 @@ app.whenReady().then(async () => {
           if (!ADVANCED_PNG_IGNORED_DIRS.has(entry.name)) visitDirectory(entryPath, root, depth + 1);
           return;
         }
-        if (!entry.isFile() || !/\.png$/i.test(entry.name)) return;
+        if (!entry.isFile() || !/\.(png|svg)$/i.test(entry.name)) return;
         const relativePath = path.relative(root, entryPath);
         if (!relativePath || relativePath.startsWith('..') || path.isAbsolute(relativePath)) return;
         try {
@@ -5658,7 +5973,8 @@ app.whenReady().then(async () => {
       const sourceStem = path.basename(sourcePath, path.extname(sourcePath))
         .replace(/[^a-zA-Z0-9._-]+/g, '_')
         .slice(0, 60) || 'image';
-      const galleryFileName = `plot_advanced_${Date.now()}_${advancedPngSequence += 1}_${sourceStem}.png`;
+      const sourceExt = path.extname(sourcePath).toLowerCase() === '.svg' ? '.svg' : '.png';
+      const galleryFileName = `plot_advanced_${Date.now()}_${advancedPngSequence += 1}_${sourceStem}${sourceExt}`;
       try {
         fs.copyFileSync(sourcePath, path.join(sessionPlotsDir, galleryFileName));
         scan.baseline.set(sourcePath, signature);
@@ -5683,7 +5999,7 @@ app.whenReady().then(async () => {
     try {
       if (!fs.existsSync(sessionPlotsDir)) return;
       const files = fs.readdirSync(sessionPlotsDir)
-        .filter((f) => /\.(png|gif|webp|apng|mp4|html?)$/i.test(f))
+        .filter((f) => /\.(png|svg|gif|webp|apng|mp4|html?)$/i.test(f))
         .sort();
       for (const file of files) {
         if (trackedPlotFiles.has(file)) continue;
@@ -5699,7 +6015,9 @@ app.whenReady().then(async () => {
             plotFileSizes.delete(file);
             const bitmap = fs.readFileSync(filePath);
             const extension = path.extname(file).toLowerCase();
-            const mimeType = extension === '.gif'
+            const mimeType = extension === '.svg'
+              ? 'image/svg+xml'
+              : extension === '.gif'
               ? 'image/gif'
               : extension === '.webp'
                 ? 'image/webp'
@@ -5833,12 +6151,12 @@ app.whenReady().then(async () => {
       // Initialize auto-device for multi-plot capture
       const escapedPlotsDir = sessionPlotsDir.replace(/\\/g, '/');
       if (language === 'r') {
-        const setupScript = `local({\n  if (!exists(".ngr_plot_counter", envir = .GlobalEnv, inherits = FALSE)) assign(".ngr_plot_counter", 0L, envir = .GlobalEnv)\n  assign(".ngr_plots_dir", "${escapedPlotsDir}", envir = .GlobalEnv)\n  Sys.setenv(NGR_PLOTS_DIR = "${escapedPlotsDir}")\n  assign("ngr_animation_path", function(filename = NULL) {\n    if (is.null(filename) || !nzchar(as.character(filename)[1])) {\n      counter <- get(".ngr_plot_counter", envir = .GlobalEnv) + 1L\n      assign(".ngr_plot_counter", counter, envir = .GlobalEnv)\n      filename <- sprintf("plot_r_animation_%03d.gif", counter)\n    }\n    file.path(get(".ngr_plots_dir", envir = .GlobalEnv), basename(as.character(filename)[1]))\n  }, envir = .GlobalEnv)\n  options(device = function(...) {\n    sid <- format(Sys.time(), "%Y%m%d_%H%M%OS3")\n    counter <- get(".ngr_plot_counter", envir = .GlobalEnv) + 1L\n    assign(".ngr_plot_counter", counter, envir = .GlobalEnv)\n    png(file.path("${escapedPlotsDir}", sprintf("plot_%s_%03d_%%03d.png", sid, counter)), width = 1200, height = 900, res = 150)\n  })\n})\n`;
+        const setupScript = `local({\n  if (!exists(".ngr_plot_counter", envir = .GlobalEnv, inherits = FALSE)) assign(".ngr_plot_counter", 0L, envir = .GlobalEnv)\n  assign(".ngr_plots_dir", "${escapedPlotsDir}", envir = .GlobalEnv)\n  Sys.setenv(NGR_PLOTS_DIR = "${escapedPlotsDir}")\n  assign("ngr_animation_path", function(filename = NULL) {\n    if (is.null(filename) || !nzchar(as.character(filename)[1])) {\n      counter <- get(".ngr_plot_counter", envir = .GlobalEnv) + 1L\n      assign(".ngr_plot_counter", counter, envir = .GlobalEnv)\n      filename <- sprintf("plot_r_animation_%03d.gif", counter)\n    }\n    file.path(get(".ngr_plots_dir", envir = .GlobalEnv), basename(as.character(filename)[1]))\n  }, envir = .GlobalEnv)\n  options(device = function(...) {\n    sid <- format(Sys.time(), "%Y%m%d_%H%M%OS3")\n    counter <- get(".ngr_plot_counter", envir = .GlobalEnv) + 1L\n    assign(".ngr_plot_counter", counter, envir = .GlobalEnv)\n    svg_dev <- if (requireNamespace("svglite", quietly = TRUE)) svglite::svglite else grDevices::svg\n    svg_dev(file.path("${escapedPlotsDir}", sprintf("plot_%s_%03d_%%03d.svg", sid, counter)), width = 10, height = 7.5, bg = "white")\n  })\n})\n`;
         // Write setup before returning from start-r-console so an immediate
         // first plot cannot fall back to R's default device (for example Rplots.pdf).
         consoleProcess.stdin.write(setupScript);
       } else if (language === 'python') {
-        const setupPyScript = `import os, sys\ntry:\n    import matplotlib\n    matplotlib.use('Agg')\n    import matplotlib.pyplot as plt\n    from matplotlib.animation import Animation\n    _ngr_plot_counter = 0\n    def _ngr_custom_show(*args, **kwargs):\n        global _ngr_plot_counter\n        import time\n        _ngr_plot_counter += 1\n        ts = int(time.time() * 1000)\n        animations = [value for value in globals().values() if isinstance(value, Animation)]\n        if animations:\n            p = os.path.join("${escapedPlotsDir}", f"plot_py_{ts}_{_ngr_plot_counter:03d}.gif")\n            try:\n                animations[-1].save(p, writer='pillow', fps=10)\n                plt.close('all')\n                return\n            except Exception:\n                pass\n        p = os.path.join("${escapedPlotsDir}", f"plot_py_{ts}_{_ngr_plot_counter:03d}.png")\n        plt.savefig(p, dpi=150)\n        plt.close()\n    plt.show = _ngr_custom_show\nexcept Exception:\n    pass\n\n`;
+        const setupPyScript = `import os, sys\ntry:\n    import matplotlib\n    matplotlib.use('Agg')\n    import matplotlib.pyplot as plt\n    from matplotlib.animation import Animation\n    _ngr_plot_counter = 0\n    def _ngr_custom_show(*args, **kwargs):\n        global _ngr_plot_counter\n        import time\n        _ngr_plot_counter += 1\n        ts = int(time.time() * 1000)\n        animations = [value for value in globals().values() if isinstance(value, Animation)]\n        if animations:\n            p = os.path.join("${escapedPlotsDir}", f"plot_py_{ts}_{_ngr_plot_counter:03d}.gif")\n            try:\n                animations[-1].save(p, writer='pillow', fps=10)\n                plt.close('all')\n                return\n            except Exception:\n                pass\n        p = os.path.join("${escapedPlotsDir}", f"plot_py_{ts}_{_ngr_plot_counter:03d}.svg")\n        plt.savefig(p, format='svg', bbox_inches='tight')\n        plt.close()\n    plt.show = _ngr_custom_show\nexcept Exception:\n    pass\n\n`;
         setTimeout(() => {
           try {
             if (rConsoleProcesses.python) {
@@ -5872,7 +6190,7 @@ app.whenReady().then(async () => {
             }
           } catch (_) { }
         }
-        const mayWritePng = /(?:\.png\b|png|ggsave|pheatmap|heatmap|ggplot|plot\s*\()/i.test(rCommandText);
+        const mayWritePng = /(?:\.(?:png|svg)\b|png|svg|ggsave|pheatmap|heatmap|ggplot|plot\s*\()/i.test(rCommandText);
         if (mayWritePng) {
           pendingAdvancedPngScan = {
             baseline: snapshotWorkspacePngFiles(),
@@ -5973,7 +6291,7 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('delete-generated-plot', (event, fileName) => {
     const safeName = path.basename(String(fileName || '').trim());
-    if (!safeName || safeName !== String(fileName || '').trim() || !/\.(png|gif|webp|apng|mp4|html?)$/i.test(safeName)) {
+    if (!safeName || safeName !== String(fileName || '').trim() || !/\.(png|svg|gif|webp|apng|mp4|html?)$/i.test(safeName)) {
       return { success: false, error: 'Invalid plot file' };
     }
     try {
@@ -5994,12 +6312,16 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('save-plot-file', async (event, payload) => {
     try {
-      const { base64, defaultName = 'plot.png', editablePackage = null } = payload || {};
+      const { base64, defaultName = 'plot.svg', editablePackage = null } = payload || {};
       if (!base64) return { success: false, error: 'No plot data provided' };
+      const isSvgPayload = /^data:image\/svg\+xml/i.test(String(base64));
+      const resolvedDefaultName = isSvgPayload ? String(defaultName).replace(/\.png$/i, '.svg') : defaultName;
       const { filePath, canceled } = await dialog.showSaveDialog(mainAppWindow, {
         title: 'Save Plot',
-        defaultPath: defaultName,
-        filters: [{ name: 'Plot media', extensions: ['png', 'svg', 'gif', 'webp', 'apng', 'mp4', 'html', 'htm'] }]
+        defaultPath: resolvedDefaultName,
+        filters: isSvgPayload
+          ? [{ name: 'SVG Vector Plot', extensions: ['svg', 'png'] }, { name: 'Plot media', extensions: ['svg', 'png', 'gif', 'webp', 'apng', 'mp4', 'html', 'htm'] }]
+          : [{ name: 'Plot media', extensions: ['svg', 'png', 'gif', 'webp', 'apng', 'mp4', 'html', 'htm'] }]
       });
       if (canceled || !filePath) return { success: false, canceled: true };
       const extension = path.extname(filePath).toLowerCase();

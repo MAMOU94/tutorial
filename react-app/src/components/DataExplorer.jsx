@@ -1,5 +1,7 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import DataGridCanvasBody from './DataGridCanvasBody.jsx';
+import DataGridCanvasHeader from './DataGridCanvasHeader.jsx';
 import {
   Search,
   X,
@@ -1159,7 +1161,7 @@ const MemoizedDataGridRow = React.memo(({
     <tr
       key={`row_${originalIndex}`}
       data-row-selected={isSelected ? 'true' : 'false'}
-      className={`data-grid-row group transition-colors ${isSelected
+      className={`data-grid-row group ${isSelected
         ? (isRTheme ? 'bg-cyan-900/20' : 'bg-blue-50 dark:bg-blue-900/20')
         : (isRTheme ? 'hover:bg-cyan-950/30' : 'hover:bg-slate-50 dark:hover:bg-slate-900/40')
         }`}
@@ -1503,26 +1505,63 @@ const MemoizedVirtualTable = React.memo(({
   numericColumns = [],
   ordinalColumns = [],
   columnDataTypes = {},
-  sheetSourceKey = ''
+  sheetSourceKey = '',
+  importedRowHeights = null
 }) => {
   const tableViewportRef = React.useRef(null);
+  const canvasBodyRef = React.useRef(null);
+  const canvasHeaderRef = React.useRef(null);
   const horizontalScrollbarRef = React.useRef(null);
+  const scrollSyncSourceRef = React.useRef(null);
+  const latestScrollLeftRef = React.useRef(0);
   const latestFullDataRef = React.useRef(fullData);
   const latestBeginCellEditRef = React.useRef(beginCellEdit);
-  const [tableScrollTop, setTableScrollTop] = React.useState(0);
+  const [tableViewportWidth, setTableViewportWidth] = React.useState(960);
+  const [visibleWindow, setVisibleWindow] = React.useState({ start: 0, end: 0 });
   const [tableViewportHeight, setTableViewportHeight] = React.useState(520);
   const [hasHorizontalOverflow, setHasHorizontalOverflow] = React.useState(false);
-  const ROW_HEIGHT_PX = 38;
+  const colRefCallbacksRef = React.useRef(new Map());
+  const getColRefCallback = React.useCallback((columnName) => {
+    let cb = colRefCallbacksRef.current.get(columnName);
+    if (!cb) {
+      cb = (node) => {
+        if (node) {
+          columnWidthColRefs.current[columnName] = node;
+        } else {
+          delete columnWidthColRefs.current[columnName];
+        }
+      };
+      colRefCallbacksRef.current.set(columnName, cb);
+    }
+    return cb;
+  }, [columnWidthColRefs]);
+  const ROW_HEIGHT_PX = 42;
   const MIN_ROW_HEIGHT_PX = 24;
   const MAX_ROW_HEIGHT_PX = 320;
-  const ROW_OVERSCAN = 16;
+  const ROW_OVERSCAN = 10;
+  const SMALL_DATASET_NO_VIRTUAL_LIMIT = 80;
   const [rowHeightLayouts, setRowHeightLayouts] = React.useState({});
+  React.useEffect(() => {
+    if (!sheetSourceKey || !importedRowHeights?.overrides || Object.keys(importedRowHeights.overrides).length === 0) return;
+    setRowHeightLayouts((previous) => {
+      if (previous[sheetSourceKey]) return previous;
+      return {
+        ...previous,
+        [sheetSourceKey]: {
+          defaultHeight: importedRowHeights.defaultHeight || ROW_HEIGHT_PX,
+          overrides: { ...importedRowHeights.overrides }
+        }
+      };
+    });
+  }, [importedRowHeights, sheetSourceKey]);
   const rowHeightLayout = React.useMemo(
     () => rowHeightLayouts[sheetSourceKey] || { defaultHeight: ROW_HEIGHT_PX, overrides: {} },
     [rowHeightLayouts, sheetSourceKey]
   );
   const [isResizingRow, setIsResizingRow] = React.useState(false);
   const rowResizeStateRef = React.useRef(null);
+  const rowResizeFrameRef = React.useRef(null);
+  const pendingRowResizeRef = React.useRef(null);
   const handleRowResizeStart = React.useCallback((rowIndex, mode, event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1566,16 +1605,38 @@ const MemoizedVirtualTable = React.memo(({
     }
     return offsets;
   }, [totalVisibleRows, resolveVisibleRowIndex, rowHeightLayout]);
-  const getVisibleWindowStart = (scrollTop) => {
+  const computeVisibleWindow = React.useCallback((scrollTop, offsets = visibleRowHeightOffsets, rowCount = totalVisibleRows, viewportHeight = tableViewportHeight) => {
+    if (rowCount <= 0) return { start: 0, end: 0 };
+    // Small tables render all rows at once so vertical scrolling runs 100% on the
+    // compositor thread with zero React re-renders (matching horizontal scrolling).
+    if (rowCount <= SMALL_DATASET_NO_VIRTUAL_LIMIT) {
+      return { start: 0, end: rowCount };
+    }
     let low = 0;
-    let high = totalVisibleRows;
+    let high = rowCount;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
-      if (visibleRowHeightOffsets[middle + 1] <= scrollTop) low = middle + 1;
+      if (offsets[middle + 1] <= scrollTop) low = middle + 1;
       else high = middle;
     }
-    return Math.max(0, low - ROW_OVERSCAN);
-  };
+    const start = Math.max(0, low - ROW_OVERSCAN);
+    let end = start;
+    const visibleBottom = scrollTop + viewportHeight;
+    while (end < rowCount && offsets[end] < visibleBottom) {
+      end += 1;
+    }
+    end = Math.min(rowCount, end + ROW_OVERSCAN);
+    return { start, end };
+  }, [visibleRowHeightOffsets, totalVisibleRows, tableViewportHeight]);
+
+  const commitVisibleWindow = React.useCallback((scrollTop) => {
+    const next = computeVisibleWindow(scrollTop);
+    setVisibleWindow((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
+  }, [computeVisibleWindow]);
+
+  React.useEffect(() => {
+    commitVisibleWindow(latestScrollTopRef.current);
+  }, [commitVisibleWindow]);
 
   React.useEffect(() => {
     if (!isResizingRow) return undefined;
@@ -1583,6 +1644,10 @@ const MemoizedVirtualTable = React.memo(({
     const previousSelect = document.body.style.userSelect;
     document.body.style.cursor = 'row-resize';
     document.body.style.userSelect = 'none';
+    const applyRowHeightToCanvas = (state, height) => {
+      const visiblePos = state.mode === 'single' ? findVisiblePositionForRow(state.rowIndex) : -1;
+      canvasBodyRef.current?.setLiveRowResize(state.mode, state.rowIndex, height, visiblePos);
+    };
     const handleMove = (event) => {
       const state = rowResizeStateRef.current;
       if (!state) return;
@@ -1590,16 +1655,34 @@ const MemoizedVirtualTable = React.memo(({
         MIN_ROW_HEIGHT_PX,
         Math.min(MAX_ROW_HEIGHT_PX, state.startHeight + (event.clientY - state.startY))
       );
-      setRowHeightLayouts((previous) => {
-        const current = previous[sheetSourceKey] || { defaultHeight: ROW_HEIGHT_PX, overrides: {} };
-        const nextLayout = state.mode === 'all'
-          ? { defaultHeight: nextHeight, overrides: {} }
-          : { ...current, overrides: { ...current.overrides, [state.rowIndex]: nextHeight } };
-        return { ...previous, [sheetSourceKey]: nextLayout };
+      pendingRowResizeRef.current = nextHeight;
+      if (rowResizeFrameRef.current) return;
+      rowResizeFrameRef.current = requestAnimationFrame(() => {
+        rowResizeFrameRef.current = null;
+        const currentState = rowResizeStateRef.current;
+        const height = pendingRowResizeRef.current;
+        if (currentState && Number.isFinite(height)) applyRowHeightToCanvas(currentState, height);
       });
     };
     const handleUp = () => {
+      if (rowResizeFrameRef.current) {
+        cancelAnimationFrame(rowResizeFrameRef.current);
+        rowResizeFrameRef.current = null;
+      }
+      const state = rowResizeStateRef.current;
+      const nextHeight = pendingRowResizeRef.current;
+      canvasBodyRef.current?.clearLiveRowResize();
+      if (state && Number.isFinite(nextHeight)) {
+        setRowHeightLayouts((previous) => {
+          const current = previous[sheetSourceKey] || { defaultHeight: ROW_HEIGHT_PX, overrides: {} };
+          const nextLayout = state.mode === 'all'
+            ? { defaultHeight: nextHeight, overrides: {} }
+            : { ...current, overrides: { ...current.overrides, [state.rowIndex]: nextHeight } };
+          return { ...previous, [sheetSourceKey]: nextLayout };
+        });
+      }
       rowResizeStateRef.current = null;
+      pendingRowResizeRef.current = null;
       setIsResizingRow(false);
     };
     document.addEventListener('pointermove', handleMove);
@@ -1615,6 +1698,47 @@ const MemoizedVirtualTable = React.memo(({
   }, [isResizingRow, sheetSourceKey]);
 
   React.useEffect(() => {
+    if (!isResizingColumn) return undefined;
+    let frameId = null;
+    let pending = null;
+    const handleMove = (event) => {
+      const state = resizeStateRef.current;
+      if (!state) return;
+      const colIdx = selectedColumns.indexOf(state.column);
+      if (colIdx < 0) return;
+      const width = Math.max(80, Math.min(640, state.startWidth + (event.clientX - state.startX)));
+      pending = { colIdx, width };
+      if (frameId) return;
+      frameId = requestAnimationFrame(() => {
+        frameId = null;
+        if (!pending) return;
+        canvasHeaderRef.current?.setLiveColumnResize(pending.colIdx, pending.width);
+        canvasBodyRef.current?.setLiveColumnResize(pending.colIdx, pending.width);
+      });
+    };
+    const handleUp = () => {
+      if (frameId) {
+        cancelAnimationFrame(frameId);
+        frameId = null;
+      }
+      canvasHeaderRef.current?.clearLiveColumnResize();
+      canvasBodyRef.current?.clearLiveColumnResize();
+      pending = null;
+    };
+    document.addEventListener('pointermove', handleMove);
+    document.addEventListener('pointerup', handleUp);
+    document.addEventListener('pointercancel', handleUp);
+    return () => {
+      if (frameId) cancelAnimationFrame(frameId);
+      canvasHeaderRef.current?.clearLiveColumnResize();
+      canvasBodyRef.current?.clearLiveColumnResize();
+      document.removeEventListener('pointermove', handleMove);
+      document.removeEventListener('pointerup', handleUp);
+      document.removeEventListener('pointercancel', handleUp);
+    };
+  }, [isResizingColumn, resizeStateRef, selectedColumns]);
+
+  React.useEffect(() => {
     latestFullDataRef.current = fullData;
   }, [fullData]);
 
@@ -1627,8 +1751,12 @@ const MemoizedVirtualTable = React.memo(({
     if (!viewport) return undefined;
     const syncHeight = () => {
       const nextHeight = viewport.clientHeight;
+      const nextWidth = viewport.clientWidth;
       if (Number.isFinite(nextHeight) && nextHeight > 0) {
         setTableViewportHeight(nextHeight);
+      }
+      if (Number.isFinite(nextWidth) && nextWidth > 0) {
+        setTableViewportWidth(nextWidth);
       }
     };
     syncHeight();
@@ -1647,17 +1775,26 @@ const MemoizedVirtualTable = React.memo(({
   React.useEffect(() => {
     const viewport = tableViewportRef.current;
     if (!viewport) return;
-    const maxScroll = Math.max(0, visibleRowHeightOffsets[totalVisibleRows] - tableViewportHeight);
-    if (viewport.scrollTop > maxScroll) {
+    if (viewport.scrollTop !== 0) viewport.scrollTop = 0;
+    committedScrollTopRef.current = 0;
+    latestScrollTopRef.current = 0;
+    commitVisibleWindow(0);
+  }, [sheetSourceKey, commitVisibleWindow]);
+
+  React.useEffect(() => {
+    const viewport = tableViewportRef.current;
+    if (!viewport) return;
+    const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    if (viewport.scrollTop > maxScroll + 1) {
       viewport.scrollTop = maxScroll;
       // Only commit if the value actually changed to avoid a feedback loop
       if (committedScrollTopRef.current !== maxScroll) {
         committedScrollTopRef.current = maxScroll;
         latestScrollTopRef.current = maxScroll;
-        setTableScrollTop(maxScroll);
+        commitVisibleWindow(maxScroll);
       }
     }
-  }, [totalVisibleRows, tableViewportHeight, visibleRowHeightOffsets]);
+  }, [totalVisibleRows, tableViewportHeight, visibleRowHeightOffsets, commitVisibleWindow]);
 
   const pendingJumpScrollTop = React.useMemo(() => {
     if (!jumpToCellTarget) return null;
@@ -1682,7 +1819,7 @@ const MemoizedVirtualTable = React.memo(({
       viewport.scrollTop = pendingJumpScrollTop;
       latestScrollTopRef.current = pendingJumpScrollTop;
       committedScrollTopRef.current = pendingJumpScrollTop;
-      setTableScrollTop((prev) => (prev === pendingJumpScrollTop ? prev : pendingJumpScrollTop));
+      commitVisibleWindow(pendingJumpScrollTop);
     }
 
     const safeColumnName = typeof window !== 'undefined' && window.CSS?.escape
@@ -1728,14 +1865,12 @@ const MemoizedVirtualTable = React.memo(({
     };
   }, [jumpToCellTarget, pendingJumpScrollTop, selectedColumns]);
 
-  const effectiveScrollTop = tableScrollTop;
-  const visibleWindowStart = getVisibleWindowStart(effectiveScrollTop);
-  let visibleWindowEnd = visibleWindowStart;
-  const visibleBottom = effectiveScrollTop + tableViewportHeight;
-  while (visibleWindowEnd < totalVisibleRows && visibleRowHeightOffsets[visibleWindowEnd] < visibleBottom) {
-    visibleWindowEnd += 1;
-  }
-  visibleWindowEnd = Math.min(totalVisibleRows, visibleWindowEnd + ROW_OVERSCAN);
+  const visibleWindowStart = totalVisibleRows <= SMALL_DATASET_NO_VIRTUAL_LIMIT
+    ? 0
+    : Math.max(0, Math.min(visibleWindow.start, totalVisibleRows));
+  const visibleWindowEnd = totalVisibleRows <= SMALL_DATASET_NO_VIRTUAL_LIMIT
+    ? totalVisibleRows
+    : Math.max(visibleWindowStart, Math.min(visibleWindow.end, totalVisibleRows));
   const virtualRows = React.useMemo(() => {
     const out = [];
     for (let pos = visibleWindowStart; pos < visibleWindowEnd; pos += 1) {
@@ -1765,10 +1900,74 @@ const MemoizedVirtualTable = React.memo(({
     observer.observe(viewport);
     return () => observer.disconnect();
   }, [tableMinWidth]);
+  React.useEffect(() => {
+    if (!hasHorizontalOverflow) return;
+    const viewport = tableViewportRef.current;
+    const scrollbar = horizontalScrollbarRef.current;
+    if (viewport && scrollbar && Math.abs(scrollbar.scrollLeft - viewport.scrollLeft) > 1) {
+      scrollbar.scrollLeft = viewport.scrollLeft;
+    }
+  }, [hasHorizontalOverflow, tableMinWidth]);
+  const columnWidthOffsets = React.useMemo(() => {
+    const offsets = new Array(selectedColumns.length + 1);
+    offsets[0] = 0;
+    for (let i = 0; i < selectedColumns.length; i += 1) {
+      offsets[i + 1] = offsets[i] + getColumnWidth(selectedColumns[i]);
+    }
+    return offsets;
+  }, [selectedColumns, getColumnWidth]);
+  const getVisibleRowOffset = React.useCallback((visiblePosition) => {
+    const clamped = Math.max(0, Math.min(totalVisibleRows, visiblePosition));
+    return visibleRowHeightOffsets[clamped] || 0;
+  }, [visibleRowHeightOffsets, totalVisibleRows]);
+  const logicalMaxScrollTop = Math.max(0, (visibleRowHeightOffsets[totalVisibleRows] || 0) - tableViewportHeight);
+  const scaledContentHeight = Math.min(12000000, Math.max(tableViewportHeight, visibleRowHeightOffsets[totalVisibleRows] || 0));
+  const maxScrollTop = Math.max(0, scaledContentHeight - tableViewportHeight);
   const hasVisibleColumns = selectedColumns.length > 0;
 
   return (
     <div className="data-grid-frame flex flex-1 min-h-0 min-w-0 flex-col">
+      {hasVisibleColumns && (
+        <div className="flex-none overflow-hidden" style={{ width: '100%', height: 54 }}>
+          <DataGridCanvasHeader
+            ref={canvasHeaderRef}
+            selectedColumns={selectedColumns}
+            columnWidthOffsets={columnWidthOffsets}
+            rowIndexWidth={rowIndexWidth}
+            totalVisibleRows={totalVisibleRows}
+            viewportWidth={tableViewportWidth}
+            verticalScrollbarWidth={0}
+            scrollLeft={latestScrollLeftRef.current}
+            isRTheme={isRTheme}
+            isAyuTheme={isAyuTheme}
+            allVisibleRowsSelected={allVisibleRowsSelected}
+            toggleVisibleRowsSelection={toggleVisibleRowsSelection}
+            columnColorStyles={columnColorStyles}
+            cellColorStyles={cellColorStyles}
+            cellFontStyles={cellFontStyles}
+            cellTextStyles={cellTextStyles}
+            rangeSelectionBounds={rangeSelectionBounds}
+            editingHeader={editingHeader}
+            editingHeaderValue={editingHeaderValue}
+            setEditingHeaderValue={setEditingHeaderValue}
+            beginHeaderEdit={beginHeaderEdit}
+            commitHeaderEdit={commitHeaderEdit}
+            cancelHeaderEdit={cancelHeaderEdit}
+            onColumnHeaderSelect={onColumnHeaderSelect}
+            onColumnHeaderPointerDown={onColumnHeaderPointerDown}
+            onColumnHeaderPointerEnter={onColumnHeaderPointerEnter}
+            onColumnHeaderPointerUp={onColumnHeaderPointerUp}
+            onColumnHeaderContextMenu={onColumnHeaderContextMenu}
+            onColumnResizeStart={handleColumnResizeStart}
+            onInsertColumn={onInsertColumn}
+            columnTypeOverrides={columnTypeOverrides}
+            onColumnTypeOverride={onColumnTypeOverride}
+            numericColumns={numericColumns}
+            ordinalColumns={ordinalColumns}
+            columnDataTypes={columnDataTypes}
+          />
+        </div>
+      )}
       <div
         ref={tableViewportRef}
         tabIndex={0}
@@ -1776,12 +1975,11 @@ const MemoizedVirtualTable = React.memo(({
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
           const viewport = event.currentTarget;
-          const horizontalStep = viewport.querySelector('.data-grid-data-cell')?.getBoundingClientRect().width || 80;
           const scroll = {
             ArrowUp: { top: -ROW_HEIGHT_PX },
             ArrowDown: { top: ROW_HEIGHT_PX },
-            ArrowLeft: { left: -horizontalStep },
-            ArrowRight: { left: horizontalStep }
+            ArrowLeft: { left: -120 },
+            ArrowRight: { left: 120 }
           }[event.key];
           if (!scroll) return;
           event.preventDefault();
@@ -1789,321 +1987,79 @@ const MemoizedVirtualTable = React.memo(({
         }}
         onScroll={(event) => {
           const scrollbar = horizontalScrollbarRef.current;
-          if (scrollbar && Math.abs(scrollbar.scrollLeft - event.currentTarget.scrollLeft) > 0.5) {
-            scrollbar.scrollLeft = event.currentTarget.scrollLeft;
-          }
+          const nextScrollLeft = event.currentTarget.scrollLeft;
           const nextScrollTop = event.currentTarget.scrollTop;
-          // Guard 1: ignore if browser scroll position hasn't changed (fires at extremities)
-          if (latestScrollTopRef.current === nextScrollTop) return;
+          latestScrollLeftRef.current = nextScrollLeft;
           latestScrollTopRef.current = nextScrollTop;
-          if (scrollRafRef.current) {
-            // Already have a pending RAF — it will pick up the latest ref value
-            return;
+          canvasHeaderRef.current?.renderFrame(nextScrollLeft);
+          canvasBodyRef.current?.renderFrame(nextScrollLeft, nextScrollTop);
+          if (scrollbar && scrollSyncSourceRef.current !== 'bar' && Math.abs(scrollbar.scrollLeft - nextScrollLeft) > 1) {
+            scrollSyncSourceRef.current = 'viewport';
+            scrollbar.scrollLeft = nextScrollLeft;
+            requestAnimationFrame(() => {
+              if (scrollSyncSourceRef.current === 'viewport') scrollSyncSourceRef.current = null;
+            });
           }
-          scrollRafRef.current = requestAnimationFrame(() => {
-            scrollRafRef.current = null;
-            const value = latestScrollTopRef.current;
-            // Guard 2: skip the React state update if we already committed this
-            // exact value — prevents the boundary feedback loop where re-rendering
-            // changes scrollHeight which triggers another scroll event at max/0.
-            if (committedScrollTopRef.current === value) return;
-            committedScrollTopRef.current = value;
-            setTableScrollTop(value);
-          });
         }}
         className={`data-grid-viewport flex-1 min-h-0 min-w-0 max-w-full overflow-x-hidden overflow-y-auto ${totalVisibleRows === 0 ? (isAyuTheme ? 'data-grid-empty-viewport-ayu' : 'bg-white') : (isRTheme ? 'bg-[#d9d9d9]' : 'bg-slate-50/20')}`}
-        style={{ width: '100%' }}
+        style={{ width: '100%', overflowAnchor: 'none' }}
       >
-        <table
-          className={`data-grid-table text-left text-sm whitespace-nowrap border-collapse data-grid-white table-fixed ${isResizingColumn ? 'is-column-resizing' : ''} ${isResizingRow ? 'is-row-resizing' : ''}`}
-          style={{ width: `${tableMinWidth}px`, minWidth: `${tableMinWidth}px` }}
+        <div
+          className="data-grid-canvas"
+          style={{ width: `${tableMinWidth}px`, height: `${scaledContentHeight}px` }}
         >
-          <colgroup>
-            {hasVisibleColumns && <col style={{ width: '40px' }} />}
-            {hasVisibleColumns && <col style={{ width: `${rowIndexWidth}px` }} />}
-            {selectedColumns.map((columnName) => (
-              <col
-                key={`data-grid-col-${columnName}`}
-                ref={(node) => {
-                  if (node) {
-                    columnWidthColRefs.current[columnName] = node;
-                  } else {
-                    delete columnWidthColRefs.current[columnName];
-                  }
-                }}
-                style={{ width: `${getColumnWidth(columnName)}px` }}
-              />
-            ))}
-          </colgroup>
-          {hasVisibleColumns && <thead className={`data-grid-header sticky top-0 z-10 shadow-sm ${isRTheme ? 'bg-[#0b1220] text-cyan-100/80' : 'bg-slate-100 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400'
-            }`}>
-            <tr>
-              <th className={`data-grid-utility-header-cell sticky left-0 z-20 px-3 py-2 border-b w-10 text-center ${isRTheme ? 'bg-[#0b1220] border-cyan-900/40' : 'bg-slate-100 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800'}`}>
-                <input
-                  ref={visibleRowsCheckboxRef}
-                  type="checkbox"
-                  checked={allVisibleRowsSelected}
-                  onChange={(e) => toggleVisibleRowsSelection(e.target.checked)}
-                  className={`rounded cursor-pointer ${isRTheme ? 'border-cyan-700 text-cyan-400 focus:ring-cyan-500' : 'border-slate-300 text-blue-600 focus:ring-blue-500'}`}
-                />
-              </th>
-              <th className={`data-grid-utility-header-cell sticky left-[40px] z-20 relative px-3 py-2 border-b text-sm font-medium w-12 text-center ${isRTheme ? 'bg-[#0b1220] border-cyan-900/40' : 'bg-slate-100 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800'}`}>
-                #
-                {onInsertColumn && (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      onInsertColumn(null);
-                    }}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                    className={`column-insert-btn ${isResizingColumn ? 'hidden' : ''}`}
-                    title="Insert empty column at start"
-                    aria-label="Insert empty column at start"
-                  >
-                    <Plus size={10} strokeWidth={2.8} />
-                  </button>
-                )}
-              </th>
-              {selectedColumns.map((c, columnIndex) => {
-                const isHeaderEditing = editingHeader === c;
-                const colorMeta = columnColorStyles?.[c];
-                const headerKey = `header::${c}`;
-                const headerStyle = {
-                  ...(colorMeta ? {
-                    backgroundColor: colorMeta.headerTint || undefined,
-                    borderBottomColor: colorMeta.headerBorder || undefined,
-                    '--data-grid-header-text': colorMeta.headerText,
-                    color: colorMeta.headerText
-                  } : {}),
-                  ...(cellColorStyles?.[headerKey] || {}),
-                  ...(cellFontStyles?.[headerKey] || {}),
-                  ...(cellTextStyles?.[headerKey] || {}),
-                  '--data-grid-header-text': cellTextStyles?.[headerKey]?.color
-                    || cellColorStyles?.[headerKey]?.color
-                    || colorMeta?.headerText
-                };
-                const isColumnSelected = Boolean(
-                  rangeSelectionBounds
-                  && rangeSelectionBounds.rowStart === 0
-                  && rangeSelectionBounds.rowEnd === Math.max(0, totalVisibleRows - 1)
-                  && columnIndex >= rangeSelectionBounds.colStart
-                  && columnIndex <= rangeSelectionBounds.colEnd
-                );
-                return (
-                  <th
-                    key={c}
-                    data-colored-header={colorMeta ? 'true' : 'false'}
-                    data-column-selected={isColumnSelected ? 'true' : 'false'}
-                    className={`data-grid-column-header-cell relative px-4 py-2 border-b text-sm font-bold ${isRTheme ? 'border-cyan-900/40 text-cyan-100' : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'} ${isColumnSelected ? 'data-grid-column-header-selected' : ''}`}
-                    style={headerStyle}
-                    onMouseDown={(event) => onColumnHeaderPointerDown?.(c, event)}
-                    onMouseEnter={() => onColumnHeaderPointerEnter?.(c)}
-                    onMouseUp={() => onColumnHeaderPointerUp?.()}
-                    onContextMenu={(event) => onColumnHeaderContextMenu?.(c, event)}
-                    onDoubleClick={() => beginHeaderEdit(c)}
-                  >
-                    <div className="data-grid-column-header-inner">
-                      {isHeaderEditing ? (
-                        <input
-                          autoFocus
-                          value={editingHeaderValue}
-                          onChange={(e) => setEditingHeaderValue(e.target.value)}
-                          onBlur={() => commitHeaderEdit()}
-                          placeholder="Column name"
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              commitHeaderEdit();
-                            } else if (e.key === 'Escape') {
-                              e.preventDefault();
-                              cancelHeaderEdit();
-                            }
-                          }}
-                          className={`data-grid-column-header-input w-full text-sm px-2 py-1 font-medium rounded border ${isRTheme
-                            ? 'bg-white border-slate-400 text-black'
-                            : 'bg-white border-slate-300 text-slate-700'
-                            }`}
-                          style={{
-                            fontFamily: headerStyle.fontFamily,
-                            fontSize: headerStyle.fontSize,
-                            textAlign: headerStyle.textAlign
-                          }}
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(event) => onColumnHeaderSelect?.(c, event)}
-                          onDoubleClick={() => beginHeaderEdit(c)}
-                          className={`data-grid-column-header-button w-full text-left ${colorMeta ? 'data-grid-column-header-button-colored' : (isRTheme ? 'hover:text-cyan-200' : 'hover:text-slate-900')} transition-colors`}
-                          style={{
-                            fontFamily: headerStyle.fontFamily,
-                            fontSize: headerStyle.fontSize,
-                            color: headerStyle.color,
-                            textAlign: headerStyle.textAlign
-                          }}
-                          title={c === '' ? 'Double-click to name this unnamed column' : 'Click to rename column'}
-                          aria-label={c === '' ? 'Unnamed column. Double-click to name it' : `Column ${c}. Click to select or double-click to rename`}
-                        >
-                          <span className="block truncate">{c}</span>
-                          {/* ── Column type badge ───────────────────────────────────────────
-                            Shows the detected or manually-set type. Clicking cycles:
-                            auto → continuous → discrete → nominal → ordinal → binary → auto */}
-                          {onColumnTypeOverride && (() => {
-                            const override = columnTypeOverrides[c];
-                            // Manual cycle remains available when the automatic type needs correction.
-                            const cycleNext = { continuous: 'discrete', discrete: 'nominal', nominal: 'ordinal', ordinal: 'binary', binary: null };
-                            const nextType = override ? cycleNext[override] : 'continuous';
-                            // Prefer the exact automatic type inferred from the dataset.
-                            const isOrdinalAuto = !override && ordinalColumns.includes(c);
-                            const isNumericAuto = !override && numericColumns?.includes(c);
-                            const effectiveType = override || columnDataTypes?.[c] || (isOrdinalAuto ? 'ordinal' : (isNumericAuto ? 'continuous' : 'nominal'));
-                            const typeMeta = {
-                              continuous: { family: 'quantitative', label: 'q cont', icon: '#', style: 'bg-sky-500/20 text-sky-300 border-sky-500/30 hover:bg-sky-500/35' },
-                              discrete: { family: 'quantitative', label: 'q disc', icon: '#', style: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/35' },
-                              nominal: { family: 'qualitative', label: 'q nom', icon: 'A', style: 'bg-violet-500/20 text-violet-300 border-violet-500/30 hover:bg-violet-500/35' },
-                              ordinal: { family: 'qualitative', label: 'q ord', icon: '≤', style: 'bg-amber-500/20 text-amber-300 border-amber-500/30 hover:bg-amber-500/35' },
-                              binary: { family: 'qualitative', label: 'q bin', icon: 'A', style: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/30 hover:bg-fuchsia-500/35' },
-                              identifier: { family: 'identifier', label: 'id', icon: 'ID', style: 'bg-slate-500/20 text-slate-300 border-slate-500/30 hover:bg-slate-500/35' }
-                            }[effectiveType] || { family: 'unknown', label: 'unknown', icon: '?', style: 'bg-slate-500/20 text-slate-300 border-slate-500/30' };
-                            const isManual = Boolean(override);
-                            return (
-                              <button
-                                type="button"
-                                title={`Type: ${typeMeta.family} · ${effectiveType}${isManual ? ' (manual override)' : ' (auto-detected)'}. Click to change.`}
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  onColumnTypeOverride(c, nextType);
-                                }}
-                                className={`mt-0.5 inline-flex items-center gap-0.5 rounded border px-1 py-0 text-[9px] font-bold uppercase tracking-wide transition-colors ${typeMeta.style} ${isManual ? 'ring-1 ring-white/20' : 'opacity-70 hover:opacity-100'}`}
-                                aria-label={`Column type: ${typeMeta.family}, ${effectiveType}. Click to change.`}
-                              >
-                                <span>{typeMeta.icon}</span>
-                                <span>{typeMeta.label}</span>
-                              </button>
-                            );
-                          })()}
-                        </button>
-                      )}
-                    </div>
-                    <div
-                      className="column-resize-handle"
-                      onPointerDown={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        event.currentTarget.setPointerCapture?.(event.pointerId);
-                        resizeStateRef.current = {
-                          column: c,
-                          startX: event.clientX,
-                          startWidth: getColumnWidth(c)
-                        };
-                        setIsResizingColumn(true);
-                      }}
-                    >
-                      {onInsertColumn && (
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            onInsertColumn(c);
-                          }}
-                          onPointerDown={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                          }}
-                          className={`column-insert-btn ${isResizingColumn ? 'hidden' : ''}`}
-                          title="Insert empty column"
-                          aria-label="Insert empty column"
-                        >
-                          <Plus size={10} strokeWidth={2.8} />
-                        </button>
-                      )}
-                    </div>
-                    <div
-                      className="all-rows-resize-handle"
-                      onPointerDown={(event) => handleRowResizeStart(null, 'all', event)}
-                      title="Drag the column header line to resize all rows"
-                      aria-label="Resize all rows"
-                    />
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>}
-          <tbody className={`data-grid-body ${isRTheme ? 'divide-y divide-white/70' : 'divide-y divide-slate-800'}`}>
-            {!hasVisibleColumns ? null : totalVisibleRows === 0 ? (
-              <tr>
-                <td colSpan={selectedColumns.length + 2} className={`data-grid-empty ${isAyuTheme ? 'data-grid-empty-ayu' : 'bg-white'}`} aria-hidden="true" />
-              </tr>
-            ) : (
-              <>
-                {virtualTopSpacer > 0 && (
-                  <tr>
-                    <td colSpan={selectedColumns.length + 2} style={{ height: `${virtualTopSpacer}px` }} />
-                  </tr>
-                )}
-                {virtualRows.map(({ rowIndex: originalIndex, visiblePosition }) => {
-                  const row = fullData?.[originalIndex] || {};
-                  const isSelected = isRowChecked(originalIndex);
-                  return (
-                    <MemoizedDataGridRow
-                      key={`row_${originalIndex}`}
-                      originalIndex={originalIndex}
-                      visibleRowPosition={visiblePosition}
-                      row={row}
-                      selectedColumns={selectedColumns}
-                      isSelected={isSelected}
-                      isRTheme={isRTheme}
-                      editingColumnName={editingCell?.rowIndex === originalIndex ? editingCell.columnName : null}
-                      jumpToColumnName={jumpToCellTarget?.rowIndex === originalIndex ? jumpToCellTarget.columnName : null}
-                      rangeSelectionBounds={rangeSelectionBounds}
-                      columnColorStyles={columnColorStyles}
-                      cellColorStyles={cellColorStyles}
-                      cellFontStyles={cellFontStyles}
-                      cellTextStyles={cellTextStyles}
-                      formattingDefaults={formattingDefaults}
-                      columnCellColorStyles={columnCellColorStyles}
-                      columnFontStyles={columnFontStyles}
-                      columnTextStyles={columnTextStyles}
-                      cellColorRanges={cellColorRanges}
-                      cellFontRanges={cellFontRanges}
-                      cellTextRanges={cellTextRanges}
-                      toggleRow={toggleRow}
-                      beginCellEdit={beginCellEdit}
-                      onCellPointerDown={onCellPointerDown}
-                      onCellPointerEnter={onCellPointerEnter}
-                      onCellPointerUp={onCellPointerUp}
-                      onCellContextMenu={onCellContextMenu}
-                      onRowHeaderContextMenu={onRowHeaderContextMenu}
-                      onRowHeaderSelect={onRowHeaderSelect}
-                      onRowResizeStart={handleRowResizeStart}
-                      rowHeight={rowHeightLayout.overrides?.[originalIndex] || rowHeightLayout.defaultHeight}
-                      onInsertRow={onInsertRow}
-                      onColumnResizeStart={handleColumnResizeStart}
-                      commitCellEdit={commitCellEdit}
-                      navigateCellEdit={navigateCellEdit}
-                      cancelCellEdit={cancelCellEdit}
-                      editingValueRef={editingValueRef}
-                    />
-                  );
-                })}
-                {virtualBottomSpacer > 0 && (
-                  <tr>
-                    <td colSpan={selectedColumns.length + 2} style={{ height: `${virtualBottomSpacer}px` }} />
-                  </tr>
-                )}
-              </>
-            )}
-          </tbody>
-        </table>
+          <DataGridCanvasBody
+            ref={canvasBodyRef}
+            fullData={fullData}
+            selectedColumns={selectedColumns}
+            columnWidthOffsets={columnWidthOffsets}
+            getColumnWidth={getColumnWidth}
+            rowIndexWidth={rowIndexWidth}
+            totalVisibleRows={totalVisibleRows}
+            resolveVisibleRowIndex={resolveVisibleRowIndex}
+            getVisibleRowOffset={getVisibleRowOffset}
+            rowHeightLayout={rowHeightLayout}
+            maxScrollTop={maxScrollTop}
+            logicalMaxScrollTop={logicalMaxScrollTop}
+            viewportWidth={tableViewportWidth}
+            viewportHeight={tableViewportHeight}
+            scrollLeft={latestScrollLeftRef.current}
+            scrollTop={latestScrollTopRef.current}
+            isRTheme={isRTheme}
+            isAyuTheme={isAyuTheme}
+            isRowChecked={isRowChecked}
+            toggleRow={toggleRow}
+            editingCell={editingCell}
+            jumpToCellTarget={jumpToCellTarget}
+            rangeSelectionBounds={rangeSelectionBounds}
+            columnColorStyles={columnColorStyles}
+            cellColorStyles={cellColorStyles}
+            cellFontStyles={cellFontStyles}
+            cellTextStyles={cellTextStyles}
+            formattingDefaults={formattingDefaults}
+            columnCellColorStyles={columnCellColorStyles}
+            columnFontStyles={columnFontStyles}
+            columnTextStyles={columnTextStyles}
+            cellColorRanges={cellColorRanges}
+            cellFontRanges={cellFontRanges}
+            cellTextRanges={cellTextRanges}
+            findGridRangeStyle={findGridRangeStyle}
+            beginCellEdit={beginCellEdit}
+            onCellPointerDown={onCellPointerDown}
+            onCellPointerEnter={onCellPointerEnter}
+            onCellPointerUp={onCellPointerUp}
+            onCellContextMenu={onCellContextMenu}
+            onRowHeaderContextMenu={onRowHeaderContextMenu}
+            onRowHeaderSelect={onRowHeaderSelect}
+            onRowResizeStart={handleRowResizeStart}
+            onColumnResizeStart={handleColumnResizeStart}
+            onInsertRow={onInsertRow}
+            commitCellEdit={commitCellEdit}
+            navigateCellEdit={navigateCellEdit}
+            cancelCellEdit={cancelCellEdit}
+            editingValueRef={editingValueRef}
+          />
+        </div>
       </div>
       {hasHorizontalOverflow && <div
         ref={horizontalScrollbarRef}
@@ -2112,8 +2068,16 @@ const MemoizedVirtualTable = React.memo(({
         tabIndex={0}
         onScroll={(event) => {
           const viewport = tableViewportRef.current;
-          if (viewport && Math.abs(viewport.scrollLeft - event.currentTarget.scrollLeft) > 0.5) {
-            viewport.scrollLeft = event.currentTarget.scrollLeft;
+          const nextScrollLeft = event.currentTarget.scrollLeft;
+          latestScrollLeftRef.current = nextScrollLeft;
+          canvasHeaderRef.current?.renderFrame(nextScrollLeft);
+          canvasBodyRef.current?.renderFrame(nextScrollLeft, latestScrollTopRef.current);
+          if (viewport && scrollSyncSourceRef.current !== 'viewport' && Math.abs(viewport.scrollLeft - nextScrollLeft) > 1) {
+            scrollSyncSourceRef.current = 'bar';
+            viewport.scrollLeft = nextScrollLeft;
+            requestAnimationFrame(() => {
+              if (scrollSyncSourceRef.current === 'bar') scrollSyncSourceRef.current = null;
+            });
           }
         }}
         className="data-grid-horizontal-scroll h-[10px] min-h-[10px] max-w-full flex-none overflow-x-auto overflow-y-hidden"
@@ -2287,17 +2251,40 @@ export default function DataExplorer({
   onColumnTypeOverride,
   ordinalColumns = [],
   columnDataTypes = {},
+  importedSheetLayout = null,
   onClose
 }) {
   const isAyuTheme = theme === 'ayu-dark';
   const initialSheetSourceKey = `${String(sourceFileName || '__dataset__').trim() || '__dataset__'}::${String(activeSheetName || '__default__').trim() || '__default__'}`;
   const [activeTab, setActiveTab] = useState(initialTab);
+  const appliedImportedLayoutKeysRef = useRef(new Set());
   const [undoRestoreTarget, setUndoRestoreTarget] = useState('last');
   const [undoTimerOpen, setUndoTimerOpen] = useState(false);
   const [undoTimerPosition, setUndoTimerPosition] = useState(null);
   const undoTimerMenuRef = useRef(null);
   const undoTimerPanelRef = useRef(null);
   const effectiveTab = forcedTab || activeTab;
+
+  // Keep DataExplorer in sync with imported column widths, colors, fonts, and alignments from Excel/LibreOffice.
+  useEffect(() => {
+    if (!importedSheetLayout?.key) return;
+    const styles = importedSheetLayout.styles || {};
+    const styleSignature = `${importedSheetLayout.key}::${Object.keys(importedSheetLayout.columnWidths || {}).length}:${Object.keys(styles.cellColors || {}).length}:${Object.keys(styles.cellFontStyles || {}).length}:${Object.keys(styles.cellTextStyles || {}).length}`;
+    if (appliedImportedLayoutKeysRef.current.has(styleSignature)) return;
+    appliedImportedLayoutKeysRef.current.add(styleSignature);
+    if (importedSheetLayout.columnWidths && Object.keys(importedSheetLayout.columnWidths).length > 0) {
+      setColumnWidths((prev) => ({ ...importedSheetLayout.columnWidths, ...prev }));
+    }
+    if (styles.cellColors && Object.keys(styles.cellColors).length > 0) {
+      setCellColors((prev) => ({ ...styles.cellColors, ...prev }));
+    }
+    if (styles.cellFontStyles && Object.keys(styles.cellFontStyles).length > 0) {
+      setCellFontStyles((prev) => ({ ...styles.cellFontStyles, ...prev }));
+    }
+    if (styles.cellTextStyles && Object.keys(styles.cellTextStyles).length > 0) {
+      setCellTextStyles((prev) => ({ ...styles.cellTextStyles, ...prev }));
+    }
+  }, [importedSheetLayout]);
 
   useEffect(() => {
     if (!undoTimerOpen) return undefined;
@@ -2546,12 +2533,13 @@ export default function DataExplorer({
   const cellColorStyles = useMemo(() => {
     if (!cellColors || Object.keys(cellColors).length === 0) return {};
     const out = {};
-    Object.entries(cellColors).forEach(([cellKey, color]) => {
+    Object.entries(cellColors).forEach(([cellKey, rawColor]) => {
+      const color = typeof rawColor === 'string' ? rawColor : rawColor?.backgroundColor;
       if (!color) return;
       out[cellKey] = {
         backgroundColor: color,
-        color: getReadableTextColor(color),
-        '--data-grid-cell-text': getReadableTextColor(color) || '#0f172a'
+        color: (typeof rawColor === 'object' && rawColor?.color) || getReadableTextColor(color),
+        '--data-grid-cell-text': (typeof rawColor === 'object' && rawColor?.color) || getReadableTextColor(color) || '#0f172a'
       };
     });
     return out;
@@ -6582,6 +6570,7 @@ export default function DataExplorer({
         ordinalColumns={ordinalColumns}
         columnDataTypes={columnDataTypes}
         sheetSourceKey={initialSheetSourceKey}
+        importedRowHeights={importedSheetLayout?.rowHeights || null}
       />
       {isDatasetSwitching && (
         <div
@@ -6661,30 +6650,52 @@ export default function DataExplorer({
 
             <div className="data-explorer-meta-row flex items-start justify-between w-full gap-3">
               <div className="data-explorer-heading-main !mt-0 mb-1">
-                <div className="data-explorer-title-copy relative min-w-0 !pt-2">
-                  <div className={`data-explorer-title-heading text-[22px] md:text-[26px] font-extrabold tracking-tight leading-tight ${isRTheme ? 'text-cyan-100' : 'text-slate-800 dark:text-slate-100'
-                    }`}>Data Exploration & Manipulation</div>
-                  <div className={`data-explorer-title-subheading text-[10px] md:text-[12px] font-bold uppercase tracking-[0.2em] mt-0.5 ${isRTheme ? 'text-cyan-200/85' : 'text-slate-500 dark:text-slate-400'
-                    }`}>
+                <div className="data-explorer-title-copy relative min-w-0 !pt-1.5 flex flex-col">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`data-explorer-title-heading text-[18px] md:text-[20px] font-semibold tracking-[-0.025em] leading-[1.15] whitespace-nowrap ${isRTheme ? 'text-cyan-100' : 'text-slate-800 dark:text-zinc-100'
+                        }`}
+                    >
+                      Data Exploration &amp; Manipulation
+                    </span>
+                    <span
+                      className={`data-explorer-workspace-badge inline-flex items-center rounded-[3px] px-1.5 py-[1px] text-[9px] font-semibold uppercase tracking-[0.14em] select-none shrink-0 ${isRTheme
+                        ? 'bg-cyan-500/10 text-cyan-300'
+                        : 'bg-[#1f1f22] text-[#a1a1aa]'
+                        }`}
+                    >
+                      DEM
+                    </span>
+                  </div>
+                  <div
+                    className={`data-explorer-title-subheading text-[10px] font-medium uppercase tracking-[0.18em] mt-1 ${isRTheme ? 'text-cyan-200/70' : 'text-slate-500 dark:text-[#7c7c82]'
+                      }`}
+                  >
                     Interactive Dataset Workspace
                   </div>
 
-                  {/* NEW Dataset Panel Below Title - Absolute so it doesn't change header height */}
-                  <div className="data-explorer-dataset-info absolute top-[100%] mt-4 left-0 flex items-center flex-wrap gap-2.5 z-[300] pointer-events-auto w-max">
-                    <div className="absolute -left-[69px] flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10">
-                      <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.8)]"></div>
-                      <span className={`text-[9px] font-bold tracking-wider uppercase text-emerald-600 dark:text-emerald-400`}>Live</span>
-                    </div>
-                    <div className="data-explorer-file-pill !ml-0 !py-0.5 !px-2.5 shadow-sm !text-[11px] !min-h-[22px]">
-                      <span className="inline-flex items-center gap-1 flex-shrink-0">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
-                        <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-emerald-500">Live</span>
+                  {/* Clean borderless Live Dataset indicator below title */}
+                  <div className="data-explorer-dataset-info absolute top-[100%] mt-3 left-0 flex items-center flex-wrap gap-2 z-[300] pointer-events-auto w-max">
+                    <div className="data-explorer-file-pill !ml-0 !p-0 !min-h-[20px] inline-flex items-center gap-2 !bg-transparent !border-0 !shadow-none">
+                      <span className="inline-flex items-center gap-1.5 flex-shrink-0">
+                        <span className="relative flex h-2 w-2 items-center justify-center">
+                          <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400/60 animate-ping" />
+                          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        </span>
+                        <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-emerald-400">
+                          Live
+                        </span>
                       </span>
-                      <span className="whitespace-nowrap">{fileLabel}</span>
+                      <span className="data-explorer-file-divider h-3 w-px bg-[#2f2f35] shrink-0" aria-hidden="true" />
+                      <span className="data-explorer-file-name text-[11.5px] font-medium whitespace-nowrap tracking-[-0.01em]">
+                        {fileLabel}
+                      </span>
+                      {!isCsvSource && !showSheetSelector && sheetLabel ? (
+                        <span className="data-explorer-file-sheet !py-[1px] !px-1.5 !text-[9px] rounded-[3px] !border-0">
+                          {sheetLabel}
+                        </span>
+                      ) : null}
                     </div>
-                    {!isCsvSource && !showSheetSelector && sheetLabel ? (
-                      <span className="data-explorer-file-sheet !py-0 !px-1.5 !text-[9px]">{sheetLabel}</span>
-                    ) : null}
                   </div>
                 </div>
               </div>
@@ -17935,24 +17946,40 @@ export default function DataExplorer({
 
         /* Topbar typography, live-file chrome & toolbar status */
         .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-title-heading {
-          color: #ffffff !important;
+          color: #f4f4f5 !important;
+          letter-spacing: -0.025em !important;
+          font-weight: 600 !important;
         }
         .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-title-subheading {
-          color: #c4c4c4 !important;
+          color: #7c7c82 !important;
+          font-weight: 500 !important;
+          letter-spacing: 0.18em !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-workspace-badge {
+          background: #1f1f22 !important;
+          border: none !important;
+          color: #a1a1aa !important;
         }
         .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar > div:first-child {
-          background: #242424 !important;
-          background-image: none !important;
+          background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.09), transparent) !important;
+          height: 1px !important;
         }
         .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-file-pill {
-          background: #1a1a1a !important;
-          border-color: #262626 !important;
-          color: #f5f5f5 !important;
+          background: transparent !important;
+          border: none !important;
+          color: #d4d4d8 !important;
+          padding: 0 !important;
           box-shadow: none !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-file-pill .data-explorer-file-name {
+          color: #d4d4d8 !important;
+        }
+        .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-file-pill .data-explorer-file-divider {
+          background: #2f2f35 !important;
         }
         .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-file-pill .data-explorer-file-sheet {
           background: #222222 !important;
-          border: 1px solid #2e2e2e !important;
+          border: none !important;
           color: #e5e5e5 !important;
         }
         .data-explorer-shell.data-explorer-ayu-theme .data-explorer-topbar .data-explorer-meta-chip {

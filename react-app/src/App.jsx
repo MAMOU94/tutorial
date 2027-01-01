@@ -4032,7 +4032,7 @@ const LegendDropdown = ({ value, options, onChange, label }) => {
   );
 };
 
-const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage = 'r', onTapImage, embedded = false, panelOnly = false, editablePlotMetadata = null, availablePlots = [] }) => {
+const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage = 'r', onTapImage, embedded = false, panelOnly = false, editablePlotMetadata = null, availablePlots = [], onSelectActivePlot = null }) => {
   const hasEditor = Boolean(editor && typeof editor === 'object');
   const detectedLegendItems = typeof editor?.detectedLegendItems === 'function'
     ? editor.detectedLegendItems()
@@ -4045,7 +4045,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
   const [isApplyingPreview, setIsApplyingPreview] = useState(false);
   const [isApplyingTap, setIsApplyingTap] = useState(false);
   const [previewStatus, setPreviewStatus] = useState('');
-  const [isCompositionOpen, setIsCompositionOpen] = useState(false);
+  const [drawerTopOffset, setDrawerTopOffset] = useState(140);
   const handleClose = useCallback(() => {
     if (closeTimeoutRef.current) return;
     setIsEntering(false);
@@ -5416,159 +5416,104 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
             </div>
           </div>
 
-          {/* Plot image or upload area */}
+          {/* Combine Plot Canvas (unified Plot Editor stage) */}
           <div className={`plot-editor-stage ${editorPanelOpen ? 'plot-editor-stage-with-editor' : ''} relative flex-1 min-w-0 min-h-0 overflow-hidden p-0 flex items-center justify-center transition-transform duration-500 ease-out ${isEntering ? 'scale-100' : 'scale-[0.99]'}`}>
-            {isCompositionOpen ? (
-              <Suspense fallback={null}>
-                <PlotCompositionCanvas
-                  embedded
-                  plots={availablePlots}
-                  currentPlot={{ url: imageUrl, title }}
-                  onClose={() => setIsCompositionOpen(false)}
-                />
-              </Suspense>
-            ) : imageUrl ? (
-              <div className="plot-editor-image-shell">
-                <div ref={plotImageWrapperRef} className="plot-editor-image-wrapper relative" style={{ lineHeight: 0 }}>
-                  <img
-                    src={imageUrl}
-                    alt={title}
-                    onClick={canTapToCycle ? handleTapImage : undefined}
-                    className={`plot-editor-image rounded-xl shadow-2xl ${canTapToCycle ? 'cursor-pointer transition-[filter] duration-150 hover:brightness-[1.02]' : ''} ${(isApplyingTap || isApplyingPreview) ? 'opacity-95' : ''}`}
-                  />
-                  {editorDraft?.legend?.renderer === 'javascript' && buildLegendDisplayRows(editorDraft?.legend).filter((row) => row.type === 'group').map(({ group }) => {
-                    const groupItems = buildLegendDisplayRows(editorDraft?.legend).filter((row) => row.type === 'item' && row.item.groupId === group.id);
-                    if (!groupItems.length) return null;
-                    const position = group.position || 'right';
-                    const groupPositionStyle = position === 'left'
-                      ? { left: '1%', top: `${group.y}%`, transform: 'translateY(-50%)' }
-                      : position === 'top'
-                        ? { top: '1%', left: `${group.x}%`, transform: 'translateX(-50%)' }
-                        : position === 'bottom'
-                          ? { bottom: '1%', left: `${group.x}%`, transform: 'translateX(-50%)' }
-                          : position === 'inside'
-                            ? { left: `${group.x}%`, top: `${group.y}%`, transform: 'translate(-50%, -50%)' }
-                            : { right: '1%', top: `${group.y}%`, transform: 'translateY(-50%)' };
-                    return (
-                      <div key={`legend_group_${group.id}`} className="absolute z-20 rounded-md border border-slate-400/40 bg-white/90 px-2.5 py-2 text-slate-900 shadow-lg backdrop-blur-sm select-none" style={{ ...groupPositionStyle, lineHeight: 1.25, width: `${Math.round(Number(group.width || 1.8) * 96)}px` }} aria-label={`${group.title || 'Legend group'} plot legend`}>
-                        <div className="mb-1 text-[11px] font-semibold" style={{ color: editorDraft.legend.titleColor || '#111827' }}>{group.title || 'Untitled group'}</div>
-                        <div className="space-y-1">
-                          {groupItems.map(({ item }, index) => {
-                            const dash = { solid: 'solid', dashed: 'dashed', dotted: 'dotted', dotdash: 'dashed', longdash: 'dashed', twodash: 'dashed' }[item.lineType] || 'solid';
-                            const isLine = item.markType === 'line';
-                            const isBoxplot = ['boxplot', 'boxplot_solid'].includes(item.markType);
-                            const isSolidBoxplot = item.markType === 'boxplot_solid';
-                            return (
-                              <button
-                                key={item.id || `legend_preview_${index}`}
-                                type="button"
-                                onClick={(event) => { event.stopPropagation(); openLegendItemEditor(item.id); }}
-                                title={`Edit ${item.label || item.key} legend settings`}
-                                className="flex w-full items-start gap-2 rounded-sm text-left text-[10px] hover:bg-slate-500/10 focus-visible:outline focus-visible:outline-1 focus-visible:outline-slate-500"
-                                style={{ color: editorDraft.legend.textColor || '#334155' }}
-                              >
-                                <span className="relative flex h-3 w-6 shrink-0 items-center justify-center">
-                                  {isLine ? <span className="w-full" style={{ borderTop: `${Math.max(1, Number(item.lineWidth || 0.8) * 1.5)}px ${dash} ${item.color || '#2563eb'}` }} /> : isBoxplot ? <svg aria-hidden="true" viewBox="0 0 24 16" className="h-4 w-6"><path d="M12 1v3M12 12v3M9 1h6M9 15h6" fill="none" stroke={item.color || '#2563eb'} strokeWidth="1.5" /><rect x="8" y="4" width="8" height="8" fill={item.color || '#2563eb'} fillOpacity={isSolidBoxplot ? 1 : 0.25} stroke={item.color || '#2563eb'} strokeWidth="1.5" /><path d="M8 8h8" fill="none" stroke={item.color || '#2563eb'} strokeWidth="1.5" /></svg> : item.symbol === 'down_arrow' ? <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3 w-3" style={{ color: item.color || '#2563eb' }}><path d="M6.7 2.5h2.6v5.3h2.9L8 13.5 3.8 7.8h2.9z" fill="currentColor" /></svg> : <span className="h-2.5 w-2.5" style={{ background: item.markType === 'fill' ? `${item.color || '#2563eb'}66` : item.color || '#2563eb', border: item.markType === 'box' ? `1px solid ${item.color || '#2563eb'}` : 'none', borderRadius: item.symbol === 'circle' ? '50%' : item.symbol === 'diamond' ? '1px' : '2px', transform: item.symbol === 'diamond' ? 'rotate(45deg)' : 'none' }} />}
-                                </span>
-                                <span className="min-w-0 break-words [overflow-wrap:anywhere]">{item.label || item.key}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
+            <Suspense fallback={null}>
+              {(() => {
+                const matchedGalleryPlot = availablePlots.find((p) => (
+                  p?.vectorUrl && (
+                    p.url === imageUrl
+                    || p.base64 === imageUrl
+                    || (title && p.title === title)
+                  )
+                ));
+                const resolvedVectorUrl = editablePlotMetadata?.vectorUrl
+                  || matchedGalleryPlot?.vectorUrl
+                  || (String(imageUrl || '').startsWith('data:image/svg+xml') ? imageUrl : '');
+                const rightToolSidebar = editorPanelOpen ? (
+                  <div
+                    className={`plot-editor-panel relative flex flex-col overflow-visible rounded-none ${embedded && !panelOnly ? 'plot-editor-panel-embedded' : ''}`}
+                    style={panelOnly
+                      ? { width: 80, minWidth: 80, maxWidth: 80, flexShrink: 0, marginLeft: 'auto' }
+                      : { width: 80, minWidth: 80, maxWidth: 80, flexShrink: 0 }}
+                    onClick={e => e.stopPropagation()}
+                  >
+                    {/* Status feedback */}
+                    {previewStatus && (
+                      <div className="mx-3 mt-2 text-[10px] font-medium text-zinc-300 bg-zinc-900 border border-zinc-700/60 rounded-lg px-2.5 py-1.5 shrink-0">
+                        {previewStatus}
                       </div>
-                    );
-                  })}
-                  {/* X-axis units CSS overlay */}
-                  {Boolean(editorDraft.xLabelUnits) && (
-                    <div
-                      aria-hidden="true"
-                      style={{
-                        position: 'absolute',
-                        bottom: `calc(3.5% + ${Number(editorDraft.xUnitsOffsetY) || 0}px)`,
-                        left: `calc(50% + ${Number(editorDraft.xUnitsOffsetX) || 0}px)`,
-                        transform: 'translateX(-50%)',
-                        pointerEvents: 'none',
-                        userSelect: 'none',
-                        lineHeight: 1.2,
-                        color: normalizeLabelColor(editorDraft.xLabelColor),
-                        fontSize: `${normalizeSizeValue(editorDraft.xUnitsSize, 11)}px`
-                      }}
-                      className="font-bold italic whitespace-nowrap"
-                    >
-                      ({editorDraft.xLabelUnits})
-                    </div>
-                  )}
-                  {/* Y-axis units CSS overlay */}
-                  {Boolean(editorDraft.yLabelUnits) && (
-                    <div
-                      aria-hidden="true"
-                      style={{
-                        position: 'absolute',
-                        top: `calc(50% + ${Number(editorDraft.yUnitsOffsetY) || 0}px)`,
-                        left: `calc(2% + ${Number(editorDraft.yUnitsOffsetX) || 0}px)`,
-                        transform: 'translateY(-50%) rotate(-90deg)',
-                        transformOrigin: 'center center',
-                        pointerEvents: 'none',
-                        userSelect: 'none',
-                        lineHeight: 1.2,
-                        color: normalizeLabelColor(editorDraft.yLabelColor),
-                        fontSize: `${normalizeSizeValue(editorDraft.yUnitsSize, 11)}px`
-                      }}
-                      className="font-bold italic whitespace-nowrap"
-                    >
-                      ({editorDraft.yLabelUnits})
-                    </div>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center gap-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const input = document.createElement('input');
-                    input.type = 'file';
-                    input.accept = 'image/*';
-                    input.onchange = (e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        const reader = new FileReader();
-                        reader.onload = (ev) => {
-                          window.dispatchEvent(new CustomEvent('plot-editor-upload', { detail: { url: ev.target.result, title: file.name } }));
+                    )}
+
+                    {/* Accordion sections — starts directly below all full-width headers */}
+                    <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto custom-scrollbar px-1.5 pb-2 pt-2">
+                      {[
+                        { key: 'labels', label: 'Labels', icon: <Type size={14} /> },
+                        { key: 'positioning', label: 'Position', icon: <Crosshair size={14} /> },
+                        { key: 'sizes', label: 'Font sizes', icon: <Type size={14} /> },
+                        { key: 'axes', label: 'Axis', icon: <SlidersHorizontal size={14} /> },
+                        ...(typeof editor?.renderPalettePanel === 'function' ? [{ key: 'palette', label: 'Palette', icon: <Palette size={14} /> }] : []),
+                        ...(typeof editor?.renderElementPanel === 'function' ? [{ key: 'elements', label: 'Plot elements', icon: <SlidersHorizontal size={14} /> }] : []),
+                        { key: 'legend', label: 'Legend', icon: <Palette size={14} /> },
+                        { key: 'customElements', label: 'Custom', icon: <PlusCircle size={14} /> },
+                        { key: 'notes', label: 'Notes', icon: <FileText size={14} /> }
+                      ].map((item) => {
+                        const isActive = item.key === 'legend' ? legendDrawerOpen : activeEditorSection === item.key;
+                        const handleSelect = () => {
+                          if (item.key === 'legend') {
+                            setActiveEditorSection('');
+                            setLegendDrawerOpen((open) => !open);
+                          } else {
+                            setLegendDrawerOpen(false);
+                            toggleEditorSection(item.key);
+                          }
                         };
-                        reader.readAsDataURL(file);
-                      }
-                    };
-                    input.click();
-                  }}
-                  className="flex items-center gap-2 bg-transparent text-[12px] text-[#284B63] transition-colors hover:text-[#18384d]"
-                >
-                  <FileImage size={16} strokeWidth={1.7} />
-                  Open the editable plot from file
-                </button>
-              </div>
-            )}
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={handleSelect}
+                            aria-label={item.key === 'combinePlots' ? 'Combine plots' : item.label}
+                            aria-pressed={isActive}
+                            title={item.key === 'combinePlots' ? 'Combine plots' : item.label}
+                            className={`flex w-full shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-center transition-colors ${isActive ? 'bg-white/[0.12] text-white' : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'}`}
+                          >
+                            {item.icon}
+                            <span className="text-[8px] font-semibold leading-tight">{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null;
+                return (
+                  <PlotCompositionCanvas
+                    embedded
+                    plots={availablePlots}
+                    currentPlot={imageUrl ? {
+                      url: imageUrl,
+                      title,
+                      ...(resolvedVectorUrl ? { vectorUrl: resolvedVectorUrl } : {})
+                    } : null}
+                    onClose={handleClose}
+                    rightSidebar={panelOnly ? null : rightToolSidebar}
+                    onContentTopChange={setDrawerTopOffset}
+                    onActivePlotChange={onSelectActivePlot}
+                  />
+                );
+              })()}
+            </Suspense>
           </div>
         </div>
 
-        {/* ── RIGHT: Editor panel ──────────────────────────── */}
-        {editorPanelOpen && (
+        {/* ── RIGHT: Panel-only fallback (Gallery sidebar mode) ─── */}
+        {panelOnly && editorPanelOpen && (
           <div
-            className={`plot-editor-panel relative flex flex-col overflow-visible rounded-none ${embedded && !panelOnly ? 'plot-editor-panel-embedded' : ''}`}
-            style={panelOnly
-              ? { width: 80, minWidth: 80, maxWidth: 80, flexShrink: 0, marginLeft: 'auto' }
-              : { width: 80, minWidth: 80, maxWidth: 80, flexShrink: 0 }}
+            className="plot-editor-panel relative flex flex-col overflow-visible rounded-none"
+            style={{ width: 80, minWidth: 80, maxWidth: 80, flexShrink: 0, marginLeft: 'auto' }}
             onClick={e => e.stopPropagation()}
           >
-            {/* Status feedback */}
-            {previewStatus && (
-              <div className="mx-3 mt-2 text-[10px] font-medium text-zinc-300 bg-zinc-900 border border-zinc-700/60 rounded-lg px-2.5 py-1.5 shrink-0">
-                {previewStatus}
-              </div>
-            )}
-
-            {/* Accordion sections */}
-            <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto custom-scrollbar px-1.5 pb-2 pt-11">
+            <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto custom-scrollbar px-1.5 pb-2 pt-2">
               {[
                 { key: 'labels', label: 'Labels', icon: <Type size={14} /> },
                 { key: 'positioning', label: 'Position', icon: <Crosshair size={14} /> },
@@ -5578,15 +5523,10 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                 ...(typeof editor?.renderElementPanel === 'function' ? [{ key: 'elements', label: 'Plot elements', icon: <SlidersHorizontal size={14} /> }] : []),
                 { key: 'legend', label: 'Legend', icon: <Palette size={14} /> },
                 { key: 'customElements', label: 'Custom', icon: <PlusCircle size={14} /> },
-                { key: 'notes', label: 'Notes', icon: <FileText size={14} /> },
-                { key: 'combinePlots', label: 'Combine', icon: <Layers size={14} /> }
+                { key: 'notes', label: 'Notes', icon: <FileText size={14} /> }
               ].map((item) => {
-                const isActive = item.key === 'legend' ? legendDrawerOpen : item.key === 'combinePlots' ? isCompositionOpen : activeEditorSection === item.key;
+                const isActive = item.key === 'legend' ? legendDrawerOpen : activeEditorSection === item.key;
                 const handleSelect = () => {
-                  if (item.key === 'combinePlots') {
-                    setIsCompositionOpen(true);
-                    return;
-                  }
                   if (item.key === 'legend') {
                     setActiveEditorSection('');
                     setLegendDrawerOpen((open) => !open);
@@ -5600,9 +5540,9 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     key={item.key}
                     type="button"
                     onClick={handleSelect}
-                    aria-label={item.key === 'combinePlots' ? 'Combine plots' : item.label}
+                    aria-label={item.label}
                     aria-pressed={isActive}
-                    title={item.key === 'combinePlots' ? 'Combine plots' : item.label}
+                    title={item.label}
                     className={`flex w-full shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-center transition-colors ${isActive ? 'bg-white/[0.12] text-white' : 'text-slate-400 hover:bg-white/[0.06] hover:text-slate-100'}`}
                   >
                     {item.icon}
@@ -5615,8 +5555,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
         )}
         {editorPanelOpen && (
           <div
-            className="plot-editor-panel-header absolute top-0 right-[80px] z-[110] flex h-11 items-center justify-end px-3 py-1.5"
-            style={{ position: 'absolute', top: 0, right: 80, width: `min(${editorDrawerWidth}px, calc(100% - 80px))` }}
+            className="plot-editor-panel-header absolute top-0 right-0 z-[110] flex h-11 items-center justify-end px-3 py-1.5"
+            style={{ position: 'absolute', top: 0, right: 0, width: `min(${editorDrawerWidth}px, 100%)` }}
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex shrink-0 items-center justify-end gap-1.5">
@@ -5653,7 +5593,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
           <div
             className={`plot-editor-legend-drawer absolute bottom-0 z-[90] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${activeEditorSection ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-5 opacity-0 pointer-events-none'}`}
             aria-hidden={!activeEditorSection}
-            style={{ top: '44px', right: '80px', width: `min(${editorDrawerWidth}px, calc(100% - 80px))` }}
+            style={{ top: `${drawerTopOffset}px`, right: '80px', width: `min(${editorDrawerWidth}px, calc(100% - 80px))` }}
             onClick={(event) => event.stopPropagation()}
           >
             {renderDrawerResizeHandle(activeEditorSection || 'editor')}
@@ -5887,7 +5827,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
         {editorPanelOpen && (
           <div
             className={`plot-editor-legend-drawer absolute bottom-0 z-[90] flex flex-col overflow-hidden p-2.5 transition-all duration-300 ${legendDrawerOpen ? 'translate-x-0 opacity-100 pointer-events-auto' : 'translate-x-5 opacity-0 pointer-events-none'}`}
-            style={{ top: '44px', right: '80px', width: `min(${editorDrawerWidth}px, calc(100% - 80px))` }}
+            style={{ top: `${drawerTopOffset}px`, right: '80px', width: `min(${editorDrawerWidth}px, calc(100% - 80px))` }}
             aria-hidden={!legendDrawerOpen}
             onClick={(event) => event.stopPropagation()}
           >
@@ -7206,6 +7146,31 @@ function App() {
   const [columns, setColumns] = useState([]);
   const [fullData, setFullData] = useState([]);
   const [activeSheetName, setActiveSheetName] = useState('');
+  const [importedSheetLayouts, setImportedSheetLayouts] = useState({});
+  const rememberImportedSheetLayout = useCallback((filePath, sheetName, metadata) => {
+    const safeSheet = String(sheetName || '').trim();
+    if (!safeSheet || !metadata) return;
+    const columnWidths = metadata.importedColumnWidths;
+    const rowHeights = metadata.importedRowHeights;
+    const styles = metadata.importedStyles;
+    const hasAny = (columnWidths && Object.keys(columnWidths).length > 0)
+      || (rowHeights?.overrides && Object.keys(rowHeights.overrides).length > 0)
+      || (styles?.cellColors && Object.keys(styles.cellColors).length > 0)
+      || (styles?.cellFontStyles && Object.keys(styles.cellFontStyles).length > 0)
+      || (styles?.cellTextStyles && Object.keys(styles.cellTextStyles).length > 0);
+    if (!hasAny) return;
+    const fileKey = String(filePath || '').split(/[\\/]/).pop() || '__dataset__';
+    const layoutKey = `${fileKey}::${safeSheet}`;
+    setImportedSheetLayouts((prev) => ({
+      ...prev,
+      [layoutKey]: {
+        key: layoutKey,
+        columnWidths: columnWidths || {},
+        rowHeights: rowHeights || null,
+        styles: styles || {}
+      }
+    }));
+  }, []);
   const [confidentialityMode, setConfidentialityMode] = useState(false);
   const confidentialitySnapshotRef = useRef(null);
   const confidentialitySourceKeyRef = useRef('');
@@ -7228,7 +7193,7 @@ function App() {
     if (shouldEnable) {
       confidentialitySourceKeyRef.current = `${file?.path || ''}::${activeSheetName || ''}`;
       confidentialitySnapshotRef.current = {
-        rows: fullData.map((row) => ({ ...(row || {}) })),
+        rows: fullData,
         rowNames: Array.isArray(datasetRowNames) ? [...datasetRowNames] : []
       };
       const syntheticDataset = createConfidentialityDataset(
@@ -11505,6 +11470,7 @@ function App() {
       if (resolvedSheet) {
         clearSheetDatasetDirty(resolvedSheet);
         persistSheetDatasetCache(resolvedSheet, loadedColumns, loadedData, normalizedDataset.rowNames);
+        rememberImportedSheetLayout(safePath, resolvedSheet, res);
       }
 
       return {
@@ -12831,6 +12797,13 @@ function App() {
     const vectorKeyForImage = (imageKey) => imageKey === 'image' || imageKey === 'imageData'
       ? `${imageKey}_svg`
       : imageKey.replace(/_image$/, '_svg');
+    const resolveVectorUrl = (parentObj, key, path) => {
+      if (!parentObj) return '';
+      if (Array.isArray(parentObj)) return '';
+      const direct = toImageUrl(parentObj[vectorKeyForImage(key)]);
+      if (direct) return direct;
+      return '';
+    };
     const titleForPath = (path) => {
       const humanize = (value) => String(value || '')
         .replace(/_image$|_data$/i, '')
@@ -12843,14 +12816,50 @@ function App() {
     };
     const visit = (value, path = []) => {
       if (Array.isArray(value)) {
-        value.forEach((entry, index) => visit(entry, [...path, String(index + 1)]));
+        const parentArrayKey = path[path.length - 1] || '';
+        const siblingSvgArray = /_images$/.test(parentArrayKey)
+          ? safePayload[parentArrayKey.replace(/_images$/, '_svgs')]
+          : null;
+        value.forEach((entry, index) => {
+          if (/_images$/.test(parentArrayKey) && typeof entry === 'string') {
+            const imageUrl = toImageUrl(entry);
+            const vectorUrl = Array.isArray(siblingSvgArray) ? toImageUrl(siblingSvgArray[index]) : '';
+            const imageLocation = [...path, String(index + 1)].join('.');
+            if (imageUrl && !seenImageLocations.has(imageLocation) && !seenImageUrls.has(imageUrl)) {
+              seenImageLocations.add(imageLocation);
+              seenImageUrls.add(imageUrl);
+              const plotKey = resolvePlotKey(parentArrayKey.replace(/_images$/, '_image'), path);
+              captured.push({
+                id: `analysis-${Date.now()}-${plotSequenceRef.current++}`,
+                dedupeKey: `analysis-image:${imageUrl}`,
+                title: `${titleForPath(path)} ${index + 1}`,
+                url: imageUrl,
+                base64: imageUrl,
+                ...(vectorUrl ? { vectorUrl } : {}),
+                timestamp: Date.now(),
+                source,
+                plotKey: plotKey || undefined,
+                gallerySection: isDeseq2Result
+                  ? 'omics'
+                  : source === 'bioinformatics' || source === 'bioinfo' || source === 'omics'
+                    ? 'omics'
+                    : 'biostat',
+                editable: Boolean(analysisResultId && plotKey),
+                ...(safeContext.analysisContext ? { analysisContext: safeContext.analysisContext } : {}),
+                ...(analysisResultId ? { analysisResultId } : {})
+              });
+            }
+            return;
+          }
+          visit(entry, [...path, String(index + 1)]);
+        });
         return;
       }
       if (!value || typeof value !== 'object') return;
       Object.entries(value).forEach(([key, child]) => {
         if (isImageKey(key)) {
           const imageUrl = toImageUrl(child);
-          const vectorUrl = toImageUrl(value[vectorKeyForImage(key)]);
+          const vectorUrl = resolveVectorUrl(value, key, path);
           const imageLocation = [...path, key].join('.');
           if (imageUrl && !seenImageLocations.has(imageLocation) && !seenImageUrls.has(imageUrl)) {
             seenImageLocations.add(imageLocation);
@@ -19824,7 +19833,7 @@ ${historyContext || '(none)'}`;
       if (isRnaSeqOmicsWorkflow) {
         deSeq2WorkbookSheetContext = [
           deSeq2WorkbookSheetContext,
-          'RNA-seq result output contract: write CSV files named DESeq2_all_results.csv, DESeq2_upregulated_genes.csv, DESeq2_downregulated_genes.csv, and deseq2_treated_vs_control.csv into the configured output_directory. Save volcano_plot.png and DEG_heatmap.png there when those plots can be produced. At the end, print message("DESEQ2_OUTPUT_DIR:", normalizePath(output_directory, winslash = "/", mustWork = FALSE)) and message("DESEQ2_RESULTS_READY:", as.numeric(Sys.time())) so the Omics results view can load the completed outputs.'
+          'RNA-seq result output contract: write CSV files named DESeq2_all_results.csv, DESeq2_upregulated_genes.csv, DESeq2_downregulated_genes.csv, and deseq2_treated_vs_control.csv into the configured output_directory. Save volcano_plot.svg and DEG_heatmap.svg (vector SVG format via device = "svg" or grDevices::svg) there when those plots can be produced so they are directly editable in the Plot Editor. At the end, print message("DESEQ2_OUTPUT_DIR:", normalizePath(output_directory, winslash = "/", mustWork = FALSE)) and message("DESEQ2_RESULTS_READY:", as.numeric(Sys.time())) so the Omics results view can load the completed outputs.'
         ].filter(Boolean).join('\n');
       }
       const originalEditorDocumentText = String(localRequestBundle.editorText || '');
@@ -22741,7 +22750,17 @@ Return only one valid JSON object with this shape: {"pass":false,"issues":["spec
   useEffect(() => {
     if (isDataExplorerConnected) {
       if (editorLanguage === 'r') {
-        syncExplorerToRConsole(null, activeSheetName, { columns, rows: fullData }, true);
+        const shouldUseInMemory = Boolean(
+          confidentialityMode
+          || !file?.path
+          || sheetDirtyStateRef.current?.[activeSheetName]
+        );
+        syncExplorerToRConsole(
+          null,
+          activeSheetName,
+          shouldUseInMemory ? { columns, rows: fullData } : null,
+          true
+        );
       } else if (editorLanguage === 'python') {
         syncPythonDataToMemory('', {
           showViewer: false,
@@ -23794,25 +23813,48 @@ except Exception as _ngr_error:
     rExplorerLinkedDfNameRef.current = dfName;
 
     let cmd;
-    if (hasInMemoryDataset) {
-      const csvEscape = (value) => {
-        const text = value === null || value === undefined ? '' : String(value);
-        return `"${text.replace(/"/g, '""')}"`;
-      };
-      const csvText = [
-        cachedColumns,
-        ...cachedRows.map((row) => cachedColumns.map((column) => row?.[column]))
-      ]
-        .map((row) => row.map(csvEscape).join(','))
-        .join('\n');
-      cmd = `
+    const isCleanFileOnDisk = Boolean(
+      targetPath
+      && !confidentialityMode
+      && !sheetDirtyStateRef.current?.[targetSheet]
+      && !inMemoryDataset
+    );
+    if (!isCleanFileOnDisk && hasInMemoryDataset) {
+      // Write a temporary CSV file instead of pasting megabytes into the R PTY.
+      let tempCsvPath = '';
+      if (window.electronAPI?.writeTempSyncCsv) {
+        const tempRes = await window.electronAPI.writeTempSyncCsv({
+          name: dfName,
+          columns: cachedColumns,
+          rows: cachedRows
+        });
+        if (tempRes?.success && tempRes.filePath) {
+          tempCsvPath = tempRes.filePath;
+        }
+      }
+      if (tempCsvPath) {
+        const safeTempPath = JSON.stringify(tempCsvPath.replace(/\\/g, '/'));
+        cmd = `local({ .ngr_tmp <- ${safeTempPath}; assign(${JSON.stringify(dfName)}, read.csv(.ngr_tmp, check.names = FALSE, stringsAsFactors = FALSE), envir = .GlobalEnv); try(unlink(.ngr_tmp), silent = TRUE); cat("Loaded ${dfName} from the active Data Explorer sheet\\n") })`;
+      } else {
+        const csvEscape = (value) => {
+          const text = value === null || value === undefined ? '' : String(value);
+          return `"${text.replace(/"/g, '""')}"`;
+        };
+        const csvText = [
+          cachedColumns,
+          ...cachedRows.map((row) => cachedColumns.map((column) => row?.[column]))
+        ]
+          .map((row) => row.map(csvEscape).join(','))
+          .join('\n');
+        cmd = `
         local({
           .ngr_csv <- ${JSON.stringify(csvText)}
           assign(${JSON.stringify(dfName)}, read.csv(text = .ngr_csv, check.names = FALSE, stringsAsFactors = FALSE), envir = .GlobalEnv)
           cat("Loaded ${dfName} from the active Data Explorer sheet\\n")
         })
       `;
-    } else if (/\.(xlsx|xls)$/i.test(targetPath)) {
+      }
+    } else if (/\.(xlsx|xls|xlsm|xlsb)$/i.test(targetPath)) {
       const safePath = JSON.stringify(targetPath.replace(/\\/g, '/'));
       const safeSheet = JSON.stringify(targetSheet);
       cmd = `
@@ -31157,6 +31199,7 @@ except Exception as _ngr_error:
               setDatasetSheets(sheetNames);
               setActiveSheetName(resolvedSheet);
               persistSheetDatasetCache(resolvedSheet, loadedColumns, loadedData, normalizedDataset.rowNames);
+              rememberImportedSheetLayout(selectedFile.path, resolvedSheet, res);
               applyLoadedDataset(loadedColumns, loadedData, null, null, null, normalizedDataset.rowNames);
               setViewerNotice(normalizedDataset.normalizedNaCount > 0
                 ? { type: 'na-import', text: 'NA becomes a missing value; please rename it with a valid label.' }
@@ -38944,8 +38987,9 @@ except Exception as _ngr_error:
     }
   }, []);
 
-  const searchWorkspaceFiles = useCallback(async () => {
-    const query = String(workspaceSearchQuery || '').trim().toLowerCase();
+  const searchWorkspaceFiles = useCallback(async (queryOverride = null) => {
+    const rawQuery = queryOverride === null ? workspaceSearchQuery : queryOverride;
+    const query = String(rawQuery || '').trim().toLowerCase();
     if (!query || !window.electronAPI?.listWorkspaceEntries) {
       setWorkspaceSearchResults([]);
       setWorkspaceSearchHasRun(false);
@@ -38956,11 +39000,12 @@ except Exception as _ngr_error:
     setWorkspaceExplorerError('');
     try {
       const entriesByPath = { ...workspaceEntriesByPath };
+      let loadedNewEntries = false;
       const pendingPaths = [''];
       const visitedPaths = new Set();
       const results = [];
 
-      while (pendingPaths.length > 0 && visitedPaths.size < 300) {
+      while (pendingPaths.length > 0 && visitedPaths.size < 600) {
         const parentPath = pendingPaths.shift();
         if (visitedPaths.has(parentPath)) continue;
         visitedPaths.add(parentPath);
@@ -38970,9 +39015,11 @@ except Exception as _ngr_error:
           if (!response?.success) continue;
           entries = Array.isArray(response.entries) ? response.entries : [];
           entriesByPath[parentPath] = entries;
+          loadedNewEntries = true;
         }
 
-        entries.forEach((entry) => {
+        for (let i = 0; i < entries.length; i += 1) {
+          const entry = entries[i];
           const entryName = String(entry.name || '').toLowerCase();
           const entryPath = String(entry.relativePath || '').toLowerCase();
           if (entry.isDirectory) {
@@ -38980,11 +39027,13 @@ except Exception as _ngr_error:
           } else if (entryName.includes(query) || entryPath.includes(query)) {
             results.push(entry);
           }
-        });
+        }
       }
 
-      setWorkspaceEntriesByPath((previous) => ({ ...previous, ...entriesByPath }));
-      setWorkspaceSearchResults(results.slice(0, 100));
+      if (loadedNewEntries) {
+        setWorkspaceEntriesByPath((previous) => ({ ...previous, ...entriesByPath }));
+      }
+      setWorkspaceSearchResults(results.slice(0, 200));
       setWorkspaceSearchHasRun(true);
     } catch (err) {
       setWorkspaceExplorerError(err?.message || 'Failed to search workspace files.');
@@ -38993,6 +39042,21 @@ except Exception as _ngr_error:
       setWorkspaceExplorerLoading(false);
     }
   }, [workspaceEntriesByPath, workspaceSearchQuery]);
+
+  // Live recursive filter: automatically scan folders as the user types.
+  useEffect(() => {
+    if (!workspaceSearchOpen) return undefined;
+    const trimmed = String(workspaceSearchQuery || '').trim();
+    if (!trimmed) {
+      setWorkspaceSearchResults([]);
+      setWorkspaceSearchHasRun(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      searchWorkspaceFiles(trimmed);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [workspaceSearchOpen, workspaceSearchQuery, searchWorkspaceFiles]);
 
   const handleWorkspaceEntrySelect = useCallback(async (entry) => {
     if (!entry || typeof entry !== 'object') return;
@@ -39517,12 +39581,11 @@ except Exception as _ngr_error:
                 value={workspaceSearchQuery}
                 onChange={(event) => {
                   setWorkspaceSearchQuery(event.target.value);
-                  setWorkspaceSearchHasRun(false);
                 }}
-                placeholder="Search files..."
+                placeholder="Filter files (all folders)..."
                 autoFocus
                 className="w-full min-w-0 rounded-[4px] border border-[#2a2a2a] bg-[#1b1b1b] px-2 py-1 text-[11.5px] text-[#e0e0e0] placeholder:text-[#6e6e6e] outline-none focus:border-[#404040]"
-                aria-label="Search workspace files"
+                aria-label="Filter workspace files"
               />
               {workspaceSearchQuery && (
                 <button
@@ -39548,44 +39611,54 @@ except Exception as _ngr_error:
             </div>
           )}
 
-          {workspaceSearchQuery && workspaceSearchHasRun && (
-            <div className="shrink-0 border-b border-[#242424] px-1.5 py-1.5">
+          {/* Main scrollable file tree (switches to live filtered results when searching) */}
+          {workspaceSearchOpen && String(workspaceSearchQuery || '').trim() ? (
+            <div className="flex-1 min-h-0 overflow-y-auto px-1.5 py-1.5 custom-scrollbar">
               <div className="flex items-center justify-between px-1.5 pb-1">
-                <span className="text-[10px] font-medium uppercase tracking-[0.05em] text-[#808080]">Search results</span>
+                <span className="text-[10px] font-medium uppercase tracking-[0.05em] text-[#808080]">
+                  {workspaceExplorerLoading && !workspaceSearchHasRun ? 'Filtering...' : 'Matching files'}
+                </span>
                 <span className="text-[10px] text-[#6e6e6e] tabular-nums">{workspaceSearchResults.length}</span>
               </div>
               {workspaceSearchResults.length > 0 ? (
-                <div className="max-h-48 overflow-y-auto space-y-0.5 custom-scrollbar">
-                  {workspaceSearchResults.map((entry) => (
-                    <button
-                      key={entry.absolutePath || entry.relativePath || entry.name}
-                      type="button"
-                      onClick={() => handleWorkspaceEntrySelect(entry)}
-                      className="flex w-full items-center gap-1.5 rounded-[3px] px-1.5 py-[3px] text-left text-[12px] text-[#b5b5b5] transition-colors hover:bg-[#1f1f1f] hover:text-[#f0f0f0]"
-                      title={`Open ${entry.relativePath || entry.name}`}
-                    >
-                      <WorkspaceFileIcon fileName={entry.name} />
-                      <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                      <span className="max-w-[42%] truncate text-[10px] text-[#6e6e6e]">{entry.relativePath}</span>
-                    </button>
-                  ))}
+                <div className="space-y-0.5">
+                  {workspaceSearchResults.map((entry) => {
+                    const rel = String(entry.relativePath || '');
+                    const parentDir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+                    return (
+                      <button
+                        key={entry.absolutePath || entry.relativePath || entry.name}
+                        type="button"
+                        onClick={() => handleWorkspaceEntrySelect(entry)}
+                        className="flex w-full items-center gap-1.5 rounded-[3px] px-1.5 py-[3px] text-left text-[12px] text-[#b5b5b5] transition-colors hover:bg-[#1f1f1f] hover:text-[#f0f0f0]"
+                        title={`Open ${entry.relativePath || entry.name}`}
+                      >
+                        <WorkspaceFileIcon fileName={entry.name} />
+                        <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                        {parentDir && (
+                          <span className="max-w-[45%] truncate text-[10px] text-[#6e6e6e]">{parentDir}</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
-                <div className="px-1.5 py-1.5 text-[11px] text-[#737373]">No matching files.</div>
+                <div className="px-1.5 py-1.5 text-[11px] text-[#737373]">
+                  {workspaceExplorerLoading ? 'Searching folders...' : 'No matching files.'}
+                </div>
               )}
             </div>
+          ) : (
+            <div className="flex-1 min-h-0 overflow-y-auto px-1.5 py-1.5 custom-scrollbar">
+              {!hasRootEntries && workspaceExplorerLoading && (
+                <div className="px-2 py-2 text-[11.5px] text-[#808080]">Loading workspace files...</div>
+              )}
+              {!hasRootEntries && !workspaceExplorerLoading && !workspaceExplorerError && (
+                <div className="px-2 py-2 text-[11.5px] text-[#737373]">No files found in workspace.</div>
+              )}
+              {hasRootEntries && renderWorkspaceEntries('', 0)}
+            </div>
           )}
-
-          {/* Main scrollable file tree */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-1.5 py-1.5 custom-scrollbar">
-            {!hasRootEntries && workspaceExplorerLoading && (
-              <div className="px-2 py-2 text-[11.5px] text-[#808080]">Loading workspace files...</div>
-            )}
-            {!hasRootEntries && !workspaceExplorerLoading && !workspaceExplorerError && (
-              <div className="px-2 py-2 text-[11.5px] text-[#737373]">No files found in workspace.</div>
-            )}
-            {hasRootEntries && renderWorkspaceEntries('', 0)}
-          </div>
 
           {/* Flat bottom Recent Files section (Cursor-style collapsible drawer area) */}
           {recentWorkspaceFiles.length > 0 && !workspaceSearchQuery && (
@@ -51027,8 +51100,8 @@ except Exception as _ngr_error:
                               <button
                                 onClick={() => {
                                   const link = document.createElement('a');
-                                  link.href = `data:image/png;base64,${result.image}`;
-                                  link.download = 'one_value_publication_plot.png';
+                                  link.href = result.image_svg || `data:image/png;base64,${result.image}`;
+                                  link.download = result.image_svg ? 'one_value_publication_plot.svg' : 'one_value_publication_plot.png';
                                   link.click();
                                 }}
                                 className="text-[10px] px-2.5 py-1.5 rounded-full border border-cyan-200 text-cyan-700 dark:text-cyan-300 dark:border-cyan-700 bg-white/70 dark:bg-cyan-900/10 hover:bg-cyan-50 dark:hover:bg-cyan-900/20 transition-colors font-bold uppercase tracking-wider"
@@ -51248,8 +51321,10 @@ except Exception as _ngr_error:
                             <button
                               onClick={() => {
                                 const link = document.createElement('a');
-                                link.href = `data:image/png;base64,${result.shapiro_group_qq_plot_image || result.residual_qq_plot_image}`;
-                                link.download = result.shapiro_group_qq_plot_image ? 'shapiro_normality_qq_plot.png' : 'residual_normality_qq_plot.png';
+                                link.href = result.shapiro_group_qq_plot_svg || result.residual_qq_plot_svg || `data:image/png;base64,${result.shapiro_group_qq_plot_image || result.residual_qq_plot_image}`;
+                                link.download = (result.shapiro_group_qq_plot_svg || result.residual_qq_plot_svg)
+                                  ? (result.shapiro_group_qq_plot_image ? 'shapiro_normality_qq_plot.svg' : 'residual_normality_qq_plot.svg')
+                                  : (result.shapiro_group_qq_plot_image ? 'shapiro_normality_qq_plot.png' : 'residual_normality_qq_plot.png');
                                 link.click();
                               }}
                               className="px-6 py-3 bg-white text-black rounded-xl font-black text-xs uppercase tracking-widest shadow-2xl hover:scale-105 transition-transform"
@@ -51750,8 +51825,8 @@ except Exception as _ngr_error:
                               <button
                                 onClick={() => {
                                   const link = document.createElement('a');
-                                  link.href = `data:image/png;base64,${result.interaction_plot_image || result.image}`;
-                                  link.download = `interaction_plot.png`;
+                                  link.href = result.interaction_plot_svg || result.image_svg || `data:image/png;base64,${result.interaction_plot_image || result.image}`;
+                                  link.download = (result.interaction_plot_svg || result.image_svg) ? `interaction_plot.svg` : `interaction_plot.png`;
                                   link.click();
                                 }}
                                 className="px-6 py-3 bg-white text-black rounded-xl font-black text-xs uppercase tracking-widest shadow-2xl hover:scale-105 transition-transform"
@@ -53064,8 +53139,8 @@ except Exception as _ngr_error:
                                   <button
                                     onClick={() => {
                                       const link = document.createElement('a');
-                                      link.href = `data:image/png;base64,${result.image}`;
-                                      link.download = `tukey_plot_result.png`;
+                                      link.href = result.image_svg || result.tukey_plot_svg || `data:image/png;base64,${result.image}`;
+                                      link.download = (result.image_svg || result.tukey_plot_svg) ? `tukey_plot_result.svg` : `tukey_plot_result.png`;
                                       link.click();
                                     }}
                                     className="px-6 py-3 bg-white text-black rounded-xl font-black text-xs uppercase tracking-widest shadow-2xl hover:scale-105 transition-transform"
@@ -53638,8 +53713,8 @@ except Exception as _ngr_error:
                                 <button
                                   onClick={() => {
                                     const link = document.createElement('a');
-                                    link.href = `data:image/png;base64,${result.image}`;
-                                    link.download = `dunn_plot_result.png`;
+                                    link.href = result.image_svg || result.dunn_plot_svg || `data:image/png;base64,${result.image}`;
+                                    link.download = (result.image_svg || result.dunn_plot_svg) ? `dunn_plot_result.svg` : `dunn_plot_result.png`;
                                     link.click();
                                   }}
                                   className="px-6 py-3 bg-white text-black rounded-xl font-black text-xs uppercase tracking-widest shadow-2xl hover:scale-105 transition-transform"
@@ -54997,6 +55072,7 @@ except Exception as _ngr_error:
                 <Suspense fallback={null}>
                   <DataExplorer
                     fullData={fullData}
+                    importedSheetLayout={importedSheetLayouts[`${String(file?.name || file?.path || '__dataset__').split(/[\\/]/).pop() || '__dataset__'}::${String(activeSheetName || '__default__').trim() || '__default__'}`] || null}
                     confidentialityMode={confidentialityMode}
                     onConfidentialityModeChange={handleConfidentialityModeChange}
                     rowNames={datasetRowNames}
@@ -55175,6 +55251,7 @@ except Exception as _ngr_error:
                   <Suspense fallback={null}>
                     <DataExplorer
                       fullData={fullData}
+                      importedSheetLayout={importedSheetLayouts[`${String(file?.name || file?.path || '__dataset__').split(/[\\/]/).pop() || '__dataset__'}::${String(activeSheetName || '__default__').trim() || '__default__'}`] || null}
                       confidentialityMode={confidentialityMode}
                       onConfidentialityModeChange={handleConfidentialityModeChange}
                       rowNames={datasetRowNames}
@@ -55486,13 +55563,38 @@ except Exception as _ngr_error:
         editorLanguage={editorLanguage}
         onTapImage={selectedImage?.editable === false ? undefined : cycleFullscreenPlotPalette}
         availablePlots={generatedPlots}
-        editablePlotMetadata={{
-          ...selectedImage,
-          analysisContext: editablePlotAnalysisContext,
-          analysisResult: analysisResults.find((entry) => (
-            String(entry?.id || '').trim() === String(selectedImage?.analysisResultId || '').trim()
-          ))?.data || result || null
+        onSelectActivePlot={(plot) => {
+          if (!plot) return;
+          setSelectedImage((prev) => ({
+            ...(prev && typeof prev === 'object' ? prev : {}),
+            ...plot,
+            url: plot.url || plot.base64 || prev?.url || '',
+            title: plot.title || plot.name || prev?.title || 'Plot'
+          }));
         }}
+        editablePlotMetadata={(() => {
+          const selectedUrl = selectedImage?.url || selectedImage?.base64 || '';
+          const matchedPlot = generatedPlots.find((entry) => (
+            entry?.vectorUrl && (
+              entry.url === selectedUrl
+              || entry.base64 === selectedUrl
+              || (selectedImage?.title && entry.title === selectedImage.title)
+            )
+          ));
+          const matchedAnalysis = analysisResults.find((entry) => (
+            String(entry?.id || '').trim() === String(selectedImage?.analysisResultId || '').trim()
+          ))?.data || result || null;
+          const fallbackVectorUrl = selectedImage?.vectorUrl
+            || matchedPlot?.vectorUrl
+            || matchedAnalysis?.image_svg
+            || '';
+          return {
+            ...selectedImage,
+            ...(fallbackVectorUrl ? { vectorUrl: fallbackVectorUrl } : {}),
+            analysisContext: editablePlotAnalysisContext,
+            analysisResult: matchedAnalysis
+          };
+        })()}
       />
     </div>
   );
