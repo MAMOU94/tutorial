@@ -5415,7 +5415,6 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   p?.vectorUrl && (
                     p.url === imageUrl
                     || p.base64 === imageUrl
-                    || (title && p.title === title)
                   )
                 ));
                 const resolvedVectorUrl = editablePlotMetadata?.vectorUrl
@@ -8469,10 +8468,16 @@ function App() {
         || prev.analysisCacheToken
         || ''
       );
-      if (prev.url === refreshedUrl && prev.analysisCacheToken === nextCacheToken) return prev;
+      const nextVectorUrl = String(
+        refreshedResult?.image_svg
+        || refreshedResult?.[`${safeTargetPlotKey}_svg`]
+        || ''
+      ).trim();
+      if (prev.url === refreshedUrl && prev.analysisCacheToken === nextCacheToken && prev.vectorUrl === nextVectorUrl) return prev;
       return {
         ...prev,
         url: refreshedUrl,
+        vectorUrl: nextVectorUrl,
         analysisCacheToken: nextCacheToken
       };
     });
@@ -11091,8 +11096,9 @@ function App() {
     setSelectedImage((prev) => {
       if (!prev) return prev;
       if (expectedCurrentUrl && String(prev.url || '') !== expectedCurrentUrl) return prev;
-      if (prev.url === refreshedUrl) return prev;
-      return { ...prev, url: refreshedUrl };
+      const nextVectorUrl = String(result?.image_svg || '').trim();
+      if (prev.url === refreshedUrl && (!nextVectorUrl || prev.vectorUrl === nextVectorUrl)) return prev;
+      return { ...prev, url: refreshedUrl, vectorUrl: nextVectorUrl };
     });
   }, [result, selectedImage, resolveFullscreenImageFromResult]);
 
@@ -55535,15 +55541,13 @@ except Exception as _ngr_error:
             entry?.vectorUrl && (
               entry.url === selectedUrl
               || entry.base64 === selectedUrl
-              || (selectedImage?.title && entry.title === selectedImage.title)
             )
           ));
           const matchedAnalysis = analysisResults.find((entry) => (
             String(entry?.id || '').trim() === String(selectedImage?.analysisResultId || '').trim()
           ))?.data || result || null;
-          const fallbackVectorUrl = selectedImage?.vectorUrl
+          const fallbackVectorUrl = (selectedImage?.vectorUrl !== undefined ? selectedImage.vectorUrl : '')
             || matchedPlot?.vectorUrl
-            || matchedAnalysis?.image_svg
             || '';
           return {
             ...selectedImage,

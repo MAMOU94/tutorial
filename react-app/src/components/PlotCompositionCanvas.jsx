@@ -87,11 +87,18 @@ const DATA_SCIENCE_ELEMENTS = [
   { label: 'Panel B', kind: 'panel', value: 'B' },
   { label: 'Panel C', kind: 'panel', value: 'C' },
   { label: 'Panel D', kind: 'panel', value: 'D' },
+  { label: 'Panel E', kind: 'panel', value: 'E' },
+  { label: 'Panel F', kind: 'panel', value: 'F' },
   { label: 'Significant *', kind: 'sig', value: '*' },
   { label: 'Significant **', kind: 'sig', value: '**' },
   { label: 'Significant ***', kind: 'sig', value: '***' },
   { label: 'Not sig (ns)', kind: 'sig', value: 'ns' },
   { label: 'p < 0.05', kind: 'sig', value: 'p < 0.05' },
+  { label: 'p < 0.01', kind: 'sig', value: 'p < 0.01' },
+  { label: 'p < 0.001', kind: 'sig', value: 'p < 0.001' },
+  { label: 'FDR < 0.05', kind: 'sig', value: 'FDR < 0.05' },
+  { label: 'log₂FC ≥ 1', kind: 'sig', value: 'log₂FC ≥ 1' },
+  { label: 'Sample size (n)', kind: 'sig', value: 'n = 0' },
   // Graph legends
   { label: 'Boxplot', kind: 'legend', symbol: 'boxplot', color: '#2563eb', value: 'Boxplot' },
   { label: 'Violin plot', kind: 'legend', symbol: 'violin', color: '#7c3aed', value: 'Violin plot' },
@@ -103,6 +110,12 @@ const DATA_SCIENCE_ELEMENTS = [
   { label: 'Area chart', kind: 'legend', symbol: 'area', color: '#059669', value: 'Area chart' },
   { label: 'Density curve', kind: 'legend', symbol: 'density', color: '#7c3aed', value: 'Density curve' },
   { label: 'Heatmap', kind: 'legend', symbol: 'heatmap', color: '#ef4444', value: 'Heatmap' },
+  { label: 'ROC curve', kind: 'legend', symbol: 'roc', color: '#2563eb', value: 'ROC curve' },
+  { label: 'Random (AUC=0.5)', kind: 'legend', symbol: 'dashed', color: '#71717a', value: 'Random (AUC = 0.5)' },
+  { label: 'Survival curve', kind: 'legend', symbol: 'survival', color: '#059669', value: 'Survival curve' },
+  { label: 'Censored event', kind: 'legend', symbol: 'censor', color: '#111827', value: 'Censored' },
+  { label: 'Peak / Signal', kind: 'legend', symbol: 'peak', color: '#0ea5e9', value: 'Signal peak' },
+  { label: 'Cluster', kind: 'legend', symbol: 'cluster', color: '#7c3aed', value: 'Cluster' },
   // Statistics legends
   { label: 'Mean', kind: 'legend', symbol: 'mean', color: '#ef4444', value: 'Mean' },
   { label: 'Median', kind: 'legend', symbol: 'median', color: '#111827', value: 'Median' },
@@ -110,17 +123,30 @@ const DATA_SCIENCE_ELEMENTS = [
   { label: 'Mean ± SEM', kind: 'legend', symbol: 'ci', color: '#059669', value: 'Mean ± SEM' },
   { label: '95% CI', kind: 'legend', symbol: 'ci', color: '#7c3aed', value: '95% CI' },
   { label: 'Confidence band', kind: 'legend', symbol: 'bar', color: '#93c5fd', value: 'Confidence band' },
-  { label: 'IQR', kind: 'legend', symbol: 'boxplot', color: '#71717a', value: 'IQR' },
+  { label: 'IQR (Q1–Q3)', kind: 'legend', symbol: 'boxplot', color: '#71717a', value: 'IQR (Q1–Q3)' },
+  { label: 'Whiskers (1.5×IQR)', kind: 'legend', symbol: 'whisker', color: '#52525b', value: '1.5×IQR whiskers' },
   { label: 'Outlier', kind: 'legend', symbol: 'outlier', color: '#ef4444', value: 'Outlier' },
   { label: 'Regression line', kind: 'legend', symbol: 'regression', color: '#d97706', value: 'Regression line' },
-  { label: 'Sample size (n)', kind: 'sig', value: 'n = 0' },
-  // Common biological / comparison legends
+  { label: 'Correlation (r)', kind: 'legend', symbol: 'line', color: '#0ea5e9', value: 'r = 0.00' },
+  // Biological / Omics / Experimental Groups
   { label: 'Up-regulated ▲', kind: 'legend', symbol: 'triangle', color: '#ef4444', value: 'Up-regulated' },
   { label: 'Down-regulated ▼', kind: 'legend', symbol: 'tri-down', color: '#2563eb', value: 'Down-regulated' },
   { label: 'Unchanged ●', kind: 'legend', symbol: 'dot', color: '#71717a', value: 'Not significant' },
+  { label: 'Enriched pathway', kind: 'legend', symbol: 'dot', color: '#f97316', value: 'Enriched pathway' },
+  { label: 'Gene / Feature', kind: 'legend', symbol: 'diamond', color: '#06b6d4', value: 'Gene / Feature' },
+  { label: 'Fold change cutoff', kind: 'legend', symbol: 'dashed', color: '#ef4444', value: 'FC cutoff' },
+  { label: 'Threshold ╌', kind: 'legend', symbol: 'dashed', color: '#71717a', value: 'Cutoff' },
   { label: 'Control ■', kind: 'legend', symbol: 'square', color: '#111827', value: 'Control' },
   { label: 'Treated ◆', kind: 'legend', symbol: 'diamond', color: '#059669', value: 'Treated' },
-  { label: 'Threshold ╌', kind: 'legend', symbol: 'dashed', color: '#71717a', value: 'Cutoff' },
+  { label: 'Vehicle / Placebo', kind: 'legend', symbol: 'hollow-square', color: '#71717a', value: 'Vehicle' },
+  { label: 'Baseline (t=0)', kind: 'legend', symbol: 'hollow-dot', color: '#52525b', value: 'Baseline (t=0)' },
+  { label: 'Low dose', kind: 'legend', symbol: 'dot', color: '#38bdf8', value: 'Low dose' },
+  { label: 'High dose', kind: 'legend', symbol: 'dot', color: '#1d4ed8', value: 'High dose' },
+  { label: 'Positive control', kind: 'legend', symbol: 'square', color: '#059669', value: 'Positive control' },
+  { label: 'Negative control', kind: 'legend', symbol: 'square', color: '#a1a1aa', value: 'Negative control' },
+  { label: 'Replicate', kind: 'legend', symbol: 'hollow-dot', color: '#2563eb', value: 'Replicate' },
+  { label: 'Reference group', kind: 'legend', symbol: 'square', color: '#475569', value: 'Reference' },
+  // Arrows, brackets & scales
   { label: 'Arrow →', kind: 'legend', symbol: 'arrow', color: '#111827', value: 'Shift' },
   { label: 'Double arrow ↔', kind: 'legend', symbol: 'double-arrow', color: '#111827', value: 'Range' },
   { label: 'Bracket ⊓', kind: 'legend', symbol: 'bracket', color: '#111827', value: 'p < 0.05' },
@@ -267,6 +293,46 @@ const renderLegendSymbolSvg = (symbol, color, cx, cy, size = 14) => {
       </g>
     );
   }
+  if (symbol === 'roc') {
+    return (
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <line x1={cx - 7} y1={cy + 6} x2={cx + 7} y2={cy - 6} stroke="#94a3b8" strokeWidth="1.2" strokeDasharray="2 2" />
+        <path d={`M${cx - 7} ${cy + 6} Q${cx - 6} ${cy - 5} ${cx + 7} ${cy - 6}`} stroke={color} strokeWidth="2.1" />
+      </g>
+    );
+  }
+  if (symbol === 'survival') {
+    return <path d={`M${cx - 8} ${cy - 5} H${cx - 3} V${cy - 1} H${cx + 2} V${cy + 3} H${cx + 8}`} fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />;
+  }
+  if (symbol === 'censor') {
+    return (
+      <g stroke={color} strokeWidth="2" strokeLinecap="round">
+        <line x1={cx - 7} y1={cy} x2={cx + 7} y2={cy} />
+        <line x1={cx} y1={cy - 4.5} x2={cx} y2={cy + 4.5} />
+      </g>
+    );
+  }
+  if (symbol === 'peak') {
+    return <path d={`M${cx - 8} ${cy + 5} L${cx - 3} ${cy + 5} L${cx} ${cy - 6} L${cx + 3} ${cy + 5} L${cx + 8} ${cy + 5}`} fill={color} fillOpacity="0.3" stroke={color} strokeWidth="1.8" strokeLinejoin="round" />;
+  }
+  if (symbol === 'cluster') {
+    return (
+      <g fill={color}>
+        <circle cx={cx - 4} cy={cy - 2.5} r="2.6" />
+        <circle cx={cx + 3.5} cy={cy - 1.5} r="2.4" />
+        <circle cx={cx - 0.5} cy={cy + 3.5} r="2.5" />
+      </g>
+    );
+  }
+  if (symbol === 'whisker') {
+    return (
+      <g stroke={color} strokeWidth="1.8" strokeLinecap="round">
+        <line x1={cx - 6} y1={cy} x2={cx + 6} y2={cy} />
+        <line x1={cx - 6} y1={cy - 4} x2={cx - 6} y2={cy + 4} />
+        <line x1={cx + 6} y1={cy - 4} x2={cx + 6} y2={cy + 4} />
+      </g>
+    );
+  }
   return <circle cx={cx} cy={cy} r={half} fill={color} />;
 };
 
@@ -350,6 +416,24 @@ const getLegendSymbolXml = (symbol, color, cx, cy, size = 14) => {
   }
   if (symbol === 'heatmap') {
     return `<g><rect x="${cx - 7}" y="${cy - 6}" width="4.4" height="5.6" fill="${safeColor}" fill-opacity="0.35"/><rect x="${cx - 2.2}" y="${cy - 6}" width="4.4" height="5.6" fill="${safeColor}" fill-opacity="0.7"/><rect x="${cx + 2.6}" y="${cy - 6}" width="4.4" height="5.6" fill="${safeColor}"/><rect x="${cx - 7}" y="${cy + 0.2}" width="4.4" height="5.6" fill="${safeColor}" fill-opacity="0.8"/><rect x="${cx - 2.2}" y="${cy + 0.2}" width="4.4" height="5.6" fill="${safeColor}" fill-opacity="0.25"/><rect x="${cx + 2.6}" y="${cy + 0.2}" width="4.4" height="5.6" fill="${safeColor}" fill-opacity="0.6"/></g>`;
+  }
+  if (symbol === 'roc') {
+    return `<g fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="${cx - 7}" y1="${cy + 6}" x2="${cx + 7}" y2="${cy - 6}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2 2"/><path d="M${cx - 7} ${cy + 6} Q${cx - 6} ${cy - 5} ${cx + 7} ${cy - 6}" stroke="${safeColor}" stroke-width="2.1"/></g>`;
+  }
+  if (symbol === 'survival') {
+    return `<path d="M${cx - 8} ${cy - 5} H${cx - 3} V${cy - 1} H${cx + 2} V${cy + 3} H${cx + 8}" fill="none" stroke="${safeColor}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  if (symbol === 'censor') {
+    return `<g stroke="${safeColor}" stroke-width="2" stroke-linecap="round"><line x1="${cx - 7}" y1="${cy}" x2="${cx + 7}" y2="${cy}"/><line x1="${cx}" y1="${cy - 4.5}" x2="${cx}" y2="${cy + 4.5}"/></g>`;
+  }
+  if (symbol === 'peak') {
+    return `<path d="M${cx - 8} ${cy + 5} L${cx - 3} ${cy + 5} L${cx} ${cy - 6} L${cx + 3} ${cy + 5} L${cx + 8} ${cy + 5}" fill="${safeColor}" fill-opacity="0.3" stroke="${safeColor}" stroke-width="1.8" stroke-linejoin="round"/>`;
+  }
+  if (symbol === 'cluster') {
+    return `<g fill="${safeColor}"><circle cx="${cx - 4}" cy="${cy - 2.5}" r="2.6"/><circle cx="${cx + 3.5}" cy="${cy - 1.5}" r="2.4"/><circle cx="${cx - 0.5}" cy="${cy + 3.5}" r="2.5"/></g>`;
+  }
+  if (symbol === 'whisker') {
+    return `<g stroke="${safeColor}" stroke-width="1.8" stroke-linecap="round"><line x1="${cx - 6}" y1="${cy}" x2="${cx + 6}" y2="${cy}"/><line x1="${cx - 6}" y1="${cy - 4}" x2="${cx - 6}" y2="${cy + 4}"/><line x1="${cx + 6}" y1="${cy - 4}" x2="${cx + 6}" y2="${cy + 4}"/></g>`;
   }
   return `<circle cx="${cx}" cy="${cy}" r="${half}" fill="${safeColor}"/>`;
 };
@@ -1009,7 +1093,15 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     const list = type === 'plot' ? placedPlots : (type === 'note' ? notes : legends);
     const item = list.find((entry) => entry.id === id);
     if (!item) return;
-    setDragging({ type, id, offsetX: point.x - item.x, offsetY: point.y - item.y });
+    setDragging({
+      type,
+      id,
+      offsetX: point.x - item.x,
+      offsetY: point.y - item.y,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      moved: false
+    });
     if (type === 'plot') {
       setSelectedNoteId('');
       setSelectedLegendId('');
@@ -1100,6 +1192,14 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
 
   const moveDrag = (event) => {
     if (!dragging) return;
+    if (
+      dragging.type === 'legend'
+      && !dragging.moved
+      && (Math.abs(event.clientX - (dragging.startClientX ?? event.clientX)) > 3
+        || Math.abs(event.clientY - (dragging.startClientY ?? event.clientY)) > 3)
+    ) {
+      dragging.moved = true;
+    }
     const point = getCanvasPoint(event);
 
     // Canva-style 4-corner proportional / free resize for plots & images
@@ -1220,7 +1320,20 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
     else setLegends(update);
   };
 
-  const stopDrag = () => {
+  const stopDrag = (event) => {
+    if (dragging?.type === 'legend' && !dragging.moved && event) {
+      const movedDist = Math.hypot(
+        event.clientX - (dragging.startClientX ?? event.clientX),
+        event.clientY - (dragging.startClientY ?? event.clientY)
+      );
+      if (movedDist <= 4) {
+        setLegendColorPalette({
+          id: dragging.id,
+          x: Math.max(8, Math.min(window.innerWidth - 208, event.clientX)),
+          y: Math.max(8, Math.min(window.innerHeight - 110, event.clientY + 12))
+        });
+      }
+    }
     setDragging(null);
     setAlignmentGuides({ vertical: [], horizontal: [] });
   };
@@ -1356,8 +1469,11 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         event.target.value = '';
       }} />
 
-      {/* ═══ TOP BAR (terminal dark, tools right, no duplicate title/close) ═══ */}
-      <header className="flex h-[42px] shrink-0 items-center justify-end gap-2 border-b border-[#242428] bg-[#181818] px-3">
+      {/* ═══ TOP HEADERS + CORNER APPLY SLOT ═══ */}
+      <div className="flex shrink-0 items-stretch border-b border-[#242428] bg-[#181818]">
+      <div className="flex min-w-0 flex-1 flex-col">
+      {/* ═══ TOP BAR (terminal dark, Export SVG aligned with toolbar right edge) ═══ */}
+      <header className={`flex h-[42px] shrink-0 items-center justify-end gap-2 bg-[#181818] px-3 ${!isExportPreview ? 'border-b border-[#242428]' : ''}`}>
         <div className="flex items-center gap-2">
           <label className="flex h-[28px] items-center gap-1 rounded-[5px] border border-[#2a2a2e] bg-[#121214] px-2 text-[10px] font-medium text-[#8a8a92]">
             <span className="uppercase tracking-wider text-[#71717a]">Canvas</span>
@@ -1419,7 +1535,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
           <button
             type="button"
             onClick={downloadSvg}
-            className="inline-flex h-[28px] items-center gap-1.5 rounded-[5px] border border-[#3f3f46] bg-[#e4e4e7] px-3 text-[11.5px] font-semibold text-[#111113] transition-colors hover:bg-white"
+            className="inline-flex h-[28px] shrink-0 items-center gap-1.5 rounded-[5px] border border-[#3f3f46] bg-[#e4e4e7] px-3 text-[11.5px] font-semibold text-[#111113] transition-colors hover:bg-white"
             title="Export combined figure as SVG"
           >
             <Download size={13} />
@@ -1433,7 +1549,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         <div
           role="toolbar"
           aria-label="Canvas operations toolbar"
-          className="plot-editor-toolbar-scroll flex h-[42px] shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto whitespace-nowrap border-b border-[#222226] bg-[#181818] px-3"
+          className="plot-editor-toolbar-scroll flex h-[42px] shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto whitespace-nowrap bg-[#181818] px-3"
         >
           {/* Insert controls (always available) */}
           <CombineListSelect
@@ -1890,20 +2006,27 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             </button>
             </div>
           </div>
+        </div>
+      )}
+      </div>
+      {rightSidebar && (
+        <div className="flex w-[80px] shrink-0 items-center justify-center border-l border-[#242428] bg-[#181818]">
           {typeof onApplyPreview === 'function' && (
             <button
               type="button"
               onClick={onApplyPreview}
               disabled={isApplyingPreview}
-              className="ml-auto inline-flex h-[28px] shrink-0 items-center gap-1.5 rounded-[5px] bg-transparent px-2.5 text-[11.5px] font-medium text-[#d4d4d8] transition-colors hover:bg-[#242429] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+              aria-label="Apply plot editor changes"
               title={isApplyingPreview ? 'Applying changes' : 'Apply plot editor changes'}
+              className={`flex h-full w-full flex-col items-center justify-center gap-1.5 px-1 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${isApplyingPreview ? 'bg-white/[0.12] text-cyan-400' : 'bg-transparent text-[#d4d4d8] hover:bg-white/[0.06] hover:text-white'}`}
             >
-              {isApplyingPreview ? <RefreshCw size={12} className="animate-spin" /> : <Play size={12} />}
-              <span>Apply</span>
+              {isApplyingPreview ? <RefreshCw size={20} className="animate-spin" /> : <Play size={20} />}
+              <span className="text-[10.5px] font-semibold leading-none">Apply</span>
             </button>
           )}
         </div>
       )}
+      </div>
 
       {/* ═══ CENTERED CANVA-STYLE ARTBOARD WORKSPACE (+ OPTIONAL RIGHT TOOL SIDEBAR BELOW ALL HEADERS) ═══ */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
