@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import InlineSvgPlot, {
   clearSvgElementOutline,
   encodeSvgToDataUrl,
@@ -22,12 +23,14 @@ import {
   Copy,
   Download,
   Eye,
+  GripVertical,
   Italic,
-  Layers,
   Lock,
   Minus,
   Move,
+  Play,
   Plus,
+  RefreshCw,
   Trash2,
   Scissors,
   Type,
@@ -49,6 +52,11 @@ const TEXT_FONT_OPTIONS = [
 const TEXT_COLOR_SWATCHES = ['#111827', '#ffffff', '#ef4444', '#2563eb', '#059669', '#d97706', '#7c3aed'];
 const TEXT_BG_SWATCHES = ['transparent', '#ffffff', '#fef3c7', '#dbeafe', '#dcfce7', '#fce7f3', '#18181b'];
 const LEGEND_COLOR_SWATCHES = ['#2563eb', '#ef4444', '#059669', '#d97706', '#7c3aed', '#111827', '#71717a'];
+const LEGEND_PALETTE_SWATCHES = [
+  '#111827', '#52525b', '#71717a', '#a1a1aa', '#ffffff',
+  '#ef4444', '#f97316', '#d97706', '#eab308',
+  '#22c55e', '#059669', '#06b6d4', '#2563eb', '#4f46e5', '#7c3aed', '#ec4899'
+];
 const LEGEND_SYMBOLS = [
   { id: 'dot', label: 'Circle', glyph: '●' },
   { id: 'hollow-dot', label: 'Hollow circle', glyph: '○' },
@@ -65,10 +73,16 @@ const LEGEND_SYMBOLS = [
   { id: 'arrow', label: 'Arrow', glyph: '→' },
   { id: 'double-arrow', label: 'Double arrow', glyph: '↔' },
   { id: 'bracket', label: 'Bracket', glyph: '⊓' },
-  { id: 'bar', label: 'Color bar', glyph: '▬' }
+  { id: 'bar', label: 'Color bar', glyph: '▬' },
+  { id: 'mean', label: 'Mean', glyph: '◇' },
+  { id: 'median', label: 'Median', glyph: '―' },
+  { id: 'ci', label: 'Confidence interval', glyph: 'I' },
+  { id: 'outlier', label: 'Outlier', glyph: '⊙' },
+  { id: 'regression', label: 'Regression line', glyph: '╱' }
 ];
 
 const DATA_SCIENCE_ELEMENTS = [
+  // Panel & Significance annotations
   { label: 'Panel A', kind: 'panel', value: 'A' },
   { label: 'Panel B', kind: 'panel', value: 'B' },
   { label: 'Panel C', kind: 'panel', value: 'C' },
@@ -78,6 +92,29 @@ const DATA_SCIENCE_ELEMENTS = [
   { label: 'Significant ***', kind: 'sig', value: '***' },
   { label: 'Not sig (ns)', kind: 'sig', value: 'ns' },
   { label: 'p < 0.05', kind: 'sig', value: 'p < 0.05' },
+  // Graph legends
+  { label: 'Boxplot', kind: 'legend', symbol: 'boxplot', color: '#2563eb', value: 'Boxplot' },
+  { label: 'Violin plot', kind: 'legend', symbol: 'violin', color: '#7c3aed', value: 'Violin plot' },
+  { label: 'Scatter points', kind: 'legend', symbol: 'dot', color: '#2563eb', value: 'Scatter points' },
+  { label: 'Bar chart', kind: 'legend', symbol: 'bar', color: '#059669', value: 'Bar chart' },
+  { label: 'Line plot', kind: 'legend', symbol: 'line', color: '#2563eb', value: 'Line plot' },
+  { label: 'Error bar', kind: 'legend', symbol: 'ci', color: '#111827', value: 'Error bar' },
+  { label: 'Histogram', kind: 'legend', symbol: 'histogram', color: '#0ea5e9', value: 'Histogram' },
+  { label: 'Area chart', kind: 'legend', symbol: 'area', color: '#059669', value: 'Area chart' },
+  { label: 'Density curve', kind: 'legend', symbol: 'density', color: '#7c3aed', value: 'Density curve' },
+  { label: 'Heatmap', kind: 'legend', symbol: 'heatmap', color: '#ef4444', value: 'Heatmap' },
+  // Statistics legends
+  { label: 'Mean', kind: 'legend', symbol: 'mean', color: '#ef4444', value: 'Mean' },
+  { label: 'Median', kind: 'legend', symbol: 'median', color: '#111827', value: 'Median' },
+  { label: 'Mean ± SD', kind: 'legend', symbol: 'ci', color: '#2563eb', value: 'Mean ± SD' },
+  { label: 'Mean ± SEM', kind: 'legend', symbol: 'ci', color: '#059669', value: 'Mean ± SEM' },
+  { label: '95% CI', kind: 'legend', symbol: 'ci', color: '#7c3aed', value: '95% CI' },
+  { label: 'Confidence band', kind: 'legend', symbol: 'bar', color: '#93c5fd', value: 'Confidence band' },
+  { label: 'IQR', kind: 'legend', symbol: 'boxplot', color: '#71717a', value: 'IQR' },
+  { label: 'Outlier', kind: 'legend', symbol: 'outlier', color: '#ef4444', value: 'Outlier' },
+  { label: 'Regression line', kind: 'legend', symbol: 'regression', color: '#d97706', value: 'Regression line' },
+  { label: 'Sample size (n)', kind: 'sig', value: 'n = 0' },
+  // Common biological / comparison legends
   { label: 'Up-regulated ▲', kind: 'legend', symbol: 'triangle', color: '#ef4444', value: 'Up-regulated' },
   { label: 'Down-regulated ▼', kind: 'legend', symbol: 'tri-down', color: '#2563eb', value: 'Down-regulated' },
   { label: 'Unchanged ●', kind: 'legend', symbol: 'dot', color: '#71717a', value: 'Not significant' },
@@ -148,6 +185,88 @@ const renderLegendSymbolSvg = (symbol, color, cx, cy, size = 14) => {
   if (symbol === 'bar') {
     return <rect x={cx - half - 4} y={cy - 4.5} width={size + 8} height="9" rx="2" fill={color} />;
   }
+  if (symbol === 'mean') {
+    return (
+      <g>
+        <polygon points={`${cx},${cy - half} ${cx + half},${cy} ${cx},${cy + half} ${cx - half},${cy}`} fill={color} />
+        <circle cx={cx} cy={cy} r={1.7} fill="#ffffff" />
+      </g>
+    );
+  }
+  if (symbol === 'median') {
+    return (
+      <g>
+        <line x1={cx - half - 3} y1={cy} x2={cx + half + 3} y2={cy} stroke={color} strokeWidth="3.2" strokeLinecap="round" />
+      </g>
+    );
+  }
+  if (symbol === 'ci') {
+    return (
+      <g stroke={color} strokeWidth="2.1" strokeLinecap="round">
+        <line x1={cx} y1={cy - half - 1} x2={cx} y2={cy + half + 1} />
+        <line x1={cx - 4.5} y1={cy - half - 1} x2={cx + 4.5} y2={cy - half - 1} />
+        <line x1={cx - 4.5} y1={cy + half + 1} x2={cx + 4.5} y2={cy + half + 1} />
+        <circle cx={cx} cy={cy} r="2.2" fill={color} stroke="none" />
+      </g>
+    );
+  }
+  if (symbol === 'outlier') {
+    return (
+      <g>
+        <circle cx={cx} cy={cy} r={half} fill="none" stroke={color} strokeWidth="1.9" />
+        <circle cx={cx} cy={cy} r={2.2} fill={color} />
+      </g>
+    );
+  }
+  if (symbol === 'regression') {
+    return (
+      <g stroke={color} strokeWidth="2.6" strokeLinecap="round">
+        <line x1={cx - half - 3} y1={cy + half - 1} x2={cx + half + 3} y2={cy - half + 1} />
+      </g>
+    );
+  }
+  if (symbol === 'boxplot') {
+    return (
+      <g stroke={color} strokeWidth="1.6" fill="none">
+        <line x1={cx} y1={cy - half - 1} x2={cx} y2={cy - 3} />
+        <line x1={cx} y1={cy + 3} x2={cx} y2={cy + half + 1} />
+        <line x1={cx - 3} y1={cy - half - 1} x2={cx + 3} y2={cy - half - 1} />
+        <line x1={cx - 3} y1={cy + half + 1} x2={cx + 3} y2={cy + half + 1} />
+        <rect x={cx - 4.5} y={cy - 3.5} width="9" height="7" fill={color} fillOpacity="0.28" stroke={color} />
+        <line x1={cx - 4.5} y1={cy} x2={cx + 4.5} y2={cy} strokeWidth="2" />
+      </g>
+    );
+  }
+  if (symbol === 'violin') {
+    return <path d={`M${cx} ${cy - half - 1} C${cx + 6} ${cy - 3} ${cx + 6} ${cy + 3} ${cx} ${cy + half + 1} C${cx - 6} ${cy + 3} ${cx - 6} ${cy - 3} ${cx} ${cy - half - 1} Z`} fill={color} fillOpacity="0.4" stroke={color} strokeWidth="1.5" />;
+  }
+  if (symbol === 'histogram') {
+    return (
+      <g fill={color}>
+        <rect x={cx - 7} y={cy + 1} width="3.8" height="6" />
+        <rect x={cx - 2.2} y={cy - 6} width="4.4" height="13" />
+        <rect x={cx + 3.2} y={cy - 2} width="3.8" height="9" />
+      </g>
+    );
+  }
+  if (symbol === 'area') {
+    return <path d={`M${cx - 8} ${cy + 6} L${cx - 4} ${cy - 2} L${cx + 1} ${cy + 1} L${cx + 8} ${cy - 6} L${cx + 8} ${cy + 6} Z`} fill={color} fillOpacity="0.42" stroke={color} strokeWidth="1.5" strokeLinejoin="round" />;
+  }
+  if (symbol === 'density') {
+    return <path d={`M${cx - 8} ${cy + 5} C${cx - 4} ${cy + 5} ${cx - 3} ${cy - 6} ${cx} ${cy - 6} C${cx + 3} ${cy - 6} ${cx + 4} ${cy + 5} ${cx + 8} ${cy + 5}`} fill={color} fillOpacity="0.28" stroke={color} strokeWidth="1.8" strokeLinecap="round" />;
+  }
+  if (symbol === 'heatmap') {
+    return (
+      <g>
+        <rect x={cx - 7} y={cy - 6} width="4.4" height="5.6" fill={color} fillOpacity="0.35" />
+        <rect x={cx - 2.2} y={cy - 6} width="4.4" height="5.6" fill={color} fillOpacity="0.7" />
+        <rect x={cx + 2.6} y={cy - 6} width="4.4" height="5.6" fill={color} />
+        <rect x={cx - 7} y={cy + 0.2} width="4.4" height="5.6" fill={color} fillOpacity="0.8" />
+        <rect x={cx - 2.2} y={cy + 0.2} width="4.4" height="5.6" fill={color} fillOpacity="0.25" />
+        <rect x={cx + 2.6} y={cy + 0.2} width="4.4" height="5.6" fill={color} fillOpacity="0.6" />
+      </g>
+    );
+  }
   return <circle cx={cx} cy={cy} r={half} fill={color} />;
 };
 
@@ -199,6 +318,39 @@ const getLegendSymbolXml = (symbol, color, cx, cy, size = 14) => {
   if (symbol === 'bar') {
     return `<rect x="${cx - half - 4}" y="${cy - 4.5}" width="${size + 8}" height="9" rx="2" fill="${safeColor}"/>`;
   }
+  if (symbol === 'mean') {
+    return `<g><polygon points="${cx},${cy - half} ${cx + half},${cy} ${cx},${cy + half} ${cx - half},${cy}" fill="${safeColor}"/><circle cx="${cx}" cy="${cy}" r="1.7" fill="#ffffff"/></g>`;
+  }
+  if (symbol === 'median') {
+    return `<line x1="${cx - half - 3}" y1="${cy}" x2="${cx + half + 3}" y2="${cy}" stroke="${safeColor}" stroke-width="3.2" stroke-linecap="round"/>`;
+  }
+  if (symbol === 'ci') {
+    return `<g stroke="${safeColor}" stroke-width="2.1" stroke-linecap="round"><line x1="${cx}" y1="${cy - half - 1}" x2="${cx}" y2="${cy + half + 1}"/><line x1="${cx - 4.5}" y1="${cy - half - 1}" x2="${cx + 4.5}" y2="${cy - half - 1}"/><line x1="${cx - 4.5}" y1="${cy + half + 1}" x2="${cx + 4.5}" y2="${cy + half + 1}"/><circle cx="${cx}" cy="${cy}" r="2.2" fill="${safeColor}" stroke="none"/></g>`;
+  }
+  if (symbol === 'outlier') {
+    return `<g><circle cx="${cx}" cy="${cy}" r="${half}" fill="none" stroke="${safeColor}" stroke-width="1.9"/><circle cx="${cx}" cy="${cy}" r="2.2" fill="${safeColor}"/></g>`;
+  }
+  if (symbol === 'regression') {
+    return `<line x1="${cx - half - 3}" y1="${cy + half - 1}" x2="${cx + half + 3}" y2="${cy - half + 1}" stroke="${safeColor}" stroke-width="2.6" stroke-linecap="round"/>`;
+  }
+  if (symbol === 'boxplot') {
+    return `<g stroke="${safeColor}" stroke-width="1.6" fill="none"><line x1="${cx}" y1="${cy - half - 1}" x2="${cx}" y2="${cy - 3}"/><line x1="${cx}" y1="${cy + 3}" x2="${cx}" y2="${cy + half + 1}"/><line x1="${cx - 3}" y1="${cy - half - 1}" x2="${cx + 3}" y2="${cy - half - 1}"/><line x1="${cx - 3}" y1="${cy + half + 1}" x2="${cx + 3}" y2="${cy + half + 1}"/><rect x="${cx - 4.5}" y="${cy - 3.5}" width="9" height="7" fill="${safeColor}" fill-opacity="0.28" stroke="${safeColor}"/><line x1="${cx - 4.5}" y1="${cy}" x2="${cx + 4.5}" y2="${cy}" stroke-width="2"/></g>`;
+  }
+  if (symbol === 'violin') {
+    return `<path d="M${cx} ${cy - half - 1} C${cx + 6} ${cy - 3} ${cx + 6} ${cy + 3} ${cx} ${cy + half + 1} C${cx - 6} ${cy + 3} ${cx - 6} ${cy - 3} ${cx} ${cy - half - 1} Z" fill="${safeColor}" fill-opacity="0.4" stroke="${safeColor}" stroke-width="1.5"/>`;
+  }
+  if (symbol === 'histogram') {
+    return `<g fill="${safeColor}"><rect x="${cx - 7}" y="${cy + 1}" width="3.8" height="6"/><rect x="${cx - 2.2}" y="${cy - 6}" width="4.4" height="13"/><rect x="${cx + 3.2}" y="${cy - 2}" width="3.8" height="9"/></g>`;
+  }
+  if (symbol === 'area') {
+    return `<path d="M${cx - 8} ${cy + 6} L${cx - 4} ${cy - 2} L${cx + 1} ${cy + 1} L${cx + 8} ${cy - 6} L${cx + 8} ${cy + 6} Z" fill="${safeColor}" fill-opacity="0.42" stroke="${safeColor}" stroke-width="1.5" stroke-linejoin="round"/>`;
+  }
+  if (symbol === 'density') {
+    return `<path d="M${cx - 8} ${cy + 5} C${cx - 4} ${cy + 5} ${cx - 3} ${cy - 6} ${cx} ${cy - 6} C${cx + 3} ${cy - 6} ${cx + 4} ${cy + 5} ${cx + 8} ${cy + 5}" fill="${safeColor}" fill-opacity="0.28" stroke="${safeColor}" stroke-width="1.8" stroke-linecap="round"/>`;
+  }
+  if (symbol === 'heatmap') {
+    return `<g><rect x="${cx - 7}" y="${cy - 6}" width="4.4" height="5.6" fill="${safeColor}" fill-opacity="0.35"/><rect x="${cx - 2.2}" y="${cy - 6}" width="4.4" height="5.6" fill="${safeColor}" fill-opacity="0.7"/><rect x="${cx + 2.6}" y="${cy - 6}" width="4.4" height="5.6" fill="${safeColor}"/><rect x="${cx - 7}" y="${cy + 0.2}" width="4.4" height="5.6" fill="${safeColor}" fill-opacity="0.8"/><rect x="${cx - 2.2}" y="${cy + 0.2}" width="4.4" height="5.6" fill="${safeColor}" fill-opacity="0.25"/><rect x="${cx + 2.6}" y="${cy + 0.2}" width="4.4" height="5.6" fill="${safeColor}" fill-opacity="0.6"/></g>`;
+  }
   return `<circle cx="${cx}" cy="${cy}" r="${half}" fill="${safeColor}"/>`;
 };
 
@@ -239,29 +391,55 @@ const wrapNoteLines = (value, maxWidth = 240, fontSize = 20) => {
   });
 };
 
-const CombineListSelect = ({ value, options, onChange, placeholder, label, className = '' }) => {
+const CombineListSelect = ({ value, options, onChange, placeholder, label, className = '', onOptionColorChange = null }) => {
   const [isOpen, setIsOpen] = useState(false);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
+  const menuRef = useRef(null);
   const optionRefs = useRef([]);
+  const [menuStyle, setMenuStyle] = useState(null);
   const selected = options.find((option) => option.value === value);
 
+  const updateMenuPosition = () => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.max(rect.width, 160);
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left));
+    setMenuStyle({
+      position: 'fixed',
+      top: Math.round(rect.bottom + 4),
+      left: Math.round(left),
+      width: Math.round(width),
+      zIndex: 9999
+    });
+  };
+
   useEffect(() => {
+    if (!isOpen) return undefined;
+    updateMenuPosition();
     const closeOnOutsideClick = (event) => {
-      if (!rootRef.current?.contains(event.target)) setIsOpen(false);
+      if (!rootRef.current?.contains(event.target) && !menuRef.current?.contains(event.target)) {
+        setIsOpen(false);
+      }
     };
     const closeOnEscape = (event) => {
       if (event.key !== 'Escape') return;
       setIsOpen(false);
       triggerRef.current?.focus();
     };
+    const handleScrollOrResize = () => updateMenuPosition();
     document.addEventListener('mousedown', closeOnOutsideClick);
     document.addEventListener('keydown', closeOnEscape);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
     return () => {
       document.removeEventListener('mousedown', closeOnOutsideClick);
       document.removeEventListener('keydown', closeOnEscape);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
     };
-  }, []);
+  }, [isOpen]);
 
   const focusOption = (index) => {
     const targetIndex = (index + options.length) % options.length;
@@ -269,7 +447,7 @@ const CombineListSelect = ({ value, options, onChange, placeholder, label, class
   };
 
   return (
-    <div ref={rootRef} className={`relative min-w-0 ${className}`}>
+    <div ref={rootRef} className={`relative min-w-0 shrink-0 ${className}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -288,34 +466,61 @@ const CombineListSelect = ({ value, options, onChange, placeholder, label, class
         <span className="truncate">{selected?.label || placeholder}</span>
         <ChevronDown size={12} className={`shrink-0 text-[#8a8a92] transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
-      {isOpen && (
-        <div role="listbox" aria-label={label} className="absolute left-0 right-0 top-full z-[500] mt-1 max-h-60 overflow-y-auto rounded-[6px] border border-[#2a2a2e] bg-[#1a1a1d] py-1 shadow-[0_14px_32px_rgba(0,0,0,0.6)] custom-scrollbar">
+      {isOpen && menuStyle && createPortal(
+        <div
+          ref={menuRef}
+          role="listbox"
+          aria-label={label}
+          style={menuStyle}
+          className="max-h-60 overflow-y-auto rounded-[6px] border border-[#2a2a2e] bg-[#1a1a1d] py-1 shadow-[0_14px_32px_rgba(0,0,0,0.65)] custom-scrollbar"
+        >
           {options.map((option, index) => {
             const isSelected = option.value === value;
             return (
-              <button
+              <div
                 key={option.value}
-                ref={(node) => { optionRefs.current[index] = node; }}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                className={`flex h-[32px] w-full items-center px-3 text-left text-[12px] font-normal transition-colors focus:outline-none ${isSelected ? 'bg-[#2a2a2f] text-[#f4f4f5]' : 'text-[#a1a1aa] hover:bg-[#232328] hover:text-[#f4f4f5]'}`}
-                onClick={() => {
-                  onChange(option.value);
-                  setIsOpen(false);
-                  triggerRef.current?.focus();
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-                  event.preventDefault();
-                  focusOption(index + (event.key === 'ArrowDown' ? 1 : -1));
-                }}
+                className={`flex h-[32px] w-full items-center gap-2 px-2.5 text-[12px] font-normal transition-colors ${isSelected ? 'bg-[#2a2a2f] text-[#f4f4f5]' : 'text-[#a1a1aa] hover:bg-[#232328] hover:text-[#f4f4f5]'}`}
               >
-                <span className="truncate">{option.label}</span>
-              </button>
+                <button
+                  ref={(node) => { optionRefs.current[index] = node; }}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left focus:outline-none"
+                  onClick={() => {
+                    onChange(option.value);
+                    setIsOpen(false);
+                    triggerRef.current?.focus();
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                    event.preventDefault();
+                    focusOption(index + (event.key === 'ArrowDown' ? 1 : -1));
+                  }}
+                >
+                  {option.symbol && (
+                    <svg width="20" height="16" viewBox="0 0 24 18" className="shrink-0" aria-hidden="true">
+                      {renderLegendSymbolSvg(option.symbol, option.color || '#2563eb', 12, 9, 10)}
+                    </svg>
+                  )}
+                  <span className="truncate">{option.label}</span>
+                </button>
+                {onOptionColorChange && option.color && (
+                  <input
+                    type="color"
+                    aria-label={`Color for ${option.label}`}
+                    value={/^#[0-9a-f]{6}$/i.test(option.color) ? option.color : '#2563eb'}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => onOptionColorChange(option.value, event.target.value)}
+                    className="circle-color-picker h-3.5 w-3.5 shrink-0"
+                    title={`Change ${option.label} color`}
+                  />
+                )}
+              </div>
             );
           })}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -325,13 +530,20 @@ const ToolDivider = () => (
   <span className="mx-1 h-4 w-px shrink-0 bg-[#2a2a2e]" aria-hidden="true" />
 );
 
-export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose, embedded = false, rightSidebar = null, onContentTopChange = null, onActivePlotChange = null }) {
+export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose, embedded = false, rightSidebar = null, onContentTopChange = null, onActivePlotChange = null, onApplyPreview = null, isApplyingPreview = false }) {
   const svgRef = useRef(null);
   const canvasViewportRef = useRef(null);
   const uploadInputRef = useRef(null);
+  const floatingToolsPosRef = useRef(null);
+  const floatingDragRef = useRef(null);
+  const [floatingToolsPos, setFloatingToolsPos] = useState(null);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [canvasSizeDraft, setCanvasSizeDraft] = useState({ width: '1000', height: '700' });
   const [selectedPlotId, setSelectedPlotId] = useState('');
+  useEffect(() => {
+    floatingToolsPosRef.current = null;
+    setFloatingToolsPos(null);
+  }, [selectedPlotId]);
   const [selectedNoteId, setSelectedNoteId] = useState('');
   const [selectedLegendId, setSelectedLegendId] = useState('');
   const [fullEdit, setFullEdit] = useState(false);
@@ -340,6 +552,24 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
   const lastSyncedSourceRef = useRef('');
   const [notes, setNotes] = useState([]);
   const [legends, setLegends] = useState([]);
+  const [elementColors, setElementColors] = useState({});
+  const [legendColorPalette, setLegendColorPalette] = useState(null);
+  const legendPaletteRef = useRef(null);
+  useEffect(() => {
+    if (!legendColorPalette) return undefined;
+    const onDown = (event) => {
+      if (!legendPaletteRef.current?.contains(event.target)) setLegendColorPalette(null);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') setLegendColorPalette(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [legendColorPalette]);
   const [lockAspectRatio, setLockAspectRatio] = useState(true);
   const [isExportPreview, setIsExportPreview] = useState(false);
   const [dragging, setDragging] = useState(null);
@@ -735,7 +965,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         width: 165,
         height: 30,
         symbol: preset.symbol,
-        color: preset.color,
+        color: elementColors[preset.label] || preset.color,
         label: preset.value,
         textColor: '#111827',
         fontSize: 15
@@ -1106,7 +1336,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
 
   return (
     <div
-      className={`${embedded ? 'absolute inset-0 z-[80]' : 'fixed inset-0 z-[300]'} flex flex-col bg-[#0c0c0e] text-[#e4e4e7]`}
+      className={`${embedded ? 'relative h-full w-full min-h-0 min-w-0 rounded-md overflow-hidden border border-[#242424]' : 'fixed inset-0 z-[300]'} flex flex-col bg-[#0c0c0e] text-[#e4e4e7]`}
       onPointerMove={moveDrag}
       onPointerUp={stopDrag}
       onPointerCancel={stopDrag}
@@ -1126,18 +1356,10 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
         event.target.value = '';
       }} />
 
-      {/* ═══ TOP BAR (Canva-style minimal header) ═══ */}
-      <header className="flex h-[46px] shrink-0 items-center justify-between gap-3 border-b border-[#242428] bg-[#141416] px-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Layers size={15} className="shrink-0 text-[#d4d4d8]" />
-          <h2 className="text-[12.5px] font-semibold tracking-[-0.01em] text-[#f4f4f5] whitespace-nowrap">Combine Plots</h2>
-          <span className="rounded-[4px] bg-[#1f1f24] px-1.5 py-[2px] text-[10px] font-medium tabular-nums text-[#a1a1aa]">
-            {placedPlots.length} {placedPlots.length === 1 ? 'plot' : 'plots'}
-          </span>
-        </div>
-
+      {/* ═══ TOP BAR (terminal dark, tools right, no duplicate title/close) ═══ */}
+      <header className="flex h-[42px] shrink-0 items-center justify-end gap-2 border-b border-[#242428] bg-[#181818] px-3">
         <div className="flex items-center gap-2">
-          <label className="flex h-[28px] items-center gap-1 rounded-[5px] border border-[#2a2a2e] bg-[#1a1a1d] px-2 text-[10px] font-medium text-[#8a8a92]">
+          <label className="flex h-[28px] items-center gap-1 rounded-[5px] border border-[#2a2a2e] bg-[#121214] px-2 text-[10px] font-medium text-[#8a8a92]">
             <span className="uppercase tracking-wider text-[#71717a]">Canvas</span>
             <input
               aria-label="SVG width in pixels"
@@ -1203,25 +1425,15 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             <Download size={13} />
             <span>Export SVG</span>
           </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close composition canvas"
-            className={iconBtnClass}
-            title="Close combine plots"
-          >
-            <X size={15} />
-          </button>
         </div>
       </header>
 
-      {/* ═══ CANVA-STYLE CONTEXTUAL OPERATIONS BAR ═══ */}
+      {/* ═══ FIXED SINGLE-ROW OPERATIONS BAR (no wrapping/resize on selection) ═══ */}
       {!isExportPreview && (
         <div
           role="toolbar"
           aria-label="Canvas operations toolbar"
-          className="flex min-h-[42px] shrink-0 flex-wrap items-center gap-1.5 border-b border-[#222226] bg-[#18181b] px-3 py-1.5"
+          className="plot-editor-toolbar-scroll flex h-[42px] shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto whitespace-nowrap border-b border-[#222226] bg-[#181818] px-3"
         >
           {/* Insert controls (always available) */}
           <CombineListSelect
@@ -1239,7 +1451,7 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             type="button"
             onClick={addPlot}
             disabled={!selectedPlotId || selectedPlotId.startsWith('placed:')}
-            className="inline-flex h-[28px] items-center gap-1 rounded-[5px] border border-[#323238] bg-[#232328] px-2.5 text-[11.5px] font-medium text-[#f4f4f5] transition-colors hover:bg-[#2d2d34] disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-[28px] shrink-0 items-center gap-1 rounded-[5px] border border-[#323238] bg-[#232328] px-2.5 text-[11.5px] font-medium text-[#f4f4f5] transition-colors hover:bg-[#2d2d34] disabled:cursor-not-allowed disabled:opacity-40"
             title="Add selected gallery plot"
           >
             <Plus size={12} />
@@ -1248,57 +1460,12 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
           <button
             type="button"
             onClick={() => uploadInputRef.current?.click()}
-            className={textBtnClass}
+            className={`${textBtnClass} shrink-0`}
             title="Upload image or SVG"
           >
             <Upload size={13} />
             <span>Upload</span>
           </button>
-
-          {/* Contextual Image / Plot Operations */}
-          {selectedPlot && !selectedSvgElementInfo && (
-            <>
-              <ToolDivider />
-              <div className="flex h-[28px] items-center rounded-[5px] border border-[#2a2a2e] bg-[#121214] px-0.5" title="Resize selected plot">
-                <button type="button" aria-label="Zoom out plot" onClick={() => changeSelectedPlotZoom(-0.1)} className="inline-flex h-6 w-6 items-center justify-center rounded text-[#a1a1aa] hover:bg-[#242429] hover:text-white">
-                  <Minus size={11} />
-                </button>
-                <span className="min-w-10 text-center text-[11px] font-medium tabular-nums text-[#e4e4e7]">
-                  {Math.round(selectedPlotZoom * 100)}%
-                </span>
-                <button type="button" aria-label="Zoom in plot" onClick={() => changeSelectedPlotZoom(0.1)} className="inline-flex h-6 w-6 items-center justify-center rounded text-[#a1a1aa] hover:bg-[#242429] hover:text-white">
-                  <Plus size={11} />
-                </button>
-              </div>
-              <button
-                type="button"
-                aria-pressed={lockAspectRatio}
-                onClick={() => setLockAspectRatio((prev) => !prev)}
-                className={`${iconBtnClass} ${lockAspectRatio ? activeBtnClass : ''}`}
-                title={lockAspectRatio ? 'Aspect ratio locked (hold Shift for free resize)' : 'Free resize enabled'}
-              >
-                {lockAspectRatio ? <Lock size={13} /> : <Unlock size={13} />}
-              </button>
-              <button type="button" onClick={() => alignSelectedPlot('horizontal')} className={iconBtnClass} title="Center horizontally">
-                <AlignCenterHorizontal size={13} />
-              </button>
-              <button type="button" onClick={() => alignSelectedPlot('vertical')} className={iconBtnClass} title="Center vertically">
-                <AlignCenterVertical size={13} />
-              </button>
-              <button type="button" onClick={() => moveSelectedPlotLayer('forward')} className={iconBtnClass} title="Bring forward">
-                <ArrowUp size={13} />
-              </button>
-              <button type="button" onClick={() => moveSelectedPlotLayer('backward')} className={iconBtnClass} title="Send backward">
-                <ArrowDown size={13} />
-              </button>
-              <button type="button" onClick={duplicateSelectedPlot} className={iconBtnClass} title="Duplicate plot">
-                <Copy size={13} />
-              </button>
-              <button type="button" onClick={deleteSelected} className={iconBtnClass} title="Delete plot">
-                <Trash2 size={13} />
-              </button>
-            </>
-          )}
 
           {/* Contextual Inline SVG Element Operations (same header toolbar, no extra modal) */}
           {selectedSvgElementInfo && (
@@ -1500,17 +1667,17 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
 
           {/* Text button beside Text Box Operations (always open in editor header) */}
           <ToolDivider />
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
             <button
               type="button"
               onClick={addNote}
-              className={textBtnClass}
+              className={`${textBtnClass} shrink-0`}
               title="Add a text box"
             >
               <Type size={13} />
               <span>Text</span>
             </button>
-            <div className={`flex flex-wrap items-center gap-1.5 transition-opacity ${selectedNote ? 'opacity-100' : 'opacity-65 hover:opacity-100'}`}>
+            <div className={`flex shrink-0 flex-nowrap items-center gap-1.5 transition-opacity ${selectedNote ? 'opacity-100' : 'opacity-65 hover:opacity-100'}`}>
             <CombineListSelect
               label="Text font family"
               value={selectedNote?.fontFamily || 'Arial, sans-serif'}
@@ -1658,11 +1825,11 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
 
           {/* Legend & Elements beside Legend / Sign Operations (always open directly after Text) */}
           <ToolDivider />
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => addLegend()}
-              className={textBtnClass}
+              className={`${textBtnClass} shrink-0`}
               title="Add a legend symbol & label"
             >
               <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#a1a1aa]" aria-hidden="true" />
@@ -1672,51 +1839,17 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
               label="Add data science element"
               placeholder="Elements…"
               value=""
-              options={DATA_SCIENCE_ELEMENTS.map((item) => ({ value: item.label, label: item.label }))}
+              options={DATA_SCIENCE_ELEMENTS.map((item) => ({
+                value: item.label,
+                label: item.label,
+                ...(item.symbol ? { symbol: item.symbol } : {}),
+                ...(item.color ? { color: elementColors[item.label] || item.color } : {})
+              }))}
+              onOptionColorChange={(label, color) => setElementColors((prev) => ({ ...prev, [label]: color }))}
               onChange={addSciElement}
-              className="w-36"
+              className="w-40"
             />
-            <div className={`flex flex-wrap items-center gap-1.5 transition-opacity ${selectedLegend ? 'opacity-100' : 'opacity-80 hover:opacity-100'}`}>
-            <div className="flex items-center gap-0.5 rounded-[5px] border border-[#2a2a2e] bg-[#121214] p-0.5">
-              {LEGEND_SYMBOLS.map((sym) => (
-                <button
-                  key={sym.id}
-                  type="button"
-                  aria-label={`Symbol ${sym.label}`}
-                  aria-pressed={selectedLegend ? (selectedLegend.symbol || 'dot') === sym.id : false}
-                  onClick={() => {
-                    if (selectedLegend) updateLegend(selectedLegend.id, { symbol: sym.id });
-                    else addLegend(sym.id);
-                  }}
-                  className={`inline-flex h-6 w-6 items-center justify-center rounded text-[12px] transition-colors ${selectedLegend && (selectedLegend.symbol || 'dot') === sym.id ? activeBtnClass : 'text-[#a1a1aa] hover:bg-[#242429] hover:text-white'}`}
-                  title={selectedLegend ? `Set symbol: ${sym.label}` : `Add ${sym.label} legend`}
-                >
-                  {sym.glyph}
-                </button>
-              ))}
-            </div>
-            <div className="flex h-[28px] items-center gap-1 rounded-[5px] border border-[#2a2a2e] bg-[#121214] px-2">
-              <span className="text-[10px] text-[#71717a]">Sign</span>
-              {LEGEND_COLOR_SWATCHES.map((swatch) => (
-                <button
-                  key={`legend_color_${swatch}`}
-                  type="button"
-                  disabled={!selectedLegend}
-                  aria-label={`Legend color ${swatch}`}
-                  onClick={() => selectedLegend && updateLegend(selectedLegend.id, { color: swatch })}
-                  className={`h-3.5 w-3.5 rounded-full border transition-transform hover:scale-110 disabled:cursor-not-allowed ${selectedLegend?.color === swatch ? 'border-white ring-1 ring-white/50' : 'border-white/20'}`}
-                  style={{ backgroundColor: swatch }}
-                />
-              ))}
-              <input
-                aria-label="Custom legend color"
-                type="color"
-                disabled={!selectedLegend}
-                value={/^#[0-9a-f]{6}$/i.test(String(selectedLegend?.color || '')) ? selectedLegend.color : '#2563eb'}
-                onChange={(event) => selectedLegend && updateLegend(selectedLegend.id, { color: event.target.value })}
-                className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0 disabled:cursor-not-allowed"
-              />
-            </div>
+            <div className={`flex flex-nowrap items-center gap-1.5 transition-opacity ${selectedLegend ? 'opacity-100' : 'opacity-80 hover:opacity-100'}`}>
             <div className="flex h-[28px] items-center rounded-[5px] border border-[#2a2a2e] bg-[#121214] px-0.5">
               <button
                 type="button"
@@ -1757,6 +1890,18 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             </button>
             </div>
           </div>
+          {typeof onApplyPreview === 'function' && (
+            <button
+              type="button"
+              onClick={onApplyPreview}
+              disabled={isApplyingPreview}
+              className="ml-auto inline-flex h-[28px] shrink-0 items-center gap-1.5 rounded-[5px] bg-transparent px-2.5 text-[11.5px] font-medium text-[#d4d4d8] transition-colors hover:bg-[#242429] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+              title={isApplyingPreview ? 'Applying changes' : 'Apply plot editor changes'}
+            >
+              {isApplyingPreview ? <RefreshCw size={12} className="animate-spin" /> : <Play size={12} />}
+              <span>Apply</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -1772,8 +1917,104 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
             clearSelectedSvgElement();
           }
         }}
-        className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#0c0c0e] p-5"
+        className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-transparent p-5"
       >
+        {/* Draggable floating plot tools list beside the selected plot */}
+        {!isExportPreview && selectedPlot && !selectedSvgElementInfo && (() => {
+          const vpW = viewportSize.width || 900;
+          const vpH = viewportSize.height || 600;
+          const panelW = 54;
+          const panelH = 296;
+          const artboardLeft = (vpW - artboardDisplaySize.width) / 2;
+          const artboardTop = (vpH - artboardDisplaySize.height) / 2;
+          const scale = artboardDisplaySize.scale || 1;
+          const plotScreenRight = artboardLeft + (selectedPlot.x + selectedPlot.width) * scale;
+          const plotScreenLeft = artboardLeft + selectedPlot.x * scale;
+          const plotScreenTop = artboardTop + selectedPlot.y * scale;
+          const defaultLeft = plotScreenRight + 10 + panelW <= vpW - 8
+            ? plotScreenRight + 10
+            : Math.max(8, plotScreenLeft - panelW - 10);
+          const defaultTop = Math.max(8, Math.min(vpH - panelH - 8, plotScreenTop));
+          const left = floatingToolsPos ? Math.max(8, Math.min(vpW - panelW - 8, floatingToolsPos.x)) : defaultLeft;
+          const top = floatingToolsPos ? Math.max(8, Math.min(vpH - panelH - 8, floatingToolsPos.y)) : defaultTop;
+
+          const startFloatingDrag = (event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const startX = event.clientX;
+            const startY = event.clientY;
+            const originX = left;
+            const originY = top;
+            const onMove = (moveEvent) => {
+              const nextX = Math.max(8, Math.min(vpW - panelW - 8, originX + (moveEvent.clientX - startX)));
+              const nextY = Math.max(8, Math.min(vpH - panelH - 8, originY + (moveEvent.clientY - startY)));
+              floatingToolsPosRef.current = { x: nextX, y: nextY };
+              setFloatingToolsPos({ x: nextX, y: nextY });
+            };
+            const onUp = () => {
+              floatingDragRef.current = null;
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+            };
+            floatingDragRef.current = true;
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+          };
+
+          return (
+            <div
+              onPointerDown={(event) => event.stopPropagation()}
+              style={{ left: Math.round(left), top: Math.round(top), width: panelW }}
+              className="absolute z-[40] flex flex-col items-center gap-1 rounded-[8px] border border-[#2a2a2e] bg-[#181818]/95 p-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.55)] backdrop-blur-sm"
+            >
+              <button
+                type="button"
+                onPointerDown={startFloatingDrag}
+                className="flex w-full cursor-grab items-center justify-center gap-0.5 rounded-[4px] py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#8a8a92] hover:bg-[#242429] hover:text-[#e4e4e7] active:cursor-grabbing"
+                title="Drag plot tools"
+              >
+                <GripVertical size={11} />
+                <span>Plot</span>
+              </button>
+              <button type="button" aria-label="Zoom in plot" onClick={() => changeSelectedPlotZoom(0.1)} className={iconBtnClass} title="Zoom in">
+                <Plus size={12} />
+              </button>
+              <span className="text-[9.5px] font-semibold tabular-nums text-[#a1a1aa]">{Math.round(selectedPlotZoom * 100)}%</span>
+              <button type="button" aria-label="Zoom out plot" onClick={() => changeSelectedPlotZoom(-0.1)} className={iconBtnClass} title="Zoom out">
+                <Minus size={12} />
+              </button>
+              <span className="my-0.5 h-px w-6 bg-[#2a2a2e]" />
+              <button
+                type="button"
+                aria-pressed={lockAspectRatio}
+                onClick={() => setLockAspectRatio((prev) => !prev)}
+                className={`${iconBtnClass} ${lockAspectRatio ? activeBtnClass : ''}`}
+                title={lockAspectRatio ? 'Aspect ratio locked' : 'Free resize enabled'}
+              >
+                {lockAspectRatio ? <Lock size={12} /> : <Unlock size={12} />}
+              </button>
+              <button type="button" onClick={() => alignSelectedPlot('horizontal')} className={iconBtnClass} title="Center horizontally">
+                <AlignCenterHorizontal size={12} />
+              </button>
+              <button type="button" onClick={() => alignSelectedPlot('vertical')} className={iconBtnClass} title="Center vertically">
+                <AlignCenterVertical size={12} />
+              </button>
+              <button type="button" onClick={() => moveSelectedPlotLayer('forward')} className={iconBtnClass} title="Bring forward">
+                <ArrowUp size={12} />
+              </button>
+              <button type="button" onClick={() => moveSelectedPlotLayer('backward')} className={iconBtnClass} title="Send backward">
+                <ArrowDown size={12} />
+              </button>
+              <button type="button" onClick={duplicateSelectedPlot} className={iconBtnClass} title="Duplicate plot">
+                <Copy size={12} />
+              </button>
+              <button type="button" onClick={deleteSelected} className={iconBtnClass} title="Delete plot">
+                <Trash2 size={12} />
+              </button>
+            </div>
+          );
+        })()}
         <div
           className="relative shadow-[0_20px_60px_rgba(0,0,0,0.65)] ring-1 ring-white/[0.08]"
           style={{
@@ -2156,6 +2397,15 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
                       />
                       <g
                         onPointerDown={(event) => startDrag(event, 'legend', item.id)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedLegendId(item.id);
+                          setLegendColorPalette({
+                            id: item.id,
+                            x: Math.max(8, Math.min(window.innerWidth - 208, event.clientX)),
+                            y: Math.max(8, Math.min(window.innerHeight - 110, event.clientY + 10))
+                          });
+                        }}
                         className="cursor-move"
                       >
                         {renderLegendSymbolSvg(item.symbol || 'dot', item.color || '#2563eb', cx, cy, 13)}
@@ -2282,6 +2532,41 @@ export default function PlotCompositionCanvas({ plots = [], currentPlot, onClose
           </span>
         )}
       </footer>
+      {legendColorPalette && (() => {
+        const activeLegend = legends.find((l) => l.id === legendColorPalette.id);
+        if (!activeLegend) return null;
+        return createPortal(
+          <div
+            ref={legendPaletteRef}
+            style={{ position: 'fixed', left: legendColorPalette.x, top: legendColorPalette.y, zIndex: 9999 }}
+            onPointerDown={(event) => event.stopPropagation()}
+            className="flex w-[196px] flex-wrap items-center gap-1.5 rounded-[8px] border border-[#2a2a2e] bg-[#181818] p-2 shadow-[0_14px_32px_rgba(0,0,0,0.65)]"
+          >
+            {LEGEND_PALETTE_SWATCHES.map((swatch) => (
+              <button
+                key={`lp_${swatch}`}
+                type="button"
+                aria-label={`Set legend color ${swatch}`}
+                onClick={() => {
+                  updateLegend(activeLegend.id, { color: swatch });
+                  setLegendColorPalette(null);
+                }}
+                className={`h-4 w-4 rounded-full border transition-transform hover:scale-110 ${activeLegend.color === swatch ? 'border-white ring-1 ring-white/50' : 'border-white/20'}`}
+                style={{ backgroundColor: swatch }}
+              />
+            ))}
+            <input
+              type="color"
+              aria-label="Custom legend element color"
+              value={/^#[0-9a-f]{6}$/i.test(String(activeLegend.color || '')) ? activeLegend.color : '#2563eb'}
+              onChange={(event) => updateLegend(activeLegend.id, { color: event.target.value })}
+              className="circle-color-picker h-4 w-4"
+              title="Custom color"
+            />
+          </div>,
+          document.body
+        );
+      })()}
     </div>
   );
 }

@@ -5385,39 +5385,30 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
       >
         {/* ── LEFT: Plot area ───────────────────────────────── */}
         <div className={`${panelOnly ? 'hidden' : 'flex'} flex-1 min-w-0 flex-col overflow-hidden`}>
-          {/* top bar */}
-          <div className="plot-editor-topbar flex items-center justify-between px-3.5 py-1.5 h-11 shrink-0 gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+          {/* top bar (matches Advanced Mode panel header) */}
+          <div className="plot-editor-topbar flex items-center justify-between px-3 h-[34px] shrink-0 gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               {title && String(title).trim().toLowerCase() !== 'exploratory chart' && (
-                <div className="plot-editor-title-chip truncate max-w-[380px]" title={title}>
+                <div className="plot-editor-title-chip truncate max-w-[420px]" title={title}>
                   {title}
                 </div>
               )}
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Edit toggle */}
-              <button
-                type="button"
-                onClick={() => setEditorPanelOpen(prev => !prev)}
-                className={`plot-editor-toggle-btn ${editorPanelOpen ? 'plot-editor-toggle-btn-active' : 'plot-editor-toggle-btn-idle'}`}
-                title={editorPanelOpen ? 'Hide editor panel' : 'Show editor panel'}
-              >
-                <SlidersHorizontal size={12} />
-                <span>{editorPanelOpen ? 'Hide Editor' : 'Edit Plot'}</span>
-              </button>
               {/* Close */}
               <button
                 onClick={handleClose}
                 className="plot-editor-close-btn"
-                title="Close fullscreen editor"
+                title="Close plot editor"
+                aria-label="Close plot editor"
               >
-                <X size={15} />
+                <X size={14} />
               </button>
             </div>
           </div>
 
-          {/* Combine Plot Canvas (unified Plot Editor stage) */}
-          <div className={`plot-editor-stage ${editorPanelOpen ? 'plot-editor-stage-with-editor' : ''} relative flex-1 min-w-0 min-h-0 overflow-hidden p-0 flex items-center justify-center transition-transform duration-500 ease-out ${isEntering ? 'scale-100' : 'scale-[0.99]'}`}>
+          {/* Combine Plot Canvas (unified Plot Editor stage with Advanced Mode gap) */}
+          <div className={`plot-editor-stage ${editorPanelOpen ? 'plot-editor-stage-with-editor' : ''} relative flex-1 min-w-0 min-h-0 overflow-hidden p-3 md:p-4 flex items-center justify-center transition-transform duration-500 ease-out ${isEntering ? 'scale-100' : 'scale-[0.99]'}`}>
             <Suspense fallback={null}>
               {(() => {
                 const matchedGalleryPlot = availablePlots.find((p) => (
@@ -5432,7 +5423,7 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   || (String(imageUrl || '').startsWith('data:image/svg+xml') ? imageUrl : '');
                 const rightToolSidebar = editorPanelOpen ? (
                   <div
-                    className={`plot-editor-panel relative flex flex-col overflow-visible rounded-none ${embedded && !panelOnly ? 'plot-editor-panel-embedded' : ''}`}
+                    className={`plot-editor-panel relative z-[100] flex flex-col overflow-visible rounded-none ${embedded && !panelOnly ? 'plot-editor-panel-embedded' : ''}`}
                     style={panelOnly
                       ? { width: 80, minWidth: 80, maxWidth: 80, flexShrink: 0, marginLeft: 'auto' }
                       : { width: 80, minWidth: 80, maxWidth: 80, flexShrink: 0 }}
@@ -5499,6 +5490,8 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                     rightSidebar={panelOnly ? null : rightToolSidebar}
                     onContentTopChange={setDrawerTopOffset}
                     onActivePlotChange={onSelectActivePlot}
+                    onApplyPreview={typeof editor?.onPreview === 'function' ? handleApplyPreview : null}
+                    isApplyingPreview={isApplyingPreview}
                   />
                 );
               })()}
@@ -5550,42 +5543,6 @@ const ImageModal = ({ isOpen, onClose, imageUrl, title, editor, editorLanguage =
                   </button>
                 );
               })}
-            </div>
-          </div>
-        )}
-        {editorPanelOpen && (
-          <div
-            className="plot-editor-panel-header absolute top-0 right-0 z-[110] flex h-11 items-center justify-end px-3 py-1.5"
-            style={{ position: 'absolute', top: 0, right: 0, width: `min(${editorDrawerWidth}px, 100%)` }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="flex shrink-0 items-center justify-end gap-1.5">
-              {typeof editor?.onPreview === 'function' && (
-                <button
-                  type="button"
-                  onClick={handleApplyPreview}
-                  disabled={isApplyingPreview}
-                  className="plot-editor-apply-btn disabled:opacity-60 disabled:cursor-not-allowed"
-                  title={isApplyingPreview ? 'Applying changes' : 'Apply changes'}
-                  aria-label={isApplyingPreview ? 'Applying changes' : 'Apply changes'}
-                >
-                  {isApplyingPreview ? <RefreshCw size={13} className="animate-spin" /> : <Play size={13} />}
-                  <span>Apply</span>
-                </button>
-              )}
-              {editorLanguage === 'r' && (
-                <>
-                  <button type="button" onClick={handleDownloadPlot} className="plot-editor-download-btn" title="Download plot" aria-label="Download plot">
-                    <Download size={13} />
-                  </button>
-                  <button type="button" onClick={handleEditorReset} className="plot-editor-reset-btn" title="Reset plot settings" aria-label="Reset plot settings">
-                    <RefreshCw size={13} />
-                  </button>
-                </>
-              )}
-              <button type="button" onClick={handleClose} className="plot-editor-close-btn" title="Close plot editor" aria-label="Close plot editor">
-                <X size={14} />
-              </button>
             </div>
           </div>
         )}
